@@ -1,0 +1,100 @@
+{
+  "head_direction": {
+    "A5044-240404A_wake.avi": {
+      "url": "https://osf.io/gyu2h/download",
+      "bytes": 13370212,
+      "sha256": "25e8c33cb37405bdd59c40bf7c62f79acdee2dd9ab112ed1be7e491d86e8818c"
+    },
+    "A5044-240404A_wake.nwb": {
+      "url": "https://osf.io/um4nb/download",
+      "bytes": 13040520,
+      "sha256": "2c847c7b6b0f1437869a5a98b780a8c7c5f00339a06801d72ba6c71aff637ea5"
+    }
+  },
+  "lfp": {
+    "A2929-200711.eeg": {
+      "url": "https://raw.githubusercontent.com/pynapple-org/pynapple/984ab5214661d5a8418fff0ed9f089a2100e2d97/data/A2929-200711/A2929-200711.eeg",
+      "bytes": 47999840,
+      "sha256": "2e117cbe3db67c9e5917e2969f5bfc335370e79e75130bad370cb996f074a6a4"
+    },
+    "A2929-200711.xml": {
+      "url": "https://raw.githubusercontent.com/pynapple-org/pynapple/984ab5214661d5a8418fff0ed9f089a2100e2d97/data/A2929-200711/A2929-200711.xml",
+      "bytes": 9162,
+      "sha256": "8b3ca3c6d684d1fdebbffa6d9ad37d1f6d5f0db3ce231a83887d83d0f3f257d2"
+    }
+  },
+  "dlc": {
+    "m3v1mp4.mp4": {
+      "url": "https://media.githubusercontent.com/media/pynapple-org/pynaviz/9dd5ef49584a101fa854833c856a8fcc1a9006f9/docs/examples/m3v1mp4.mp4",
+      "bytes": 2216380,
+      "sha256": "e2394b4221821cdb7206910a6efcec9db338cb497d1f880bd5a0ef2fd087ce59"
+    },
+    "m3v1mp4DLC_Resnet50_openfieldOct30shuffle1_snapshot_best-70.h5": {
+      "url": "https://media.githubusercontent.com/media/pynapple-org/pynaviz/9dd5ef49584a101fa854833c856a8fcc1a9006f9/docs/examples/m3v1mp4DLC_Resnet50_openfieldOct30shuffle1_snapshot_best-70.h5",
+      "bytes": 151341,
+      "sha256": "ac8afde8540446aadd22ad4dc2a51f4d51cf3e462c200a6de352619e6c1a82b1"
+    }
+  },
+  "ibl": {
+    "_ibl_bodyCamera.times.npy": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_bodyCamera.times.083a1389-fb74-4fba-9dc1-9b2350844a51.npy",
+      "bytes": 1725480,
+      "sha256": "1dbfbb73ade82aed2620e36c2251b945764c5272e8e50c3f49e65afa37f4f3c6"
+    },
+    "_ibl_leftCamera.times.npy": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_leftCamera.times.6b67e957-b654-494a-ab21-15f5f2c83ede.npy",
+      "bytes": 3454944,
+      "sha256": "a8b07594b78b87817fa4eec19ea65b4f2b671b843b0d631bc4513e1347b4547b"
+    },
+    "_ibl_rightCamera.times.npy": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_rightCamera.times.d49b26dc-5d87-43b3-b21a-25d2488a2115.npy",
+      "bytes": 8650656,
+      "sha256": "8a862d2df319b3d5db18b38a9f5642294587336aac2674fb2a0d56f147137fa4"
+    },
+    "_ibl_trials.goCueTrigger_times.npy": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.goCueTrigger_times.52e7b1a0-9b3b-4266-9dbd-8e25e4b7132a.npy",
+      "bytes": 4680,
+      "sha256": "0b437d238864966014a48790bdf3a83bc4cc68723f4d045a8389c1a30b360535"
+    },
+    "_ibl_trials.intervals_bpod.npy": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.intervals_bpod.fd1f5b45-cd19-407c-80c2-fae29611525d.npy",
+      "bytes": 9232,
+      "sha256": "b85caf9f04e833d43caa3443887349f16e22975770175c12b40fa33b95eaf9b8"
+    },
+    "_ibl_trials.quiescencePeriod.npy": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.quiescencePeriod.b7b5a844-3b2f-4592-87be-c0207ab96e86.npy",
+      "bytes": 4680,
+      "sha256": "8bf5e1b54f8d07636c7ccf152533b236b2f09378cb8ac81ffa594d89a7fb8899"
+    },
+    "_ibl_trials.stimOff_times.npy": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.stimOff_times.dc298290-911d-4bfe-898d-f026fdea5374.npy",
+      "bytes": 4680,
+      "sha256": "262443d072151ce15453474649968c8a497ddcc087e5faf3fc0fda769a3b25ee"
+    },
+    "_ibl_trials.table.pqt": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.table.8e5824cc-f9f2-4e48-9fd0-c82305247e60.pqt",
+      "bytes": 46527,
+      "sha256": "48302650f7b8e04ad4fa15727e058976f85ed0289b1f5e80e3b7a2bf009dde86"
+    },
+    "licks.times.npy": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/licks.times.5272a6b1-c80a-4e45-b61e-64865dbef710.npy",
+      "bytes": 123592,
+      "sha256": "2928927b4d3706c230c402da55719cf95ef29b55b45bf3d26b78ba22e9dccc9e"
+    },
+    "_iblrig_bodyCamera.raw.mp4": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/raw_video_data/_iblrig_bodyCamera.raw.e001a1f0-fbf8-49e3-8ecd-6f4c03c26b56.mp4",
+      "bytes": 2247733901,
+      "sha256": "e3fc42f740aac458cd15d4bc8e81cd40b7f498b3204608ad8c5f87df2075e9eb"
+    },
+    "_iblrig_leftCamera.raw.mp4": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/raw_video_data/_iblrig_leftCamera.raw.d65e45d9-3535-4dfb-b331-ca7fa459ea14.mp4",
+      "bytes": 13518198749,
+      "sha256": "98d62493406fb76309a4deee3cfa7e1be03c3efbabbd7d257aa3df3e4ed9eb46"
+    },
+    "_iblrig_rightCamera.raw.mp4": {
+      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/raw_video_data/_iblrig_rightCamera.raw.a82e79c6-b0f9-46db-af54-a4f527474d13.mp4",
+      "bytes": 8686515193,
+      "sha256": "12e449ab6af548b18e1603589085b3a41d7b94b75daad8872695752799f9fb9d"
+    }
+  }
+}
