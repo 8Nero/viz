@@ -29,6 +29,6 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-Use Space to play, drag to pan, scroll to zoom and hold Shift to inspect. Press ? to list every key. See the [viewer guide](docs/viewer.md) for the controls, video input and synchronization.
+Use Space to play, drag to pan, scroll to zoom and hold Shift to inspect. Point at a view and click **×** to hide it, and use the **+** menu in the bar to bring it back. Press **S** for scale bars, **T** for the [light](docs/images/viewer-light.png) or [dark](docs/images/viewer-dark.png) theme and **?** for all shortcuts. The gallery opens with scales visible. See the [viewer guide](docs/viewer.md) for the controls, video input and synchronization.
 
-Run `uv run --locked pytest -q` for numerical and offscreen rendering checks. Gallery tests skip sessions whose local files are absent.
+Run `uv run --locked pytest -q` for all checks. The [test guide](docs/viewer.md#testing) explains how to run the numerical tests without a GPU and how to check the GUI without gallery files.

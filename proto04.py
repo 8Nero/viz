@@ -6,7 +6,8 @@
     uv run --locked proto04.py lfp
 
 Drag a track to pan, scroll to zoom and hold Shift to inspect a frame or trial.
-Space plays or pauses. R resets the view. Press ? to list every key.
+Space plays or pauses. S toggles scales, T changes theme and R resets the view.
+Press ? to list every key.
 """
 
 import argparse
@@ -18,13 +19,15 @@ def demo(recording="ibl"):
 
     if recording == "ibl":
         # 12–26 s covers four trials and 177 licks across three camera views.
-        return viz.show(gallery.ibl(), center=19, span=14)
+        return viz.show(gallery.ibl(), center=19, span=14, scales=True)
     if recording == "head_direction":
-        return viz.show(gallery.head_direction(), center=15, span=10)
+        return viz.show(gallery.head_direction(), center=15, span=10, scales=True)
     if recording == "dlc":
-        return viz.show(gallery.dlc(), center=5, span=10)
+        return viz.show(gallery.dlc(), center=5, span=10, scales=True, units={"skeleton": "px"})
     if recording == "lfp":
-        return viz.show(gallery.lfp(), center=600.5, span=1)
+        return viz.show(
+            gallery.lfp(), center=600.5, span=1, scales=True, units={"lfp": "counts"}
+        )
     raise ValueError(f"Unknown recording {recording!r}")
 
 

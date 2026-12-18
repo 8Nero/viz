@@ -1,15 +1,20 @@
 """Persistent fastplotlib graphics and their screen-space overlays."""
 
 import math
+from functools import partial
 from time import perf_counter
 
 import numpy as np
 from imgui_bundle import imgui
 
-from . import theme
-from .theme import u32
+from .scales import TraceScale, duration, nice_distance
+from .theme import rgba, u32
 
 GRACE = 0.4  # seconds a view may trail the cursor before it is marked, as in Rerun
+LABEL = 10, 7  # where a view's name starts, from its top-left corner
+BAND = 0.42, 0.86  # an interval row's band, as fractions of the row from its top
+TICK = 0.85  # height of an event tick, as a fraction of its row
+TIME_BAR = 34  # room the time scale takes above the bottom of the last plot
 
 
 def configure(subplot):
@@ -19,8 +24,13 @@ def configure(subplot):
     subplot.title = ""
     subplot.title.font_size = 1
     subplot.frame.resize_handle.visible = False
-    subplot.frame.spacing.update(title_flanks=2, resize_handle_space=2, bottom=3)
-    subplot.background_color = (theme.SURFACE,)
+    # The viewer owns the layout. Don't highlight or move the frame on pointer input.
+    subplot.frame.plane.material.pick_write = False
+    # The plot fills its frame except for one divider pixel along the bottom.
+    subplot.frame.spacing.update(
+        x0=0, sides=0, title_flanks=-1, resize_handle_space=0, bottom=0
+    )
+    subplot.frame.reset_viewport()
 
 
 def _upload(graphic, xy):
@@ -35,155 +45,365 @@ def _upload(graphic, xy):
     graphic.data.buffer.draw_range = 0, count
 
 
-class Panel:
-    """A time plot. The viewer is the only writer of its horizontal range."""
+def _quads(subplot, graphic, bounds, low, high, color):
+    """One mesh with a quad per (start, end) row, including in Figure exports."""
+    count = len(bounds)
+    if not count:
+        if graphic is not None:
+            graphic.visible = False
+        return graphic
+    if graphic is None or count > graphic.indices.buffer.nitems:
+        if graphic is not None:
+            subplot.delete_graphic(graphic)
+        capacity = 1 << (count - 1).bit_length()
+        vertices = np.zeros((4 * capacity, 3), dtype=np.float32)
+        vertices[:, 1] = np.tile([low, low, high, high], capacity)
+        quads = np.arange(4 * capacity, dtype=np.int32).reshape(-1, 4)
+        graphic = subplot.add_mesh(vertices, quads, mode="basic", colors=color)
+        # A mesh that had to grow was added after the data. Keep it behind.
+        graphic.world_object.render_order = -1
+    graphic.positions[: 4 * count, 0] = bounds[:, [0, 1, 1, 0]].ravel()
+    graphic.indices.buffer.draw_range = 0, count
+    graphic.visible = True
+    return graphic
 
-    def __init__(self, subplot, track, gutter):
+
+def _centered(draw, rect, color, text):
+    left, top, width, height = rect
+    size = imgui.calc_text_size(text)
+    draw.add_text((left + (width - size.x) / 2, top + (height - size.y) / 2), color, text)
+
+
+def _plate(draw, low, high, colors):
+    """Dim the data behind a scale bar and its label."""
+    draw.add_rect_filled(low, high, u32(colors.surface, 0.8), 4)
+
+
+class View:
+    """A named subplot. The viewer lays out the visible ones and skips the rest."""
+
+    def __init__(self, subplot, name, type_name, colors):
         configure(subplot)
         self.subplot = subplot
+        self.name = str(name)
+        self.type_name = type_name  # of the source, as listed in the menu
+        self.visible = True
+        self.set_theme(colors)
+
+    def set_theme(self, colors):
+        self.colors = colors
+        self.subplot.frame.plane.material.color = colors.divider
+        self.subplot.background_color = (colors.surface,)
+
+    def set_visible(self, visible):
+        self.visible = visible
+        self.subplot.scene.visible = self.subplot.frame.plane.visible = visible
+
+    def title(self, draw, hovered):
+        left, top, _, _ = self.subplot.viewport.rect
+        color = self.colors.bright if hovered else self.colors.muted
+        draw.add_text((left + LABEL[0], top + LABEL[1]), u32(color), self.name)
+
+
+class Panel(View):
+    """A time plot. The viewer is the only writer of its horizontal range."""
+
+    def __init__(self, subplot, track, colors, unit):
         self.track = track
         self.labels = track.labels
-        self.spacing = 0.0
+        self.unit = unit
+        self.scale = TraceScale()
+        self.trace = None
         self.bands = None
         self.graphic = None
-        subplot.docks["left"].background_color = (theme.RAISED,)
-        subplot.docks["left"].size = gutter
+        self.samples = None
+        self.shade = None  # the session's only interval set, behind the top plot
+        self.stale = True  # nothing read since this plot was created or shown again
+        self._tick = 12
+        super().__init__(subplot, track.name, type(track.source).__name__, colors)
         subplot.controller.enabled = False
         subplot.camera.maintain_aspect = False
         subplot.y_range = (0.5 - len(self.labels), 0.5)
 
         initial = np.zeros((2, 2), dtype=np.float32)
         if track.kind == "events":
-            self.graphic = subplot.add_scatter(
-                initial,
-                markers="tick",
-                sizes=16 if len(self.labels) == 1 else 12,
-                edge_width=1.5,
-                edge_colors=theme.EVENT,
-            )
+            self._ticks(2)
         elif track.kind == "trace":
-            self.graphic = subplot.add_line(initial, colors=theme.TRACE, thickness=1.3)
-            self.samples = subplot.add_scatter(
-                initial, colors=theme.TRACE, sizes=5, mode="simple"
+            single = len(self.labels) == 1
+            self.graphic = subplot.add_line(
+                initial, colors=self._ink, thickness=4 if single else 1
             )
+            self.samples = subplot.add_scatter(
+                initial, colors=self._ink, sizes=8 if single else 5, mode="simple"
+            )
+            self.samples.world_object.material.aa = True
             self.samples.visible = False
-        if self.graphic is not None:
+            # Smooth only the trace edges, without supersampling the canvas.
+            self.graphic.world_object.material.aa = True
             self.graphic.visible = False
 
-    def update(self, data):
-        if self.track.kind == "intervals":
+    @property
+    def _ink(self):
+        return self.colors.trace if len(self.labels) == 1 else self.colors.stack
+
+    def _ticks(self, capacity):
+        """A scatter with room for this many events, each in the color of its row."""
+        if self.graphic is not None:
+            self.subplot.delete_graphic(self.graphic)
+        self.graphic = self.subplot.add_scatter(
+            np.zeros((capacity, 3), dtype=np.float32),
+            markers="tick",
+            sizes=self._tick,
+            edge_width=3,
+            edge_colors=np.zeros((capacity, 4), dtype=np.float32),
+        )
+        self.graphic.world_object.material.aa = True
+        self.graphic.visible = False
+
+    def _color_events(self):
+        count = self.graphic.data.buffer.draw_range[1]
+        if not self.graphic.visible or not count:
+            return
+        rows = -self.graphic.data.value[:count, 1]
+        table = rgba(self.colors.events)
+        buffer = self.graphic.edge_colors.buffer
+        buffer.data[:count] = table[rows.astype(np.intp) % len(table)]
+        buffer.update_range(0, count)
+
+    def set_theme(self, colors):
+        super().set_theme(colors)
+        kind = self.track.kind if self.graphic is not None else None
+        if kind == "trace":
+            self.graphic.colors = self.samples.colors = self._ink
+        elif kind == "events":
+            self._color_events()
+        elif kind == "intervals":
+            self.graphic.colors = colors.interval
+        if self.shade is not None:
+            self.shade.colors = colors.interval
+
+    def set_visible(self, visible):
+        super().set_visible(visible)
+        # What was drawn belongs to another window by the time this plot returns.
+        self.stale = True
+        self.trace = self.bands = None
+        for graphic in (self.graphic, self.samples, self.shade):
+            if graphic is not None:
+                graphic.visible = False
+
+    def clear_shade(self):
+        if self.shade is not None:
+            self.shade.visible = False
+
+    def update(self, data, shade):
+        """Draw one read, over the bands of an interval set if this plot carries them."""
+        self.stale = False
+        kind = self.track.kind
+        bounds = () if shade is None or kind == "intervals" else shade.bounds
+        low = 0.5 - len(self.labels)
+        self.shade = _quads(self.subplot, self.shade, bounds, low, 0.5, self.colors.interval)
+        if kind == "intervals":
             self.bands = data
-            self._update_bands()
-            return
-        if self.track.kind == "events":
+            low, high = (0.5 - edge for edge in BAND[::-1])
+            self.graphic = _quads(
+                self.subplot, self.graphic, data.bounds, low, high, self.colors.interval
+            )
+        elif kind == "events":
+            if len(data) > self.graphic.data.buffer.nitems:
+                self._ticks(1 << (len(data) - 1).bit_length())
             _upload(self.graphic, data)
+            self._color_events()
+        else:
+            self.trace = data
+            self.scale.include(data.low, data.high, len(self.labels) > 1)
+            self._plot_trace()
+
+    def amplitude(self, direction):
+        """Adjust this plot from the displayed samples without re-reading its source."""
+        if direction:
+            self.scale.gain = min(32, max(1 / 32, self.scale.gain * 2**direction))
+        else:
+            self.scale = TraceScale()
+            if self.trace is not None:
+                self.scale.include(self.trace.low, self.trace.high, len(self.labels) > 1)
+        if self.trace is not None:
+            self._plot_trace()
+
+    def _plot_trace(self):
+        # One NaN separator per row lets a single line draw the whole stack.
+        data = self.trace.xy
+        if self.trace.low > self.trace.high:
+            self.graphic.visible = self.samples.visible = False
             return
-        xy = data
-        # Expand the shared range only when a peak would cross into another row.
+        xy = np.pad(data, ((0, 0), (0, 1), (0, 0)), constant_values=np.nan)
         y = xy[:, :, 1]
-        peak = float(np.max(np.abs(y), where=np.isfinite(y), initial=0.0))
-        if 2 * peak > self.spacing:
-            self.spacing = 2.2 * peak
-        y /= self.spacing or 1.0
+        y -= self.scale.center
+        y /= self.scale.spacing
         y -= np.arange(len(self.labels))[:, None]
+        _upload(self.graphic, xy.reshape(-1, 2))
         # At high zoom a single sample must still be visible.
-        if xy.shape[1] <= max(1, self.subplot.viewport.rect[2] / 22):
-            _upload(self.samples, xy.reshape(-1, 2))
+        if data.shape[1] <= max(1, self.subplot.viewport.rect[2] / 22):
+            _upload(self.samples, xy[:, :-1].reshape(-1, 2))
         else:
             self.samples.visible = False
-        # A NaN between rows lets one line graphic draw the whole stack.
-        if xy.shape[1]:
-            xy = np.pad(xy, ((0, 0), (0, 1), (0, 0)), constant_values=np.nan)
-        _upload(self.graphic, xy.reshape(-1, 2))
 
-    def _update_bands(self):
-        """One mesh with a quad per visible interval, including in Figure exports."""
-        count = len(self.bands.ids)
-        if not count:
-            if self.graphic is not None:
-                self.graphic.visible = False
-            return
-        if self.graphic is None or count > self.graphic.indices.buffer.nitems:
-            if self.graphic is not None:
-                self.subplot.delete_graphic(self.graphic)
-            capacity = 1 << (count - 1).bit_length()
-            vertices = np.zeros((4 * capacity, 3), dtype=np.float32)
-            vertices[:, 1] = np.tile([-0.2, -0.2, 0.2, 0.2], capacity)
-            quads = np.arange(4 * capacity, dtype=np.int32).reshape(-1, 4)
-            self.graphic = self.subplot.add_mesh(
-                vertices, quads, mode="basic", colors=theme.INTERVAL
-            )
-        self.graphic.positions[: 4 * count, 0] = self.bands.bounds[:, [0, 1, 1, 0]].ravel()
-        self.graphic.indices.buffer.draw_range = 0, count
-        self.graphic.visible = True
-
-    def _draw_bands(self, draw, rect, bands, offset, span, *, tint):
-        """Use the same local origin and visible range as the line vertices."""
+    def _draw_bands(self, draw, rect, offset, span):
+        """Brighten the interval under the cursor and number the ones with room."""
         left, top, width, height = rect
         mid = left + width / 2
-        box_height = height * 0.4
-        y0 = top + (height - box_height) / 2
-        y1 = y0 + box_height
-        ends = mid + (bands.bounds - offset) * (width / span)
-        fill = u32(theme.INTERVAL_TINT, 0.05) if tint else u32(theme.INTERVAL_ACTIVE)
-        ink = u32(theme.INTERVAL_LABEL)
+        y0, y1 = (top + edge * height for edge in BAND)
+        ends = mid + (self.bands.bounds - offset) * (width / span)
+        fill = u32(self.colors.interval_active)
+        ink = u32(self.colors.interval_label)
         draw.push_clip_rect((left, top), (left + width, top + height))
-        for label, (x0, x1) in zip(bands.ids, ends):
+        for label, (x0, x1) in zip(self.bands.ids, ends):
             if x1 < left or x0 > left + width:
                 continue
             active = x0 <= mid <= x1
             x1 = max(x0 + 1, x1)
-            if tint:
-                draw.add_rect_filled((x0, top), (x1, top + height), fill)
-                continue
             if active or x1 - x0 <= 1:
                 draw.add_rect_filled((x0, y0), (x1, y1), fill)
             if x1 - x0 < 24:
                 continue
             text = f"#{label}"
             size = imgui.calc_text_size(text)
-            if x1 - x0 > size.x + 16 and size.y < box_height:
+            if x1 - x0 > size.x + 16 and size.y < y1 - y0:
                 draw.add_text((x0 + 8, (y0 + y1 - size.y) / 2), ink, text)
         draw.pop_clip_rect()
 
-    def overlay(self, offset, span, tint, waiting):
+    def _amplitude_bar(self, draw, rect, lift):
+        """A vertical bar of a round amplitude near the right edge, as in proto01."""
+        left, top, width, height = rect
+        limit = min(80, 0.3 * height, height - 31 - lift)
+        if limit < 12:
+            return
+        distance, length = self.scale.bar(height / len(self.labels), limit)
+        text = f"{distance:g} {self.unit}".strip()
+        size = imgui.calc_text_size(text)
+        x = math.floor(left + width - max(46, size.x + 26))
+        y = top + height - 19 - lift
+        _plate(draw, (x - 8, y - length - 6), (x + size.x + 16, y + 6), self.colors)
+        ink = u32(self.colors.bright)
+        draw.add_line((x, y - length), (x, y), ink, 1.5)
+        draw.add_text((x + 8, y - (length + size.y) / 2), ink, text)
+
+    def inspect(self, t, row, mouse_y, extra=None):
+        info = self.track.describe(t, row)
+        if extra:
+            info += f"\n{extra}"
+        if self.trace is not None and self.graphic.visible:
+            left, top, width, height = self.subplot.viewport.rect
+            dy = height / len(self.labels)
+            value = self.scale.center + (row + 0.5 - (mouse_y - top) / dy) * self.scale.spacing
+            draw = imgui.get_background_draw_list()
+            draw.add_line((left, mouse_y), (left + width, mouse_y), u32(self.colors.muted, 0.5))
+            info += f"\ny = {value:.6g} {self.unit}"
+        imgui.set_tooltip(info)
+
+    def overlay(self, offset, span, waiting, scales, hovered, lift):
         # The ImGui background sits above the plots and below hover tooltips.
         draw = imgui.get_background_draw_list()
         rect = self.subplot.viewport.rect
-        left, top, width, height = rect
+        _, _, width, height = rect
         if width <= 0 or height <= 0:
             return
         if self.bands is not None:
-            self._draw_bands(draw, rect, self.bands, offset, span, tint=False)
-        elif tint is not None and self.graphic is not None:
-            self._draw_bands(draw, rect, tint, offset, span, tint=True)
-        mid = left + width / 2
-        draw.add_line((mid, top), (mid, top + height), u32(theme.TEXT, 0.6), 1.0)
-        muted = u32(theme.MUTED)
+            self._draw_bands(draw, rect, offset, span)
+        muted = u32(self.colors.muted)
         if waiting > GRACE:
-            draw.add_text((left + 12, top + 10), muted, "Loading…")
-        elif self.graphic is None or not self.graphic.visible:
-            draw.add_text((left + 12, top + 10), muted, "No data in view")
-        dy = height / len(self.labels)
-        for row in range(0, len(self.labels), max(1, math.ceil(15 / dy))):
-            label = str(self.labels[row])[:18]
-            size = imgui.calc_text_size(label)
-            y = top + (row + 0.5) * dy
-            draw.add_text((left - 10 - size.x, y - size.y / 2), muted, label)
+            _centered(draw, rect, muted, "Loading…")
+        elif not self.stale and (self.graphic is None or not self.graphic.visible):
+            _centered(draw, rect, muted, "No data in view")
+        if self.track.kind == "events":
+            # Ticks nearly fill their rows, whatever the height of the plot.
+            tick = min(24, max(3, round(TICK * height / len(self.labels))))
+            if tick != self._tick:
+                self._tick = self.graphic.sizes = tick
+        self.title(draw, hovered)
+        if scales and self.trace is not None and self.graphic.visible:
+            self._amplitude_bar(draw, rect, lift)
 
 
-class Camera:
+def time_bar_fits(rect):
+    _, _, width, height = rect
+    return min(200, 0.15 * width) >= 24 and height >= 44
+
+
+def _time_bar(draw, rect, span, colors):
+    """A horizontal bar of a round duration in the bottom-right corner."""
+    left, top, width, height = rect
+    if not time_bar_fits(rect):
+        return
+    limit = min(200, 0.15 * width)
+    seconds = nice_distance(span * limit / width)
+    length = seconds / span * width
+    text = duration(seconds)
+    size = imgui.calc_text_size(text)
+    x1 = math.floor(left + width - 18)
+    x0 = x1 - length
+    y = math.floor(top + height - 29)
+    label = min((x0 + x1 - size.x) / 2, x1 - size.x)
+    _plate(draw, (min(x0, label) - 8, y - 8), (x1 + 8, y + size.y + 10), colors)
+    ink = u32(colors.bright)
+    draw.add_line((x0, y), (x1, y), ink, 1.5)
+    draw.add_text((label, y + 6), ink, text)
+
+
+def _rule(draw, top, bottom, x, color):
+    """A filled pixel column, which stays crisp at any display scale."""
+    draw.add_rect_filled((x, top), (x + 1, bottom), color)
+
+
+def time_bar_host(panels):
+    """The lowest plot of traces or events, else the lowest plot."""
+    data = [panel for panel in panels if panel.track.kind != "intervals"]
+    return (data or panels)[-1]
+
+
+def timeline(panels, center, span, loop, scales, pointer):
+    """Align the cursor, loop, pointer and time scale across the visible time plots."""
+    if not panels:
+        return
+    draw = imgui.get_background_draw_list()
+    colors = panels[0].colors
+    for panel in panels:
+        left, top, width, height = panel.subplot.viewport.rect
+        if width <= 0 or height <= 4:
+            continue
+        mid = math.floor(left + width / 2)
+        rule = partial(_rule, draw, top + 2, top + height - 2)
+        for bound in loop or ():
+            x = math.floor(left + width / 2 + (bound - center) * width / span)
+            if left <= x <= left + width:
+                rule(x, u32(colors.accent, 0.5))
+        if pointer is not None:
+            rule(math.floor(pointer), u32(colors.muted, 0.6))
+        rule(mid, u32(colors.accent))
+    if scales:
+        _time_bar(draw, time_bar_host(panels).subplot.viewport.rect, span, colors)
+
+
+class Camera(View):
     """One image with independent pan and zoom. Keep only its last texture."""
 
-    def __init__(self, subplot, name, video):
-        configure(subplot)
-        self.subplot = subplot
-        self.name = name
+    def __init__(self, subplot, name, video, colors):
+        super().__init__(subplot, name, "Video", colors)
         self.video = video
         self.graphic = None
         self.index = None
         self.wanted = None
         self.caught_up = perf_counter()
+
+    def set_visible(self, visible):
+        super().set_visible(visible)
+        # A hidden image must not pan or zoom under the views that took its place.
+        self.subplot.controller.enabled = visible
+        # Its frame is not decoded while hidden. Count the grace from its return.
+        self.caught_up = perf_counter()
+
+    def reset(self):
+        if self.graphic is not None and self.graphic.visible:
+            self.subplot.auto_scale(maintain_aspect=True, zoom=1.0)
 
     def update(self, index, pixels):
         if self.graphic is not None:
@@ -213,21 +433,19 @@ class Camera:
             if visible != self.graphic.visible:
                 self.graphic.visible = visible
 
-    def overlay(self):
+    def overlay(self, hovered):
         area = self.subplot.viewport
         left, top, width, height = area.rect
         draw = imgui.get_background_draw_list()
         late = perf_counter() - self.caught_up > GRACE
         if self.wanted is None or (late and self.graphic is None):
             status = "Outside recording" if self.wanted is None else "Loading frame…"
-            label = f"{self.name}  ·  {status}"
-            size = imgui.calc_text_size(label)
-            point = (left + (width - size.x) / 2, top + (height - size.y) / 2)
-            draw.add_text(point, u32(theme.MUTED), label)
+            _centered(draw, area.rect, u32(self.colors.muted), status)
         elif late:
-            # A thin amber edge marks a frame that has trailed the cursor for a while.
+            # A thin accent edge marks a frame that has trailed the cursor for a while.
             edge = (left + 1, top + 1), (left + width - 1, top + height - 1)
-            draw.add_rect(*edge, u32(theme.WARNING, 0.75), thickness=2.0)
+            draw.add_rect(*edge, u32(self.colors.accent, 0.75), thickness=2.0)
+        self.title(draw, hovered)
         if self.wanted is None or self.graphic is None:
             return
         io = imgui.get_io()

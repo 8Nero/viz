@@ -1,27 +1,105 @@
-"""Colors for the graphics and the ImGui overlays, in one place.
+"""Per-figure palettes shared by fastplotlib and ImGui."""
 
-Neutral surfaces and a single accent follow Rerun's dark theme. The accent marks state,
-such as playing or looping. Data keeps its own colors.
-"""
+from dataclasses import dataclass
 
-SURFACE = "#0d0d0d"  # plots and the control bar
-RAISED = "#171717"  # label gutter, fields and popups
-DIVIDER = "#353434"
-TEXT = "#cccccc"
-MUTED = "#8f8f8f"  # row labels, status messages and descriptions
-ACCENT = "#186add"
-WARNING = "#ffbb73"  # a view that trails the cursor
-ERROR = "#ff9393"
+import numpy as np
 
-TRACE = "#72dace"
-EVENT = "#ffbb73"
-INTERVAL = "#243d60"
-INTERVAL_ACTIVE = "#355796"  # the interval under the cursor
-INTERVAL_LABEL = "#c8e9fe"
-INTERVAL_TINT = "#92c2ff"  # drawn faintly over the other time plots
+
+@dataclass(frozen=True)
+class Palette:
+    surface: str
+    raised: str  # menus, tooltips and the key list
+    hover: str  # the menu row under the pointer
+    divider: str
+    rail: str  # the scrub strip
+    text: str
+    bright: str  # the name of the view under the pointer, and scale bars
+    muted: str
+    accent: str  # the cursor and any state that differs from the default
+    error: str
+    trace: str  # one trace
+    stack: str  # stacked traces
+    events: tuple  # one color per row, repeated down the rows
+    interval: str
+    interval_active: str
+    interval_label: str
+
+
+PALETTES = {
+    "dark": Palette(
+        surface="#0c0f12",
+        raised="#161a20",
+        hover="#20252d",
+        divider="#1b2027",
+        rail="#2c323b",
+        text="#c4cad3",
+        bright="#e6e9ee",
+        muted="#6c7582",
+        accent="#f0b24a",
+        error="#ff9898",
+        trace="#ababff",
+        stack="#ffffff",
+        events=(
+            "#87ceeb", "#6495ed", "#4169e1", "#2b4bff", "#ff00ff", "#ff1493",
+            "#dc143c", "#ff0000", "#ff4500", "#ff6347", "#ff8c00", "#ffa500",
+            "#ffd700", "#9acd32", "#32cd32", "#3cb371", "#7fffd4", "#add8e6",
+        ),
+        interval="#324e7b",
+        interval_active="#4a70ad",
+        interval_label="#deedff",
+    ),
+    "light": Palette(
+        surface="#fbfbfc",
+        raised="#f1f3f6",
+        hover="#e2e6ec",
+        divider="#dde1e7",
+        rail="#c3cad3",
+        text="#3a4350",
+        bright="#12181f",
+        muted="#7a8492",
+        accent="#b86e00",
+        error="#b12234",
+        trace="#5b4fd6",
+        stack="#1f2835",
+        events=(
+            "#2a8fbd", "#3f6fd6", "#2f4fc4", "#1a1fd0", "#c010c0", "#d6117a",
+            "#c01236", "#d81414", "#d93d00", "#d9482f", "#cf7000", "#b87a00",
+            "#9a8500", "#6f9a1a", "#249a24", "#2a8f57", "#1f9c82", "#4a8fa8",
+        ),
+        interval="#cfe0f5",
+        interval_active="#a5c9f3",
+        interval_label="#163960",
+    ),
+}
+
+
+def palette(name):
+    if name not in PALETTES:
+        raise ValueError("theme must be 'dark' or 'light'")
+    return PALETTES[name]
+
+
+def _decoded_alike(value):
+    """The byte that a plain 2.2 power decodes to what sRGB makes of this one."""
+    c = value / 255
+    linear = c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return round(255 * linear ** (1 / 2.2))
+
+
+# wgpu's ImGui backend decodes colors with a 2.2 power, which would crush a dark
+# surface next to the same color drawn by pygfx.
+_IMGUI = bytes(map(_decoded_alike, range(256)))
 
 
 def u32(color, alpha=1.0):
     """Pack "#rrggbb" as the 0xAABBGGRR integer that ImGui draw lists take."""
-    red, green, blue = bytes.fromhex(color[1:])
+    red, green, blue = bytes.fromhex(color[1:]).translate(_IMGUI)
     return round(255 * alpha) << 24 | blue << 16 | green << 8 | red
+
+
+def rgba(colors):
+    """Rows of float32 RGBA for a vertex color buffer."""
+    table = np.ones((len(colors), 4), dtype=np.float32)
+    table[:, :3] = [list(bytes.fromhex(color[1:])) for color in colors]
+    table[:, :3] /= 255
+    return table

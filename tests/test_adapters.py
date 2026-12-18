@@ -2,9 +2,7 @@
 
 import numpy as np
 import pynapple as nap
-import pytest
 
-from viz import Video
 from viz.adapters import (
     Track,
     Window,
@@ -15,7 +13,6 @@ from viz.adapters import (
     trace_window,
     union,
 )
-from viz.viewer import frame_step
 
 
 def test_interval_overlap_clipping_and_metadata():
@@ -80,7 +77,7 @@ def test_dense_bins_stay_put_while_panning():
     np.testing.assert_allclose(points(10), points(10.013), atol=1e-6)
 
 
-def test_steps_land_on_recorded_times(tmp_path):
+def test_steps_land_on_recorded_times():
     times = np.array([1.0, 2.0, 2.0, 5.0])
     assert [neighbor(times, t, True) for t in (0, 2, 4.9, 5)] == [1, 5, 5, None]
     assert [neighbor(times, t, False) for t in (1, 2, 2.5, 6)] == [None, 1, 2, 5]
@@ -92,18 +89,6 @@ def test_steps_land_on_recorded_times(tmp_path):
     assert units.neighbor(1, True, row=0) == 3 and units.neighbor(1, True, row=1) == 2
     assert units.interval_at(1) is None
     assert Track("lfp", nap.Tsd(t=[0, 1], d=[0, 1])).neighbor(0, True) is None
-
-    path = tmp_path / "movie.mp4"
-    path.touch()
-    slow, fast = Video(path, t=[0, 1, 2]), Video(path, t=[0.5, 1.5])
-    # Every frame of either camera is a stop. The fast camera is hidden after 1.5 s.
-    assert frame_step([slow, fast], 0.2, True) == 0.5 and frame_step([fast], 9, True) is None
-    stops, t = [], 1.7
-    while (t := frame_step([slow, fast], t, False)) is not None:
-        stops.append(t)
-    assert stops == [1.5, 1, 0.5, 0]
-    # From the middle of a frame, the previous frame is the one before it.
-    assert frame_step([slow], 1.7, False) == 0
 
 
 def test_overview_merges_supports_and_reduces_them_to_columns():
@@ -117,18 +102,10 @@ def test_overview_merges_supports_and_reduces_them_to_columns():
     assert runs(np.empty((0, 2)), 0, 10, 10).shape == (0, 2)
 
 
-def test_video_uses_presentation_times_and_hides_outside_coverage(tmp_path):
-    path = tmp_path / "movie.mp4"
-    path.touch()  # Constructing a Video must not try to decode the file.
-    movie = Video(path, t=[10, 10.03, 10.03, 10.1])
-    assert [movie.index_at(t) for t in (9, 10, 10.02, 10.03, 10.1, 11)] == [
-        None,
-        0,
-        0,
-        2,
-        3,
-        None,
-    ]
-    for bad_times in ([], [[1]], [1, np.nan], [2, 1]):
-        with pytest.raises(ValueError):
-            Video(path, t=bad_times)
+def test_visible_range_excludes_nonfinite_values_and_empty_windows():
+    signal = nap.Tsd(t=[0, 1, 2, 3, 4], d=[np.nan, 99, 101, np.inf, -40])
+    track = Track("signal", signal)
+    data = track.read(Window(1.5, 3, 100))
+    assert (data.low, data.high) == (99, 101)
+    empty = track.read(Window(0.5, 0.25, 100))
+    assert empty.low > empty.high

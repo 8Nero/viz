@@ -72,6 +72,24 @@ def trace_window(frame, window):
     return np.concatenate(pieces, axis=1)
 
 
+@dataclass(frozen=True)
+class Trace:
+    """Visible points and their finite range, computed together on the worker."""
+
+    xy: np.ndarray
+    low: float
+    high: float
+
+
+def _read_trace(frame, window):
+    xy = trace_window(frame, window)
+    y = xy[:, :, 1]
+    finite = np.isfinite(y)
+    low = float(np.min(y, where=finite, initial=np.inf))
+    high = float(np.max(y, where=finite, initial=-np.inf))
+    return Trace(xy, low, high)
+
+
 def spike_window(group, window):
     """Use group.index for the rows and keep every visible event, including duplicates."""
     if isinstance(group, nap.Ts):
@@ -142,7 +160,7 @@ class Track:
         if isinstance(obj, (nap.Tsd, nap.TsdFrame)):
             self.kind = "trace"
             self.labels = obj.columns if isinstance(obj, nap.TsdFrame) else [self.name]
-            self.read = partial(trace_window, obj)
+            self.read = partial(_read_trace, obj)
         elif isinstance(obj, (nap.Ts, nap.TsGroup)):
             self.kind = "events"
             self.labels = obj.index if isinstance(obj, nap.TsGroup) else [self.name]

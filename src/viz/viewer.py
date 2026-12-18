@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import perf_counter
 
-from .adapters import Track, Window, neighbor, union
+from .adapters import Track, Window, neighbor, runs, union
+from .theme import palette
 from .video import Decoder, Video
 
 logger = logging.getLogger(__name__)
@@ -19,22 +20,28 @@ INPUT = "pointer_move", "pointer_down", "wheel", "key_down", "char", "resize"  #
 
 
 def _layout(n_cameras, tracks):
-    """Cameras share the top row. Time plots have equal widths and aligned gutters."""
+    """Cameras share the top row. Time plots span the figure below them."""
     top = 0
     rects = []
     if n_cameras:
         top = 1 if not tracks else (0.46 if len(tracks) > 1 else 0.56)
         rects = [(i / n_cameras, 0, 1 / n_cameras, top) for i in range(n_cameras)]
+    # Traces and rasters share the height. A row of intervals or one event train is slim.
     weights = [
-        0.5 if track.kind == "intervals" else min(1.6, 0.7 + 0.1 * len(track.labels))
+        0.3 if track.kind == "intervals" else 0.5 if _lone_train(track) else 1.0
         for track in tracks
     ]
     scale = (1 - top) / sum(weights) if tracks else 0
-    for weight in weights:
-        height = scale * weight
+    for i, weight in enumerate(weights):
+        # fastplotlib rejects even a one-ulp overshoot of the bottom edge.
+        height = 1 - top if i == len(weights) - 1 else scale * weight
         rects.append((0, top, 1, height))
         top += height
     return rects
+
+
+def _lone_train(track):
+    return track.kind == "events" and len(track.labels) == 1
 
 
 def _read(tracks, decoders, indices, window, cancelled, wait):
@@ -46,7 +53,7 @@ def _read(tracks, decoders, indices, window, cancelled, wait):
     """
     for name, index in indices.items():
         decoders[name].want(index)
-    data = [track.read(window) for track in tracks]
+    data = {track: track.read(window) for track in tracks}
     frames = {}
     for name in indices:
         taken = decoders[name].take(cancelled, wait)
@@ -78,11 +85,21 @@ def frame_step(videos, center, forward):
 class Viewer:
     """One shared clock in seconds. All graphics updates happen in the draw loop."""
 
-    def __init__(self, objects, *, center, span):
+    def __init__(self, objects, *, center, span, theme="dark", scales=False, units=None):
         if not isinstance(objects, Mapping) or not objects:
             raise TypeError("Pass a nonempty mapping of names to Pynapple objects or videos")
+        if len({str(k) for k in objects}) < len(objects):
+            raise ValueError("Names must stay distinct as text, for the menu and hide()")
         videos = {k: v for k, v in objects.items() if isinstance(v, Video)}
         self.tracks = [Track(k, v) for k, v in objects.items() if k not in videos]
+        units = {} if units is None else units
+        traces = {t.name for t in self.tracks if t.kind == "trace"}
+        if not isinstance(units, Mapping) or any(
+            k not in traces or not isinstance(v, str) for k, v in units.items()
+        ):
+            raise ValueError("units must map trace names to unit labels")
+        self._theme = theme
+        self.palette = palette(theme)
         filmed = [(v.t[0], v.t[-1]) for v in videos.values()]
         bounds = [t.bounds for t in self.tracks if t.bounds is not None] + filmed
         if not bounds:
@@ -95,6 +112,9 @@ class Viewer:
         # Where anything was recorded. The overview strip leaves the rest as gaps.
         spans = [t.support for t in self.tracks if t.kind != "intervals"] + filmed
         self.coverage = union(spans or [(self.start, self.stop)])
+        self._strip = None
+        self._refit = False
+        self._stale = set()  # tracks to read again at the loaded window
         self._anchor = None
         self._loaded = None
         self._pending = None
@@ -113,24 +133,100 @@ class Viewer:
         # isort: split
         import fastplotlib as fpl
 
-        self.figure = fpl.Figure(rects=_layout(len(videos), self.tracks), size=(1180, 720))
+        self.figure = fpl.Figure(rects=_layout(len(videos), self.tracks), size=(1280, 800))
         self.figure.canvas.set_title("viz  |  " + "  /  ".join(map(str, objects)))
         self.figure.remove_imgui_right_click()
         subplots = iter(self.figure)
-        self.cameras = {k: Camera(next(subplots), k, video) for k, video in videos.items()}
-        longest = max((len(str(s)) for t in self.tracks for s in t.labels), default=0)
-        gutter = max(48, min(160, longest * 8 + 20))
-        self.panels = [Panel(next(subplots), t, gutter) for t in self.tracks]
-        # A lone IntervalSet tints the other plots. Jumps and loops default to it.
+        self.cameras = {
+            k: Camera(next(subplots), k, video, self.palette) for k, video in videos.items()
+        }
+        self.panels = [
+            Panel(next(subplots), t, self.palette, units.get(t.name, "")) for t in self.tracks
+        ]
+        self.views = {view.name: view for view in (*self.cameras.values(), *self.panels)}
+        # A lone IntervalSet shades the top plot. Jumps and loops default to it.
+        # Its own row waits in the menu while there is another plot to shade.
         intervals = [panel for panel in self.panels if panel.track.kind == "intervals"]
         self.epochs = intervals[0] if len(intervals) == 1 else None
+        if self.epochs and len(self.panels) > 1:
+            self.epochs.set_visible(False)
+        self._arrange()
         self._decoders = {k: Decoder(v) for k, v in videos.items()}
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="viz")
         self.controls = Controls(self)
+        self.scales = bool(scales)  # a time scale and one amplitude scale per trace plot
         self.figure.canvas.add_event_handler(self._on_close, "close")
         self.figure.canvas.add_event_handler(self._on_input, *INPUT)
         self.figure.add_animations(self._animate)
         self.figure.show(autoscale=False, axes_visible=False)
+
+    @property
+    def theme(self):
+        """Name of this figure's palette, 'dark' or 'light'."""
+        return self._theme
+
+    @theme.setter
+    def theme(self, name):
+        self.palette = palette(name)
+        self._theme = name
+        for view in self.views.values():
+            view.set_theme(self.palette)
+        self.controls.set_theme(self.palette)
+
+    def _arrange(self):
+        """Share the figure among the visible views."""
+        cameras = [camera for camera in self.cameras.values() if camera.visible]
+        panels = [panel for panel in self.panels if panel.visible]
+        rects = _layout(len(cameras), [panel.track for panel in panels])
+        for i, (view, rect) in enumerate(zip((*cameras, *panels), rects)):
+            frame = view.subplot.frame
+            frame.spacing["sides"] = int(i < len(cameras) - 1)  # a divider between cameras
+            frame.rect = rect
+
+    def _host(self):
+        """The top plot of data, which carries the bands of the only interval set."""
+        if self.epochs is None:
+            return None
+        return next((p for p in self.panels if p.visible and p is not self.epochs), None)
+
+    def _set_visible(self, name, visible):
+        """Lay out the visible views again and read only the plots that need it."""
+        view = self.views[str(name)]
+        if view.visible == visible:
+            return
+        host = self._host()
+        view.set_visible(visible)
+        self._arrange()
+        self._touched = perf_counter()
+        if visible and view in self.panels:
+            self._stale.add(view.track)  # what it drew belongs to an older window
+        new = self._host()
+        if new is not host:
+            if host is not None and host.visible:
+                host.clear_shade()
+            if new is not None:
+                self._stale |= {new.track, self.epochs.track}
+
+    def hide(self, name):
+        """Take one view out of the figure by name. The others share its space."""
+        self._set_visible(name, False)
+
+    def show(self, name):
+        """Bring a hidden view back."""
+        self._set_visible(name, True)
+
+    def _sources(self):
+        """Tracks of the visible plots, and the interval set that shades the top one."""
+        tracks = [panel.track for panel in self.panels if panel.visible]
+        if tracks and self.epochs and self.epochs.track not in tracks:
+            tracks.append(self.epochs.track)
+        return tracks
+
+    def overview(self, columns):
+        """Recorded runs of the strip's pixel columns. Recompute only on resize."""
+        if self._strip is None or self._strip[0] != columns:
+            self._strip = columns, runs(self.coverage, self.start, self.stop, columns).tolist()
+        return self._strip[1]
 
     @property
     def playing(self):
@@ -153,8 +249,9 @@ class Viewer:
     @property
     def pixels(self):
         """Width in logical pixels that the visible span is drawn across."""
-        if self.panels:
-            return max(1, int(self.panels[0].subplot.viewport.rect[2]))
+        for panel in self.panels:
+            if panel.visible:
+                return max(1, int(panel.subplot.viewport.rect[2]))
         return max(1, int(self.figure.canvas.get_logical_size()[0]))
 
     @property
@@ -193,6 +290,12 @@ class Viewer:
         self._on_close(None)
         self.figure.canvas.close()
 
+    def quit(self):
+        """Close once the frame in progress is done. Its surface must outlive the draw."""
+        import fastplotlib as fpl
+
+        fpl.loop.call_soon(self.close)
+
     def seek(self, center, span=None):
         """Move the cursor to a session time, optionally changing the visible duration."""
         if not math.isfinite(center):
@@ -208,8 +311,14 @@ class Viewer:
             self._anchor = perf_counter(), self.center
 
     def frame_time(self, forward, camera=None):
-        """Time of the next or previous frame of one camera, or of whichever changes first."""
-        videos = [c.video for name, c in self.cameras.items() if camera in (None, name)]
+        """Time of the next or previous frame of one camera, even a hidden one.
+
+        Without a camera, the time at which any visible camera changes first.
+        """
+        if camera is not None:
+            videos = [self.cameras[camera].video]
+        else:
+            videos = [c.video for c in self.cameras.values() if c.visible]
         return frame_step(videos, self.center, forward)
 
     def play(self, speed=1.0):
@@ -226,6 +335,15 @@ class Viewer:
         self._anchor = None
         self._cancelled.set()
 
+    def reset(self):
+        """Restore the opening window and refit traces when its samples arrive."""
+        self.pause()
+        self.loop = None
+        self.seek(*self.initial)
+        self._refit = True
+        for camera in self.cameras.values():
+            camera.reset()
+
     def _poll(self):
         completed, self._pending = self._pending, None
         # A superseded result is still drawn at its own times (see offset). Only
@@ -235,8 +353,12 @@ class Viewer:
             data, frames = completed.result()
             for name, (index, pixels) in frames.items():
                 self.cameras[name].update(index, pixels)
-            for panel, values in zip(self.panels, data):
-                panel.update(values)
+            shade = data.get(self.epochs.track) if self.epochs else None
+            host = self._host()
+            for panel in self.panels:
+                # A plot can be hidden or shown while its read is in flight.
+                if panel.visible and panel.track in data:
+                    panel.update(data[panel.track], shade if panel is host else None)
         except Exception as exc:
             if superseded:
                 return
@@ -244,8 +366,7 @@ class Viewer:
             self.error = f"{type(exc).__name__} · {exc}"
             self.pause()
             return
-        if data or not self.panels:
-            self._loaded = self._target
+        self._loaded = self._target
         if superseded:
             return
         self.center = self._loaded.center
@@ -265,17 +386,21 @@ class Viewer:
 
     def _schedule(self):
         target = Window(self.center, self.span, self.pixels)
-        if self.playing and target == self._loaded:
+        fresh = target == self._loaded
+        if self.playing and fresh and not self._stale:
             target = Window(self._clock(), self.span, target.pixels)
+            fresh = target == self._loaded
         changed = {}
         for name, camera in self.cameras.items():
             index = camera.video.index_at(target.center)
-            if index is not None and index != camera.index:
+            if camera.visible and index is not None and index != camera.index:
                 changed[name] = index
         # A camera can still be catching up after the signals have settled.
-        if target == self._loaded and not changed:
+        if fresh and not changed and not self._stale:
             return
-        tracks = self.tracks if target != self._loaded else []
+        sources = self._sources()
+        tracks = [t for t in sources if t in self._stale] if fresh else sources
+        self._stale = set()
         self._target = target
         self._requested = perf_counter()
         self._cancelled = Event()
@@ -293,6 +418,11 @@ class Viewer:
             self._poll()
         if self._pending is None and self.error is None:
             self._schedule()
+        if self._refit and self._loaded == Window(self.center, self.span, self.pixels):
+            self._refit = False
+            for panel in self.panels:
+                if panel.track.kind == "trace":
+                    panel.amplitude(0)
         for camera in self.cameras.values():
             camera.sync(self.center)
         for panel in self.panels:
@@ -305,9 +435,13 @@ class Viewer:
             self.figure.canvas.set_update_mode("ondemand", max_fps=fps)
 
 
-def show(objects, *, center, span):
-    """Show a mapping of named Pynapple objects and videos. Times are in seconds."""
-    return Viewer(objects, center=center, span=span)
+def show(objects, *, center, span, theme="dark", scales=False, units=None):
+    """Show named Pynapple objects and videos. Times are in seconds.
+
+    Choose a dark or light theme. Set scales=True for the time and amplitude
+    scale bars. Optional units map trace names to labels without rescaling data.
+    """
+    return Viewer(objects, center=center, span=span, theme=theme, scales=scales, units=units)
 
 
 def run():

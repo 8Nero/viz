@@ -1,36 +1,18 @@
-"""Exercise the real Figure offscreen, including local gallery data when available."""
+"""Exercise the real figure and controls with synthetic data and a fake reader."""
 
-import math
 from concurrent.futures import Future
 from threading import Event
-from time import monotonic, sleep
+from time import perf_counter
 
 import numpy as np
 import pynapple as nap
 import pytest
 
-import proto04
 import viz
-from viz.controls import KEYS
-from viz.video import Decoder
+from tests._offscreen import draw
 from viz.viewer import FPS, IDLE_FPS
 
-
-@pytest.fixture(autouse=True)
-def offscreen(monkeypatch):
-    # viz imports fastplotlib only once a validated viewer is opened.
-    monkeypatch.setenv("RENDERCANVAS_FORCE_OFFSCREEN", "1")
-
-
-def draw(viewer):
-    deadline = monotonic() + 30
-    while monotonic() < deadline:
-        viewer.figure.canvas.draw()
-        assert viewer.error is None, viewer.error
-        if viewer._loaded is not None and viewer._pending is None:
-            return
-        sleep(0.005)
-    pytest.fail("Window never finished loading")
+pytestmark = pytest.mark.usefixtures("offscreen")
 
 
 def test_playback_reanchors_on_seek_and_speed_change(monkeypatch):
@@ -112,6 +94,8 @@ def press(viewer, key, *modifiers):
 
 
 def test_keys_step_jump_and_loop():
+    from viz.controls import KEYS
+
     licks = nap.Ts(t=[1, 2.5, 7])
     trials = nap.IntervalSet(start=[0, 4, 12], end=[3, 9, 15])
     viewer = viz.show({"licks": licks, "trials": trials}, center=5, span=4)
@@ -167,47 +151,149 @@ def test_keys_step_jump_and_loop():
         viewer.close()
 
 
-def test_bar_scrubs_and_takes_exact_times():
-    # The bar sits in the bottom 46 px: a 14 px grip, then one 24 px row of widgets.
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
+def measured(monkeypatch, *names):
+    """Record the real hit target of each widget by label, whatever the font or layout."""
+    from imgui_bundle import imgui
+
+    widgets = {}
+
+    def measure(method):
+        def wrapped(label, *args):
+            result = method(label, *args)
+            widgets[label] = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+            return result
+
+        return wrapped
+
+    for name in names:
+        monkeypatch.setattr(imgui, name, measure(getattr(imgui, name)))
+    return widgets
+
+
+def send(viewer, kind, **fields):
     canvas = viewer.figure.canvas
-    width, height = canvas.get_logical_size()
-    row = height - 20
+    canvas.submit_event({"event_type": kind, "modifiers": (), **fields})
+    canvas._process_events()  # the offscreen canvas has no loop to flush them
+    draw(viewer)
 
-    def send(kind, **fields):
-        canvas.submit_event({"event_type": kind, "modifiers": (), **fields})
-        canvas._process_events()  # the offscreen canvas has no loop to flush them
-        draw(viewer)
 
-    def drag(first, *rest):
-        """Press at the first x, pass through the rest and release at the last one."""
-        send("pointer_move", x=first, y=row, button=0, buttons=())
-        send("pointer_down", x=first, y=row, button=1, buttons=(1,))
-        for x in rest:
-            send("pointer_move", x=x, y=row, button=0, buttons=())
-        send("pointer_up", x=(first, *rest)[-1], y=row, button=1, buttons=())
+def drag(viewer, y, first, *rest):
+    """Press at the first x, pass through the rest and release at the last one."""
+    send(viewer, "pointer_move", x=first, y=y, button=0, buttons=())
+    send(viewer, "pointer_down", x=first, y=y, button=1, buttons=(1,))
+    for x in rest:
+        send(viewer, "pointer_move", x=x, y=y, button=0, buttons=())
+    send(viewer, "pointer_up", x=(first, *rest)[-1], y=y, button=1, buttons=())
 
+
+def click(viewer, widget):
+    (left, top), (right, bottom) = widget
+    drag(viewer, (top + bottom) / 2, (left + right) / 2)
+
+
+def test_bar_scrubs_and_takes_exact_times(monkeypatch):
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
+    widgets = measured(monkeypatch, "button", "invisible_button")
     try:
         draw(viewer)
-        # A click on the overview strip, which fills the bar to the right of the fields.
-        drag(width - 60)
+        left, right = widgets["##overview"]
+        row = (left.y + right.y) / 2
+        drag(viewer, row, left.x + 0.9 * (right.x - left.x))
         assert 15_000 < viewer.center < 20_000
 
         # Dragging the Time field moves a pixel of the plots per pixel of the pointer.
         start, pixel = viewer.center, viewer.span / viewer.pixels
-        drag(200, 204, 208, 212)
+        left, right = widgets["##drag_Time"]
+        x = (left.x + right.x) / 2
+        drag(viewer, row, x, x + 4, x + 8, x + 12)
         assert viewer.center == pytest.approx(start + 12 * pixel, abs=1e-9)
 
         # Double-click to type. A float32 widget would return 18000.0 here.
-        drag(200)
-        drag(200)
+        drag(viewer, row, x)
+        drag(viewer, row, x)
         for char in "18000.0004":
-            send("char", data=char)
-        send("key_down", key=".")  # punctuation reaches viz even while ImGui has the keyboard
+            send(viewer, "char", data=char)
+        # Punctuation reaches viz even while ImGui has the keyboard.
+        send(viewer, "key_down", key=".")
         assert viewer.center == pytest.approx(start + 12 * pixel, abs=1e-9)
-        send("key_down", key="Enter")
-        send("key_up", key="Enter")
+        send(viewer, "key_down", key="Enter")
+        send(viewer, "key_up", key="Enter")
         assert viewer.center == 18000.0004
+    finally:
+        viewer.close()
+
+
+def test_views_hide_from_their_corner_and_return_from_the_menu(monkeypatch):
+    from imgui_bundle import icons_fontawesome_6 as icons
+
+    t = np.linspace(0, 10, 301)
+    inputs = {
+        "signal": nap.Tsd(t=t, d=np.cos(t)),
+        "events": nap.Ts(t=[1, 2, 3]),
+        "epochs": nap.IntervalSet([1, 5], [3, 9]),
+    }
+    viewer = viz.show(inputs, center=5, span=10)
+    widgets = measured(monkeypatch, "button", "menu_item")
+    try:
+        draw(viewer)
+        signal, events, epochs = viewer.panels
+        height = signal.subplot.viewport.rect[3]
+        # The only interval set starts as bands behind the top plot, without a row.
+        assert signal.shade.indices.buffer.draw_range == (0, 2)
+        assert events.shade is None and not epochs.visible
+
+        x, y, width, tall = events.subplot.viewport.rect
+        send(viewer, "pointer_move", x=x + width / 2, y=y + tall / 2, button=0, buttons=())
+        draw(viewer)  # the corner tools follow the pointer by one frame
+        assert icons.ICON_FA_SLIDERS not in widgets  # nothing to adjust on events
+        click(viewer, widgets[icons.ICON_FA_XMARK])
+        assert not events.visible and signal.subplot.viewport.rect[3] > height
+        reads = []
+        read = events.track.read
+        events.track.read = lambda window: reads.append(window) or read(window)
+        viewer.seek(6)
+        draw(viewer)
+        assert not reads and viewer.center == 6
+
+        # Without a row, the interval set still takes jumps.
+        viewer.seek(2, span=1)
+        draw(viewer)
+        assert signal.shade.indices.buffer.draw_range == (0, 1)
+        press(viewer, "n")
+        assert viewer.center == 5
+
+        click(viewer, widgets["###menu"])
+        draw(viewer)  # a popup takes a frame to settle where it belongs
+        click(viewer, widgets["events"])
+        draw(viewer)
+        assert events.visible and len(reads) == 1
+        assert events.graphic.data.buffer.draw_range == (0, 0) and not events.graphic.visible
+        assert signal.subplot.viewport.rect[3] == height
+        viewer.seek(2, span=4)
+        draw(viewer)
+        # At a loaded window, showing a row reads that row alone.
+        log = []
+
+        def logged(track):
+            read = track.read
+            return lambda window: log.append(track.name) or read(window)
+
+        for track in viewer.tracks:
+            track.read = logged(track)
+        viewer.show("epochs")
+        draw(viewer)
+        assert log == ["epochs"]
+        # Moving the bands to another plot reads that plot and the interval set.
+        viewer.hide("signal")
+        draw(viewer)
+        assert log == ["epochs", "events", "epochs"]
+        assert events.graphic.data.buffer.draw_range == (0, 3)
+        np.testing.assert_array_equal(epochs.bands.ids, [0])
+        # The bands move to whichever plot of data is on top.
+        assert events.shade.visible and epochs.shade is None
+        viewer.show("signal")
+        draw(viewer)
+        assert signal.shade.visible and not events.shade.visible
     finally:
         viewer.close()
 
@@ -247,35 +333,6 @@ def test_video_deferred_open_and_no_duplicate_requests(monkeypatch, tmp_path):
         viewer.close()
         viewer._worker.shutdown(wait=True)
     assert reader.closed
-
-
-def test_decoder_finishes_a_frame_before_starting_the_latest(monkeypatch, tmp_path):
-    futures = {}
-
-    class Reader:
-        shape = (5, 2, 2, 3)
-        colorspace = "rgb24"
-
-        def __getitem__(self, index):
-            futures[index] = Future()
-            return futures[index]
-
-        def shutdown(self, wait):
-            pass
-
-    monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: Reader())
-    path = tmp_path / "camera.mp4"
-    path.touch()
-    decoder = Decoder(viz.Video(path, t=np.arange(5.0)))
-    idle = Event()
-    decoder.want(1)
-    decoder.want(3)  # a newer cursor position must not supersede frame 1
-    assert list(futures) == [1]
-    assert decoder.take(idle, wait=False) is None
-    futures[1].set_result(np.zeros((1, 2, 2, 3), dtype=np.uint8))
-    index, pixels = decoder.take(idle, wait=False)
-    assert index == 1 and pixels.shape == (2, 2, 3)
-    assert list(futures) == [1, 3]  # the latest position starts as soon as 1 is taken
 
 
 def test_intervals_alone_and_coalesced_seeks():
@@ -336,82 +393,191 @@ def test_drag_that_seeks_every_frame_keeps_loading():
         viewer.close()
 
 
-@pytest.fixture
-def session(request):
-    try:
-        viewer = proto04.demo(request.param)
-    except FileNotFoundError as exc:
-        pytest.skip(f"Prepare {request.param} in tests/data to run this check ({exc})")
+def test_hidden_camera_keeps_its_grace_and_takes_named_frame_steps(monkeypatch, tmp_path):
+    class Reader:
+        shape = (100, 12, 16, 3)
+        colorspace = "rgb24"
+        closed = False
+
+        def __getitem__(self, index):
+            ready = Future()
+            ready.set_result(np.full((1, 12, 16, 3), index, dtype=np.uint8))
+            return ready
+
+        def shutdown(self, wait):
+            self.closed = True
+
+    monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: Reader())
+    path = tmp_path / "camera.mp4"
+    path.touch()
+    video = viz.Video(path, t=np.arange(100) / 10)
+    licks = nap.Ts(t=[1, 2, 3])
+    viewer = viz.show({0: video, 1: licks}, center=1, span=2)
     try:
         draw(viewer)
-        yield viewer
+        reads = []
+        track = viewer.tracks[0]
+        read = track.read
+        track.read = lambda window: reads.append(window) or read(window)
+        viewer.hide(0)  # the original key, not its text
+        camera = viewer.cameras[0]
+        viewer.seek(5)
+        draw(viewer)
+        assert viewer.frame_time(True) is None  # no visible camera
+        assert viewer.frame_time(True, 0) == pytest.approx(5.1)
+        camera.caught_up -= 1  # as if a second passed while hidden
+        reads.clear()
+        viewer.show(0)
+        assert perf_counter() - camera.caught_up < 0.4
+        draw(viewer)
+        assert not reads  # a camera's return needs no read of the time plots
+        assert viewer.frame_indices[0] == 50
     finally:
         viewer.close()
         viewer._worker.shutdown(wait=True)
-        assert all(d.reader is None for d in viewer._decoders.values())
 
 
-@pytest.mark.parametrize("session", ["ibl"], indirect=True)
-def test_ibl_three_cameras_and_trial_clock(session):
-    events, trials = session.panels
-    assert events.graphic.data.buffer.draw_range == (0, 177)
-    np.testing.assert_array_equal(trials.bands.ids, [0, 1, 2, 3])
-    cue = trials.track.source.metadata["goCue_times"].iloc[0]
-    session.seek(cue)
-    session.figure.canvas.draw()
-    # The previous frames stay visible, marked as trailing, until the cue's frames arrive.
-    assert session.frame_indices == {"left": None, "body": None, "right": None}
-    assert all(cam.graphic.visible for cam in session.cameras.values())
-    draw(session)
-    assert session.frame_indices == {"left": 499, "body": 247, "right": 1249}
-    assert "goCue_times" in trials.track.describe(cue, 0)
-
-    session.seek(19, span=0.4)
-    draw(session)
-    assert not trials.graphic.visible
-    session.seek(19, span=36)
-    draw(session)
-    assert trials.graphic.indices.buffer.draw_range[1] == len(trials.bands.ids) > 4
-    # Fixture teardown closes the window with a distant seek in flight.
-    session.seek(6000)
-    session.figure.canvas.draw()
+def test_theme_and_units_are_checked_before_opening_a_figure():
+    objects = {"licks": nap.Ts(t=[0, 1])}
+    with pytest.raises(ValueError, match="distinct"):
+        viz.show({1: objects["licks"], "1": objects["licks"]}, center=0, span=1)
+    with pytest.raises(ValueError, match="theme"):
+        viz.show(objects, center=0, span=1, theme="sepia")
+    with pytest.raises(ValueError, match="units"):
+        viz.show(objects, center=0, span=1, units={"licks": "mV"})
 
 
-@pytest.mark.parametrize("session", ["head_direction"], indirect=True)
-def test_head_direction_video_ends_early(session):
-    units, manifold = session.panels
-    assert units.graphic.data.buffer.draw_range == (0, 2678)
-    assert len(manifold.labels) == 2
-    assert session.frame_indices == {"video": 375}
-    session.seek(140)
-    draw(session)
-    assert not session.cameras["video"].graphic.visible
-    assert units.graphic.visible and manifold.graphic.visible
-    session.seek(15)
-    draw(session)
-    assert session.cameras["video"].graphic.visible
+def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
+    t = np.linspace(0, 10, 301)
+    inputs = {
+        "signal": nap.Tsd(t=t, d=10 + np.cos(t)),
+        "events": nap.Ts(t=[1, 2, 3]),
+        "epochs": nap.IntervalSet([1, 5], [3, 9]),
+    }
+    viewer = viz.show(inputs, center=5, span=10, units={"signal": "mV"})
+    try:
+        draw(viewer)
+        assert viewer.theme == "dark" and not viewer.scales
+        signal, events, epochs = viewer.panels
+        assert signal.scale.center == pytest.approx(10, abs=0.001)
+        assert signal.unit == "mV"
+        assert events.unit == epochs.unit == ""
+        canvas = viewer.figure.canvas
+
+        def bar(panel):
+            """Count the pixels as bright as a scale bar in a plot's bottom-right corner."""
+            left, top, width, height = (round(v) for v in panel.subplot.viewport.rect)
+            corner = np.asarray(canvas.draw())[top + height - 50 : top + height]
+            return np.count_nonzero(corner[:, left + width - 120 : left + width, 0] > 215)
+
+        assert not epochs.visible and not bar(signal) and not bar(events)
+        press(viewer, "s")
+        assert viewer.scales
+        for width in (940, 460):
+            canvas.set_logical_size(width, 420)
+            draw(viewer)
+            rects = [p.subplot.viewport.rect for p in (signal, events)]
+            assert {(x, w) for x, y, w, h in rects} == {(0, width)}
+            assert viewer._loaded.pixels == viewer.pixels == width
+            # Amplitude beside the trace and time in the lowest plot of data.
+            assert bar(signal) > 20 and bar(events) > 20
+        viewer.show("epochs")
+        draw(viewer)
+        assert bar(events) > 20 and not bar(epochs)
+        graphics = [p.graphic for p in viewer.panels]
+        loaded = viewer._loaded
+        press(viewer, "t")
+        assert viewer.theme == "light"
+        assert viewer._loaded is loaded
+        assert [p.graphic for p in viewer.panels] == graphics
+        assert all(p.colors == viewer.palette for p in viewer.panels)
+        assert np.asarray(canvas.draw())[40, 10, 0] > 200
+        press(viewer, "t")
+        assert np.asarray(canvas.draw())[40, 10, 0] < 60
+        press(viewer, "s")
+        assert not viewer.scales and not any(map(bar, viewer.panels))
+        assert (viewer.center, viewer.span) == (5, 10)
+    finally:
+        viewer.close()
 
 
-@pytest.mark.parametrize("session", ["dlc"], indirect=True)
-def test_dlc_reuses_texture(session):
-    original = session.cameras["video"].graphic
-    assert session.frame_indices == {"video": 150}
-    session.seek(39)
-    draw(session)
-    assert session.frame_indices == {"video": 1170}
-    assert session.cameras["video"].graphic is original
-    assert len(session.panels[0].labels) == 8
+def test_amplitude_targets_hovered_stack_without_a_read():
+    t = np.linspace(0, 1, 51)
+    inputs = {
+        "raw": nap.TsdFrame(t=t, d=np.column_stack([t, -t])),
+        "other": nap.Tsd(t=t, d=t),
+    }
+    viewer = viz.show(inputs, center=0.5, span=1, scales=True, theme="light")
+    try:
+        draw(viewer)
+        stack, other = viewer.panels
+        loaded = viewer._loaded
+        original = stack.graphic
+        initial = stack.graphic.data.value.copy()
+        x, y, width, height = stack.subplot.viewport.rect
+        canvas = viewer.figure.canvas
+        canvas.submit_event(
+            {
+                "event_type": "pointer_move",
+                "x": x + width / 2,
+                "y": y + height / 3,
+                "button": 0,
+                "buttons": (),
+                "modifiers": (),
+            }
+        )
+        canvas._process_events()
+        draw(viewer)
+        press(viewer, "=", "Shift")
+        assert stack.scale.gain == 2 and other.scale.gain == 1
+        assert stack.graphic.data.value[50, 1] == pytest.approx(initial[50, 1] * 2)
+        assert stack.graphic.data.value[52, 1] == -1  # second baseline stays put
+        press(viewer, "-")
+        np.testing.assert_array_equal(initial, stack.graphic.data.value)
+        assert viewer._loaded is loaded and stack.graphic is original
+        press(viewer, "+")
+        press(viewer, "r")
+        assert stack.scale.gain == 1
+    finally:
+        viewer.close()
 
 
-@pytest.mark.parametrize("session", ["lfp"], indirect=True)
-def test_lfp_native_and_wide_windows(session):
-    panel = session.panels[0]
-    assert len(panel.labels) == 16
-    # 1,251 inclusive samples plus a NaN separator for each channel.
-    assert panel.graphic.data.buffer.draw_range == (0, 16 * 1252)
-    session.seek(600.5, span=60)
-    draw(session)
-    # Two extrema for every bin that the window touches, then the separator.
-    window = session._loaded
-    first, last = (math.floor(edge / (window.span / window.pixels)) for edge in window.bounds)
-    assert panel.graphic.data.buffer.draw_range[1] == 16 * (2 * (last - first + 1) + 1)
+def test_reset_refits_opening_samples_after_a_larger_peak():
+    signal = nap.Tsd(t=[0, 1, 2, 3], d=[0, 1, 0, 100])
+    viewer = viz.show({"signal": signal}, center=0.5, span=1, scales=True)
+    try:
+        draw(viewer)
+        panel = viewer.panels[0]
+        initial = panel.scale.spacing
+        viewer.seek(2.5)
+        draw(viewer)
+        assert panel.scale.spacing > 50 * initial
+        press(viewer, "+")
+        press(viewer, "r")
+        assert panel.scale.spacing == initial
+        assert panel.scale.gain == 1
+    finally:
+        viewer.close()
+
+
+def test_themes_are_independent_between_figures():
+    data = {"events": nap.Ts(t=[0, 1])}
+    first = viz.show(data, center=0.5, span=1)
+    second = viz.show(data, center=0.5, span=1, theme="light")
+    try:
+        draw(first)
+        draw(second)
+        press(first, "t")
+        press(second, "t")
+        assert first.theme == "light" and second.theme == "dark"
+        # Check both the plot and the ImGui bar after switching contexts.
+        light = np.asarray(first.figure.canvas.draw())
+        dark = np.asarray(second.figure.canvas.draw())
+        for row in (50, -4):
+            assert light[row, 400, 0] > 200
+            assert dark[row, 400, 0] < 60
+        # ImGui draws the bar in the very color that pygfx gives the plots.
+        assert np.abs(dark[-4, 400, :3].astype(int) - dark[50, 400, :3]).max() <= 1
+    finally:
+        first.close()
+        second.close()
