@@ -1,5 +1,6 @@
 """Exercise the real Figure offscreen, including local gallery data when available."""
 
+import math
 from concurrent.futures import Future
 from threading import Event
 from time import monotonic, sleep
@@ -10,6 +11,9 @@ import pytest
 
 import proto04
 import viz
+from viz.controls import KEYS
+from viz.video import Decoder
+from viz.viewer import FPS, IDLE_FPS
 
 
 @pytest.fixture(autouse=True)
@@ -51,6 +55,163 @@ def test_playback_reanchors_on_seek_and_speed_change(monkeypatch):
         viewer.close()
 
 
+def test_playback_repeats_a_loop(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=5, span=2)
+    try:
+        draw(viewer)
+        with pytest.raises(ValueError):
+            viewer.loop = 6, 4
+        viewer.loop = 4, 6
+        viewer.play()
+        now += 1.5
+        draw(viewer)
+        assert viewer.center == 4.5  # 0.5 s past the end comes back around
+        now += 1
+        draw(viewer)
+        assert viewer.center == 5.5 and viewer.playing
+        viewer.seek(8)  # a seek past the loop plays on to the end of the data
+        now += 5
+        draw(viewer)
+        assert viewer.center == 10 and not viewer.playing
+    finally:
+        viewer.close()
+
+
+def test_figure_draws_less_often_at_rest(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2)
+    canvas = viewer.figure.canvas
+    rates = []
+    monkeypatch.setattr(canvas, "set_update_mode", lambda _, max_fps: rates.append(max_fps))
+    try:
+        draw(viewer)
+        assert not rates  # the full rate lasts for a second after opening
+        now += 2
+        draw(viewer)
+        assert rates == [IDLE_FPS]
+        canvas.submit_event({"event_type": "wheel", "x": 5, "y": 5, "dx": 0, "dy": 0})
+        canvas._process_events()  # the offscreen canvas has no loop to flush them
+        draw(viewer)
+        assert rates == [IDLE_FPS, FPS]
+        now += 2
+        draw(viewer)
+        viewer.play()  # playback needs no input to hold the full rate
+        now += 2
+        draw(viewer)
+        assert rates == [IDLE_FPS, FPS, IDLE_FPS, FPS] and viewer.playing
+    finally:
+        viewer.close()
+
+
+def press(viewer, key, *modifiers):
+    viewer.controls._key({"key": key, "modifiers": modifiers})
+    draw(viewer)
+
+
+def test_keys_step_jump_and_loop():
+    licks = nap.Ts(t=[1, 2.5, 7])
+    trials = nap.IntervalSet(start=[0, 4, 12], end=[3, 9, 15])
+    viewer = viz.show({"licks": licks, "trials": trials}, center=5, span=4)
+    controls = viewer.controls
+    try:
+        draw(viewer)
+        # Every row of the help overlay is bound to an action.
+        assert all(event in controls._actions for row in KEYS for event in row[3])
+        press(viewer, "ArrowRight")
+        assert viewer.center == 6
+        press(viewer, "ArrowLeft", "Shift")
+        assert viewer.center == 2
+        press(viewer, "ArrowUp")
+        assert viewer.span == 2
+        press(viewer, "End")
+        assert viewer.center == 15
+        press(viewer, "Home")
+        assert viewer.center == 0
+
+        # With no plot under the pointer, jumps follow the only IntervalSet.
+        press(viewer, "n")
+        press(viewer, "ArrowRight", "Control")
+        assert viewer.center == 12
+        press(viewer, "p")
+        assert viewer.center == 4
+        controls._row = viewer.tracks[0], 0  # the pointer is over the licks
+        press(viewer, "n")
+        assert viewer.center == 7
+
+        press(viewer, "l")
+        assert viewer.loop == (4, 9)  # the trial at the cursor
+        press(viewer, "L", "Shift")
+        assert viewer.loop is None
+        viewer.seek(10)
+        press(viewer, "l")
+        assert viewer.loop == (9, 11)  # no trial here, so the visible window
+        press(viewer, "]")
+        press(viewer, "]")
+        assert viewer.speed == 4
+        press(viewer, "[")
+        assert viewer.speed == 2
+
+        # GLFW reports ? as Shift with /. Escape closes the overlay.
+        press(viewer, "/", "Shift")
+        assert controls.help
+        press(viewer, "Escape")
+        assert not controls.help
+        press(viewer, "r", "Control")  # not ours
+        assert viewer.center == 10
+        press(viewer, "r")
+        assert (viewer.center, viewer.span, viewer.loop) == (5, 4, None)
+    finally:
+        viewer.close()
+
+
+def test_bar_scrubs_and_takes_exact_times():
+    # The bar sits in the bottom 46 px: a 14 px grip, then one 24 px row of widgets.
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
+    canvas = viewer.figure.canvas
+    width, height = canvas.get_logical_size()
+    row = height - 20
+
+    def send(kind, **fields):
+        canvas.submit_event({"event_type": kind, "modifiers": (), **fields})
+        canvas._process_events()  # the offscreen canvas has no loop to flush them
+        draw(viewer)
+
+    def drag(first, *rest):
+        """Press at the first x, pass through the rest and release at the last one."""
+        send("pointer_move", x=first, y=row, button=0, buttons=())
+        send("pointer_down", x=first, y=row, button=1, buttons=(1,))
+        for x in rest:
+            send("pointer_move", x=x, y=row, button=0, buttons=())
+        send("pointer_up", x=(first, *rest)[-1], y=row, button=1, buttons=())
+
+    try:
+        draw(viewer)
+        # A click on the overview strip, which fills the bar to the right of the fields.
+        drag(width - 60)
+        assert 15_000 < viewer.center < 20_000
+
+        # Dragging the Time field moves a pixel of the plots per pixel of the pointer.
+        start, pixel = viewer.center, viewer.span / viewer.pixels
+        drag(200, 204, 208, 212)
+        assert viewer.center == pytest.approx(start + 12 * pixel, abs=1e-9)
+
+        # Double-click to type. A float32 widget would return 18000.0 here.
+        drag(200)
+        drag(200)
+        for char in "18000.0004":
+            send("char", data=char)
+        send("key_down", key=".")  # punctuation reaches viz even while ImGui has the keyboard
+        assert viewer.center == pytest.approx(start + 12 * pixel, abs=1e-9)
+        send("key_down", key="Enter")
+        send("key_up", key="Enter")
+        assert viewer.center == 18000.0004
+    finally:
+        viewer.close()
+
+
 def test_video_deferred_open_and_no_duplicate_requests(monkeypatch, tmp_path):
     requests = []
 
@@ -86,6 +247,35 @@ def test_video_deferred_open_and_no_duplicate_requests(monkeypatch, tmp_path):
         viewer.close()
         viewer._worker.shutdown(wait=True)
     assert reader.closed
+
+
+def test_decoder_finishes_a_frame_before_starting_the_latest(monkeypatch, tmp_path):
+    futures = {}
+
+    class Reader:
+        shape = (5, 2, 2, 3)
+        colorspace = "rgb24"
+
+        def __getitem__(self, index):
+            futures[index] = Future()
+            return futures[index]
+
+        def shutdown(self, wait):
+            pass
+
+    monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: Reader())
+    path = tmp_path / "camera.mp4"
+    path.touch()
+    decoder = Decoder(viz.Video(path, t=np.arange(5.0)))
+    idle = Event()
+    decoder.want(1)
+    decoder.want(3)  # a newer cursor position must not supersede frame 1
+    assert list(futures) == [1]
+    assert decoder.take(idle, wait=False) is None
+    futures[1].set_result(np.zeros((1, 2, 2, 3), dtype=np.uint8))
+    index, pixels = decoder.take(idle, wait=False)
+    assert index == 1 and pixels.shape == (2, 2, 3)
+    assert list(futures) == [1, 3]  # the latest position starts as soon as 1 is taken
 
 
 def test_intervals_alone_and_coalesced_seeks():
@@ -127,6 +317,25 @@ def test_intervals_alone_and_coalesced_seeks():
         viewer.close()
 
 
+def test_drag_that_seeks_every_frame_keeps_loading():
+    # Controls.draw seeks during the ImGui pass, after _animate has submitted the read
+    # for that frame. Each finished read must still be drawn at its own times.
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 100)}, center=10, span=2)
+    try:
+        draw(viewer)
+        loaded = []
+        for _ in range(10):
+            if viewer._pending is not None:
+                viewer._pending.result(timeout=5)
+            viewer.figure.canvas.draw()
+            loaded.append(viewer._loaded.center)
+            viewer.seek(viewer.center + 0.1)
+        # One frame submits a read and the next draws it, so the data trails by a frame.
+        np.testing.assert_allclose(loaded[2:], 10 + 0.1 * np.arange(1, 9))
+    finally:
+        viewer.close()
+
+
 @pytest.fixture
 def session(request):
     try:
@@ -150,10 +359,11 @@ def test_ibl_three_cameras_and_trial_clock(session):
     cue = trials.track.source.metadata["goCue_times"].iloc[0]
     session.seek(cue)
     session.figure.canvas.draw()
-    assert all(not cam.graphic.visible for cam in session.cameras.values())
+    # The previous frames stay visible, marked as trailing, until the cue's frames arrive.
+    assert session.frame_indices == {"left": None, "body": None, "right": None}
+    assert all(cam.graphic.visible for cam in session.cameras.values())
     draw(session)
     assert session.frame_indices == {"left": 499, "body": 247, "right": 1249}
-    assert all(cam.graphic.visible for cam in session.cameras.values())
     assert "goCue_times" in trials.track.describe(cue, 0)
 
     session.seek(19, span=0.4)
@@ -201,4 +411,7 @@ def test_lfp_native_and_wide_windows(session):
     assert panel.graphic.data.buffer.draw_range == (0, 16 * 1252)
     session.seek(600.5, span=60)
     draw(session)
-    assert panel.graphic.data.buffer.draw_range[1] == 16 * (2 * session._loaded.pixels + 1)
+    # Two extrema for every bin that the window touches, then the separator.
+    window = session._loaded
+    first, last = (math.floor(edge / (window.span / window.pixels)) for edge in window.bounds)
+    assert panel.graphic.data.buffer.draw_range[1] == 16 * (2 * (last - first + 1) + 1)

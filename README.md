@@ -29,6 +29,6 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-Use Space to play, drag to pan, scroll to zoom and hold Shift to inspect. See the [viewer guide](docs/viewer.md) for video input, synchronization and keyboard controls.
+Use Space to play, drag to pan, scroll to zoom and hold Shift to inspect. Press ? to list every key. See the [viewer guide](docs/viewer.md) for the controls, video input and synchronization.
 
 Run `uv run --locked pytest -q` for numerical and offscreen rendering checks. Gallery tests skip sessions whose local files are absent.

@@ -1,6 +1,6 @@
 """Timestamped video inputs and worker-side decoding."""
 
-from concurrent.futures import wait
+from concurrent.futures import wait as wait_for
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
@@ -35,13 +35,25 @@ class Video:
 
 
 class Decoder:
-    """One lazy asyncvideo reader per camera. Access only on the loader thread."""
+    """One lazy asyncvideo reader per camera. Access only on the loader thread.
+
+    At most one decode is in flight, so asyncvideo never supersedes work that is
+    nearly done. When a frame is taken, decoding of the latest wanted index starts
+    at once and overlaps the display of the frame just taken.
+    """
 
     def __init__(self, video):
         self.video = video
         self.reader = None
+        self.inflight = None
+        self.wanted = None
 
-    def request(self, index):
+    def want(self, index):
+        self.wanted = index
+        if self.inflight is None:
+            self._start(index)
+
+    def _start(self, index):
         if self.reader is None:
             from asyncvideo import AsyncVideoReader
 
@@ -51,21 +63,30 @@ class Decoder:
             if self.reader.shape[0] != len(self.video.t):
                 self.close()
                 raise ValueError(f"{self.video.path} needs one timestamp per frame")
-        return self.reader[index]
+        self.inflight = index, self.reader[index]
 
-    def resolve(self, future, cancelled):
-        # A new index automatically supersedes an unfinished asyncvideo request.
-        # Never cancel its Future directly or wait indefinitely for a dead worker.
+    def take(self, cancelled, wait):
+        """Return (index, pixels) once the decode in flight finishes, else None."""
+        if self.inflight is None:
+            return None
+        index, future = self.inflight
+        # Never cancel the Future directly or wait indefinitely for a dead worker.
         deadline = monotonic() + 30
         while not future.done():
-            if cancelled.is_set():
+            if not wait or cancelled.is_set():
                 return None
             if monotonic() > deadline:
                 self.close()
                 raise TimeoutError(f"Timed out decoding {self.video.path.name}")
-            wait([future], timeout=0.02)
+            wait_for([future], timeout=0.02)
 
+        self.inflight = None
         frames = future.result()
+        if self.wanted is not None and self.wanted != index:
+            self._start(self.wanted)
+        return index, self._pixels(frames)
+
+    def _pixels(self, frames):
         fmt = str(self.reader.colorspace)
         if fmt == "rgb24":
             return frames[0]
@@ -77,6 +98,7 @@ class Decoder:
         return tuple(plane[0] for plane in frames)
 
     def close(self):
+        self.inflight = None
         if self.reader is not None:
             self.reader.shutdown(wait=True)
             self.reader = None

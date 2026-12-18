@@ -6,7 +6,7 @@
     uv run --locked proto04.py lfp
 
 Drag a track to pan, scroll to zoom and hold Shift to inspect a frame or trial.
-Space plays or pauses. R resets the view.
+Space plays or pauses. R resets the view. Press ? to list every key.
 """
 
 import argparse

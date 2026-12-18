@@ -1,5 +1,6 @@
 """Windowed Pynapple reads. No graphical objects or playback state."""
 
+import math
 from dataclasses import dataclass
 from functools import partial
 from itertools import pairwise
@@ -28,9 +29,12 @@ def _trace_segment(t, values, window):
         xy[:, :, 1] = values.T
         return xy
 
-    # Partition by actual time, including the final sample at the right edge.
-    edges = np.linspace(*window.bounds, window.pixels + 1)
-    cuts = np.unique([0, *np.searchsorted(t, edges[1:-1]), len(t)])
+    # Bins sit at whole multiples of their width in session time, not at the window
+    # edges. Panning then never moves a bin edge, so the envelope does not shimmer.
+    width = window.span / window.pixels
+    lo, hi = window.bounds
+    edges = width * np.arange(math.floor(lo / width) + 1, math.floor(hi / width) + 1)
+    cuts = np.unique([0, *np.searchsorted(t, edges), len(t)])
     indices = np.empty((len(cuts) - 1, 2, channels), dtype=np.intp)
     for pair, start, stop in zip(indices, cuts, cuts[1:]):
         block = values[start:stop]
@@ -100,6 +104,35 @@ def interval_window(epochs, window):
     return Bands(epochs.index[first:stop], bounds)
 
 
+def neighbor(times, t, forward):
+    """The first time after t, or the last one before it, in a sorted array.
+
+    The result is an element of the array, so stepping by event or frame is exact.
+    """
+    i = times.searchsorted(t, side="right") if forward else times.searchsorted(t) - 1
+    return float(times[i]) if 0 <= i < len(times) else None
+
+
+def union(spans):
+    """Merge lists of (start, end) rows into sorted rows that do not overlap."""
+    rows = np.concatenate([np.reshape(span, (-1, 2)) for span in spans])
+    if not len(rows):
+        return rows
+    rows = rows[rows[:, 0].argsort(kind="stable")]
+    ends = np.maximum.accumulate(rows[:, 1])
+    first = np.r_[True, rows[1:, 0] > ends[:-1]]
+    return np.column_stack([rows[first, 0], ends[np.r_[first[1:], True]]])
+
+
+def runs(spans, lo, hi, pixels):
+    """Runs of the pixel columns between lo and hi that any (start, end) row touches."""
+    columns = (np.reshape(spans, (-1, 2)) - lo) * (pixels / (hi - lo))
+    first, last = np.clip(columns, 0, pixels - 1).astype(int).T
+    count = partial(np.bincount, minlength=pixels + 1)
+    covered = np.cumsum(count(first) - count(last + 1))[:-1] > 0
+    return np.flatnonzero(np.diff(covered, prepend=False, append=False)).reshape(-1, 2)
+
+
 class Track:
     """Bind one supported object to its row labels, support and window reader."""
 
@@ -125,12 +158,33 @@ class Track:
         if not len(self.labels):
             raise ValueError(f"{name} needs a channel or unit")
         support = obj if self.kind == "intervals" else obj.time_support
+        self.support = support.values  # one (start, end) row per epoch
         self.bounds = None
         if len(support):
             self.bounds = support.start[0], support.end[-1]
         elif isinstance(obj, (nap.Ts, nap.Tsd, nap.TsdFrame)) and len(obj):
             # A single timestamp has no duration and hence no IntervalSet row.
             self.bounds = obj.t[0], obj.t[-1]
+
+    def _epoch(self, t):
+        """Row of the support epoch that contains t, or None."""
+        i = self.support[:, 0].searchsorted(t, side="right") - 1
+        return i if i >= 0 and t <= self.support[i, 1] else None
+
+    def interval_at(self, t):
+        """Original bounds of the interval that contains t, or None."""
+        i = self._epoch(t) if self.kind == "intervals" else None
+        return None if i is None else tuple(self.support[i])
+
+    def neighbor(self, t, forward, row=0):
+        """Time of the next or previous interval start or event of a row, or None."""
+        if self.kind == "intervals":
+            return neighbor(self.support[:, 0], t, forward)
+        if self.kind == "events":
+            group = isinstance(self.source, nap.TsGroup)
+            train = self.source[self.labels[row]] if group else self.source
+            return neighbor(train.t, t, forward)
+        return None
 
     def describe(self, t, row):
         """Hover details, with the original boundaries even for clipped epochs."""
@@ -141,8 +195,8 @@ class Track:
             return info
 
         ep = self.source
-        i = ep.start.searchsorted(t, side="right") - 1
-        if i < 0 or t > ep.end[i]:
+        i = self._epoch(t)
+        if i is None:
             return info
         info += f"\n#{ep.index[i]}   {ep.start[i]:.5f} – {ep.end[i]:.5f} s"
         for key, value in ep[i].metadata.iloc[0].items():

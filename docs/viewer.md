@@ -10,11 +10,35 @@ uv run --locked proto04.py dlc             # one camera and eight pose coordinat
 uv run --locked proto04.py lfp             # 16 channels at 1,250 Hz
 ```
 
-Drag a time plot to pan, scroll to zoom around the pointer and double-click to recenter. Ctrl-click **Time** or **Window** to enter seconds. Space toggles playback. Left and Right step by a quarter window, Up and Down zoom, and R restores the opening view. Video cameras can be panned and zoomed independently.
+## Controls
+
+One bar at the bottom holds every control: play, speed, loop, **Time**, **Window**, an overview of the whole recording and **?**, which lists the keys.
+
+- **Time and Window.** Time is the cursor at the center of the plots and Window is the visible duration, both in seconds. Drag either one. Double-click it to type an exact value, then press Enter. The digits shown follow the zoom.
+- **Overview.** The strip spans the whole recording. It shows where data were recorded, the intervals when the session has one interval set, the loop, the visible window and the cursor. Click or drag it to move there.
+- **Plots.** Drag a time plot to pan, scroll to zoom around the pointer and double-click to recenter. Cameras pan and zoom independently.
+
+| Key | Action |
+|---|---|
+| Space | Play or pause |
+| ← → | Step a quarter window |
+| Shift ← → | Step a whole window |
+| ↑ ↓ | Zoom time in or out |
+| N P | Next or previous interval or event |
+| . , | Next or previous video frame |
+| ] [ | Faster or slower playback, from 0.125× to 8× |
+| Home End | Start or end of the data |
+| L | Loop the interval at the cursor, else the visible window |
+| R | Restore the opening view |
+| ? | Show or hide the key list |
+
+N and P follow the row under the pointer: one unit's spikes, an event train or the starts of an interval set. Anywhere else they follow the session's only interval set. Ctrl with ← and → does the same where macOS has not taken those keys for Mission Control. Over a camera, `.` and `,` step that camera's frames. Anywhere else they stop at each frame of every camera.
 
 Hold Shift over a plot to read the time and row ID, over an interval to inspect its original bounds and metadata, or over a camera to read the frame number and timestamp. A brighter band marks the interval under the center cursor. When the session has one interval set, a matching tint extends across the other time plots.
 
-Each trace panel uses one scale for all its channels. The range expands when a larger peak would cross into another row and stays at that range as you pan back. The raster keeps the original unit IDs, including rows with no spikes in the current window.
+A view is marked only after it has trailed the cursor for 0.4 s, so quick reads never flash a message. A time plot then shows **Loading…** and a camera gets an amber border while it still shows an earlier frame.
+
+Each trace panel uses one scale for all its channels. The range expands when a larger peak would cross into another row and stays at that range as you pan back. When a window holds more samples than two per pixel, each pixel column draws its minimum and maximum. The columns are fixed to session time, so the envelope does not flicker as you pan. The raster keeps the original unit IDs, including rows with no spikes in the current window.
 
 ## Python API
 
@@ -38,7 +62,13 @@ viewer.seek(cue)
 viewer.play(speed=0.5)
 ```
 
-The viewer also exposes `pause()`, `seek(center, span=None)`, `close()`, `figure`, `frame_indices` and `error`. Reads are asynchronous. Once the first cue at 13.649192 s has loaded, the zero-based frame indices are **499** on the left, **247** on the body camera and **1,249** on the right. A pending or unavailable frame has index `None`.
+To repeat the first trial, set the loop to its bounds. Set it to `None` to stop looping.
+
+```python
+viewer.loop = session["trials"].start[0], session["trials"].end[0]
+```
+
+The viewer also exposes `pause()`, `seek(center, span=None)`, `frame_time(forward, camera=None)`, `close()`, `figure`, `frame_indices` and `error`. `frame_time` returns the time of the next or previous video frame, or `None` past the last one. Reads are asynchronous. Once the first cue at 13.649192 s has loaded, the zero-based frame indices are **499** on the left, **247** on the body camera and **1,249** on the right. A pending or unavailable frame has index `None`.
 
 ### Using your own data
 
@@ -98,7 +128,9 @@ A 10-second window of 16-channel int16 LFP at 1,250 Hz is about 400 KB. Memory-m
 Each camera opens one [asyncvideo](https://pypi.org/project/asyncvideo/) reader on first use. The reader checks the frame count against the supplied timestamps. Within coverage, `t.searchsorted(center, side="right") - 1` selects the last frame at or before the cursor. Outside the first and last recorded timestamps the image is hidden.
 
 - **Play.** The worker requests changed frames together, then slices the time plots. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue.
-- **Scrub.** A seek supersedes the current request. The plots move immediately using the previous vertices at their true times. Incompatible images stay hidden while the new group loads. A failed read pauses playback and displays the error. Seek again to retry.
+- **Scrub.** The plots move immediately using the previous vertices at their true times. A newer seek stops the worker from waiting for frames but keeps the work that has finished, so a drag that seeks on every frame still refreshes the plots on every frame. Outside playback the signals never wait for video. Each camera keeps one decode in flight and moves on to the latest cursor position as soon as it finishes. Until the frame at the cursor arrives, the previous frame stays visible with an amber border and `frame_indices` reports `None`. A failed read pauses playback and displays the error. Seek again to retry.
+- **Loop.** Playback that reaches the end of the loop returns to its start. A seek past that end leaves the loop set, and playback from there runs on to the end of the data.
+- **Rest.** fastplotlib redraws an ImGui figure on every tick. After one second with no input, playback or pending read, the figure drops from 60 to 20 frames per second. Any input restores the full rate, so the first frame after a rest can be up to 50 ms late.
 - **Close.** The worker releases every reader after any in-flight work exits. No decode or process join runs on the render thread.
 
 The IBL and DLC videos use native YUV planes. The full-range head-direction video uses RGB conversion on the worker because fastplotlib 0.7 assumes limited range for YUV. The [data preparation script](../tests/data/prepare.py) builds lossless, seekable copies for head direction and DLC. Head-direction timing assumes 25 Hz from zero because the NWB lacks recorded frame times.
