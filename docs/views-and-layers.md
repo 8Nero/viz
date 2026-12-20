@@ -2,7 +2,7 @@
 
 Design proposal and implementation plan · December 2026
 
-The [viewer guide](viewer.md) describes the working API. This report proposes the next changes. All menu names, configuration examples and defaults below are proposals.
+The [viewer guide](viewer.md#layers-on-a-shared-timeline) describes the working API. The viewer now supports trace and interval layers, independent row fits, metadata ordering and colors, combined or separate interval categories and [2D state space](viewer.md#2d-state-space). The text below records the original proposal. Heatmaps, pose overlays and 3D remain future work.
 
 ## Recommendation
 
@@ -19,7 +19,7 @@ The [viewer guide](viewer.md) describes the working API. This report proposes th
 | In the opening DLC window, `snout_y` spans 383–433 px and fills only 3.7% of its row. LFP channels fill 72–88% of theirs. | Keep a common zero-centered scale for LFP. Offer independent fits for offset coordinates. |
 | In a deliberately dense selection of the head-direction manifold, only 5 of 20 reduced x and y vertices shared a timestamp. | Select spatial coordinates together from the original rows. Independent trace extrema can invent positions. |
 | With 10,000 synthetic intervals over 1,280 logical pixels, median selection took 0.011 ms, pixel coverage took 0.08 ms and the ImGui band pass took 6.7 ms. At 30,000 intervals the band pass took 19.6 ms. | Keep the overlap search and mesh. Reduce repeated work in the per-frame label and highlight loop. These are CPU microbenchmarks, excluding GPU rendering. |
-| The [visibility test](../tests/test_viewer.py#L274) expects a host change to reread both the signal and the intervals. | Keep the current window's band result independently of its destinations. Moving bands should cost no signal I/O. |
+| The [visibility test](../tests/test_viewer.py#L186) now checks that moving bands to another plot reuses the loaded data. | Keep the current window's band result independently of its destinations. Moving bands should cost no signal I/O. |
 
 The baseline was 45 passing tests, including the four [local gallery recordings](../tests/data/README.md). The checks below extend that coverage.
 
@@ -57,7 +57,7 @@ If both unit labels are known and disagree, suggest separate panels. For unknown
 
 Use the **displayed frame's index and timestamp**. During a seek, the cursor can advance while the previous image remains visible. Keep its matching pose until the next pair is ready. Hide unmatched landmarks and hide the pose outside video coverage. The [DLC loader](../tests/data/gallery.py) supplies identical pose and video times, so frame index is sufficient there. For other recordings, allow an explicit time tolerance and respect support gaps.
 
-The [preparation script](../tests/data/prepare.py) stores `480 - y`, and [Camera](../src/viz/views.py#L386) already flips the image camera. Recover image coordinates once in the layer transform. Verify orientation and pixel centers against a known landmark after resize, pan and zoom. Start with the four named x/y pairs. Draw edges only when connectivity is supplied. The prepared file omits tracking likelihoods.
+The [preparation script](../tests/data/prepare.py) stores `480 - y`, and [Camera](../src/viz/views.py#L850) already flips the image camera. Recover image coordinates once in the layer transform. Verify orientation and pixel centers against a known landmark after resize, pan and zoom. Start with the four named x/y pairs. Draw edges only when connectivity is supplied. The prepared file omits tracking likelihoods.
 
 ## Heatmaps
 
@@ -74,7 +74,7 @@ Build the **time-by-channel heatmap** first. It is another representation of the
 
 1. Slice the visible rows of samples and selected columns on the worker. Display channels vertically with the first selected channel at the top. Reuse the metadata ordering used for traces.
 2. At native resolution, place regularly sampled cells around their timestamps, clipped to support. At high zoom each sample remains a distinct cell. For irregular times, use actual time bins and leave unobserved bins empty. Never stretch a matrix uniformly from its first to last timestamp across a gap.
-3. At low zoom, anchor bins to session time as in [the trace reducer](../src/viz/adapters.py#L23). Include partial edge bins. Start with the finite sample mean per channel and bin. Offer RMS for oscillatory LFP, where a mean can cancel activity. Label the statistic in the legend and tooltip. Keep min/max envelopes for line plots.
+3. At low zoom, anchor bins to session time as in [the trace reducer](../src/viz/adapters.py#L36). Include partial edge bins. Start with the finite sample mean per channel and bin. Offer RMS for oscillatory LFP, where a mean can cancel activity. Label the statistic in the legend and tooltip. Keep min/max envelopes for line plots.
 4. Carry a validity mask. Missing data, unsupported time and all-invalid bins should reveal the background. A real zero gets its own color. Preserve gaps that are visible at the current pixel resolution.
 5. Update a persistent fastplotlib image with nearest-neighbor sampling. Position the cells using bin edges relative to the same time origin as the cursor. Verify pixel alignment and transparency offscreen. Use masked RGBA if a scalar texture cannot represent gaps reliably. Keep the time camera under viewer control.
 6. Shift-hover reports the original column name, timestamp or bin bounds, value and aggregation. If several channels fall within one screen pixel, offer row zoom or a channel subset before attempting vertical aggregation.
@@ -84,6 +84,8 @@ Use a sequential palette for nonnegative magnitudes and a diverging palette cent
 For a future **spatial heatmap**, put occupancy behind the moving trajectory. With irregular sampling, distinguish sample counts from time spent in a cell. Compute dwell time from elapsed time within continuous support and exclude missing periods. Start with precomputed maps or a bounded reference epoch. Defer general `TsdTensor` support.
 
 ## State space
+
+The [2D implementation](viewer.md#2d-state-space) is available through `viewer.set_state_space(panel, x, y, reference=None, trail=None, equal_aspect=True)` and the corner menu. Use `viewer.set_traces(panel)` to switch back.
 
 For `TsdFrame`, offer **Traces**, **Heatmap**, **2D state space** and eventually **3D state space**. Let users select columns by their original labels. Keep traces as the default, since two columns alone do not imply spatial coordinates.
 
@@ -95,7 +97,7 @@ Start with 2D, equal aspect for comparable axes, and a stable camera during play
 
 ## Intervals and legends
 
-Replace the single [`Viewer.epochs` and `_host()` rule](../src/viz/viewer.py#L147) with explicit destinations. Preserve the current opening behavior for unconfigured inputs. A set can shade several time panels, appear in a dedicated row, or do both. Users can group several sets by name or split one set by categorical metadata such as IBL `choice`.
+Use [explicit destinations](../src/viz/viewer.py#L259) or keep [automatic placement](../src/viz/viewer.py#L207) for unconfigured inputs. A set can shade several time panels, appear in a dedicated row, or do both. Users can group several sets by name or split one set by categorical metadata such as IBL `choice`.
 
 | Display | Behavior |
 | --- | --- |
@@ -103,7 +105,7 @@ Replace the single [`Viewer.epochs` and `_host()` rule](../src/viz/viewer.py#L14
 | Combined | Share one row. Use distinct colors for exclusive states and narrow subrows for concurrent categories. |
 | Overlay | Draw subtle bands behind traces and ticks. On an opaque heatmap use a thin aligned strip or boundary marks to preserve the value colors. |
 
-Keep exact source IDs and unclipped bounds for inspection, jumps and loops. Merge subpixel coverage only for painting, separately per category. Reuse [`runs()`](../src/viz/adapters.py#L145) on clipped spans and keep the existing mesh for resolved bands. Prepare label candidates when geometry changes. Find the active interval by binary search and draw only the highlight and labels with room. Shift lists all overlapping matches. N/P follow the pointed event row or selected interval layer. L loops that layer's interval at the cursor, falling back to the window. Retain the lone-set fallback.
+Keep exact source IDs and unclipped bounds for inspection, jumps and loops. Merge subpixel coverage only for painting, separately per category. Reuse [`runs()`](../src/viz/adapters.py#L382) on clipped spans and keep the existing mesh for resolved bands. Prepare label candidates when geometry changes. Find the active interval by binary search and draw only the highlight and labels with room. Shift lists all overlapping matches. N/P follow the pointed event row or selected interval layer. L loops that layer's interval at the cursor, falling back to the window. Retain the lone-set fallback.
 
 ### A legend that fits in the corner
 
@@ -158,7 +160,7 @@ The result should have two visible panels and one cursor. The upper panel compar
 | 2 | Independent trace fits, metadata ordering and color mappings | DLC y movement is legible. Sorted spike inspection and jumps retain original IDs. Recoloring needs no read. |
 | 3 | Combined intervals and compact categorical legends | IBL `choice` can switch between rows and combined mode. Overlaps remain inspectable. Repeat the dense interval benchmark. |
 | 4 | Time heatmap | LFP switches between traces and a heatmap without moving time. Synthetic irregular times, zeros, NaNs, gaps and final partial bins render correctly. |
-| 5 | 2D state space | Head-direction video, manifold and raster follow one clock. The spatial camera stays fixed and no trajectory crosses a gap. |
+| 5 | [2D state space](viewer.md#2d-state-space) | Head-direction video, manifold and raster follow one clock. The spatial camera stays fixed and no trajectory crosses a gap. |
 | 6 | Pose on video | DLC landmarks remain registered through pan, zoom, resize and a delayed decode. |
 | 7 | 3D state space and optional spatial occupancy | Rotation leaves the clock alone. Dwell time excludes unsupported periods. |
 

@@ -9,7 +9,7 @@ import pynapple as nap
 import pytest
 
 import viz
-from tests._offscreen import draw
+from tests._offscreen import click, drag, draw, measured, send
 from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -151,46 +151,6 @@ def test_keys_step_jump_and_loop():
         viewer.close()
 
 
-def measured(monkeypatch, *names):
-    """Record the real hit target of each widget by label, whatever the font or layout."""
-    from imgui_bundle import imgui
-
-    widgets = {}
-
-    def measure(method):
-        def wrapped(label, *args):
-            result = method(label, *args)
-            widgets[label] = imgui.get_item_rect_min(), imgui.get_item_rect_max()
-            return result
-
-        return wrapped
-
-    for name in names:
-        monkeypatch.setattr(imgui, name, measure(getattr(imgui, name)))
-    return widgets
-
-
-def send(viewer, kind, **fields):
-    canvas = viewer.figure.canvas
-    canvas.submit_event({"event_type": kind, "modifiers": (), **fields})
-    canvas._process_events()  # the offscreen canvas has no loop to flush them
-    draw(viewer)
-
-
-def drag(viewer, y, first, *rest):
-    """Press at the first x, pass through the rest and release at the last one."""
-    send(viewer, "pointer_move", x=first, y=y, button=0, buttons=())
-    send(viewer, "pointer_down", x=first, y=y, button=1, buttons=(1,))
-    for x in rest:
-        send(viewer, "pointer_move", x=x, y=y, button=0, buttons=())
-    send(viewer, "pointer_up", x=(first, *rest)[-1], y=y, button=1, buttons=())
-
-
-def click(viewer, widget):
-    (left, top), (right, bottom) = widget
-    drag(viewer, (top + bottom) / 2, (left + right) / 2)
-
-
 def test_bar_scrubs_and_takes_exact_times(monkeypatch):
     viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
     widgets = measured(monkeypatch, "button", "invisible_button")
@@ -245,7 +205,7 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(monkeypatch):
         x, y, width, tall = events.subplot.viewport.rect
         send(viewer, "pointer_move", x=x + width / 2, y=y + tall / 2, button=0, buttons=())
         draw(viewer)  # the corner tools follow the pointer by one frame
-        assert icons.ICON_FA_SLIDERS not in widgets  # nothing to adjust on events
+        assert icons.ICON_FA_LAYER_GROUP in widgets  # interval layers on event panels
         click(viewer, widgets[icons.ICON_FA_XMARK])
         assert not events.visible and signal.subplot.viewport.rect[3] > height
         reads = []
@@ -271,7 +231,7 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(monkeypatch):
         assert signal.subplot.viewport.rect[3] == height
         viewer.seek(2, span=4)
         draw(viewer)
-        # At a loaded window, showing a row reads that row alone.
+        # At a loaded window the bands are already available for their own row.
         log = []
 
         def logged(track):
@@ -282,18 +242,19 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(monkeypatch):
             track.read = logged(track)
         viewer.show("epochs")
         draw(viewer)
-        assert log == ["epochs"]
-        # Moving the bands to another plot reads that plot and the interval set.
+        assert not log
+        # Moving the bands reuses both the events and the interval selection.
         viewer.hide("signal")
         draw(viewer)
-        assert log == ["epochs", "events", "epochs"]
+        assert not log
         assert events.graphic.data.buffer.draw_range == (0, 3)
         np.testing.assert_array_equal(epochs.bands.ids, [0])
         # The bands move to whichever plot of data is on top.
         assert events.shade.visible and epochs.shade is None
         viewer.show("signal")
         draw(viewer)
-        assert signal.shade.visible and not events.shade.visible
+        assert signal.shade.visible and "epochs" not in events.layers
+        assert not log
     finally:
         viewer.close()
 
@@ -581,3 +542,84 @@ def test_themes_are_independent_between_figures():
     finally:
         first.close()
         second.close()
+
+
+def test_corner_add_toggle_and_recolor_without_seeking(monkeypatch):
+    from imgui_bundle import icons_fontawesome_6 as icons
+
+    inputs = {
+        "raw": nap.Tsd(t=[0, 1, 2], d=[1, 2, 3]),
+        "filtered": nap.Tsd(t=[0, 2], d=[2, 3]),
+        "trials": nap.IntervalSet(0.5, 1.5),
+    }
+    v = viz.show(inputs, center=1, span=2)
+    widgets = measured(
+        monkeypatch, "button", "begin_menu", "menu_item", "checkbox", "color_button"
+    )
+    try:
+        draw(v)
+        v.hide("filtered")
+        send(v, "pointer_move", x=300, y=200, button=0, buttons=())
+        draw(v)
+        loaded = v._loaded
+        sliders = icons.ICON_FA_SLIDERS
+        click(v, widgets[sliders])
+        draw(v)
+        click(v, widgets["Add layer"])
+        draw(v)
+        click(v, widgets["filtered"])
+        draw(v)
+        layer = v.panels[0].layers["filtered"]
+        assert layer.graphic.visible
+        click(v, widgets[sliders])
+        draw(v)
+        click(v, widgets["filtered"])
+        assert not layer.graphic.visible
+        click(v, widgets["##ink"])
+        draw(v)
+        click(v, widgets["2"])
+        draw(v)
+        assert layer.color == v.palette.comparisons[1]
+        click(v, widgets["filtered"])
+        assert layer.graphic.visible
+        assert v._loaded is loaded and (v.center, v.span) == (1, 2)
+    finally:
+        v.close()
+
+
+def test_menu_changes_stack_scale_and_filters_trial_categories(monkeypatch):
+    from imgui_bundle import icons_fontawesome_6 as icons
+
+    objects = {
+        "stack": nap.TsdFrame(
+            t=[0, 1, 2], d=[[10, 20], [15, 35], [12, 22]], metadata={"group": [2, 1]}
+        ),
+        "trials": nap.IntervalSet([0, 1.2], [0.8, 2], metadata={"choice": ["left", "right"]}),
+    }
+    v = viz.show(objects, center=1, span=2)
+    widgets = measured(monkeypatch, "button", "begin_menu", "menu_item", "checkbox")
+    try:
+        v.group_intervals("trials", "choice")
+        draw(v)
+        send(v, "pointer_move", x=300, y=200, button=0, buttons=())
+        draw(v)
+
+        def menu(*path):
+            for widget in (icons.ICON_FA_SLIDERS, *path):
+                click(v, widgets[widget])
+                draw(v)
+
+        panel, trials = v.panels
+        loaded = v._loaded
+        menu("Y scale", "Independent rows")
+        assert panel.scale.independent
+        menu("Sort by", "group")
+        assert list(panel.labels) == [1, 0]
+        menu("Color by", "group", "Categories")
+        assert panel.mapping.field == "group"
+        menu("trials categories", "left")
+        assert trials.track.interval_at(0.5) is None
+        assert panel.shade.indices.buffer.draw_range == (0, 1)
+        assert v._loaded is loaded
+    finally:
+        v.close()

@@ -5,12 +5,13 @@
     uv run --locked proto04.py dlc
     uv run --locked proto04.py lfp
 
-Drag a track to pan, scroll to zoom and hold Shift to inspect a frame or trial.
+Drag a track to pan, scroll to zoom and hold Shift to inspect a frame, state or trial.
 Space plays or pauses. S toggles scales, T changes theme and R resets the view.
 Press ? to list every key.
 """
 
 import argparse
+import math
 
 
 def demo(recording="ibl"):
@@ -19,15 +20,32 @@ def demo(recording="ibl"):
 
     if recording == "ibl":
         # 12–26 s covers four trials and 177 licks across three camera views.
-        return viz.show(gallery.ibl(), center=19, span=14, scales=True)
+        viewer = viz.show(gallery.ibl(), center=19, span=14, scales=True)
+        viewer.group_intervals("trials", "choice")
+        return viewer
     if recording == "head_direction":
-        return viz.show(gallery.head_direction(), center=15, span=10, scales=True)
+        session = gallery.head_direction()
+        viewer = viz.show(session, center=15, span=10, scales=True)
+        manifold = session["manifold"]
+        viewer.set_state_space(
+            "manifold", *manifold.columns[:2], reference=manifold.time_support
+        )
+        viewer.sort_by("units", "order")
+        viewer.color_by("units", "peak", mode="cyclic", limits=(0, math.tau))
+        return viewer
     if recording == "dlc":
-        return viz.show(gallery.dlc(), center=5, span=10, scales=True, units={"skeleton": "px"})
+        viewer = viz.show(
+            gallery.dlc(), center=5, span=10, scales=True, units={"skeleton": "px"}
+        )
+        viewer.set_scale("skeleton", "independent")
+        return viewer
     if recording == "lfp":
-        return viz.show(
+        viewer = viz.show(
             gallery.lfp(), center=600.5, span=1, scales=True, units={"lfp": "counts"}
         )
+        viewer.sort_by("lfp", "group")
+        viewer.color_by("lfp", "group")
+        return viewer
     raise ValueError(f"Unknown recording {recording!r}")
 
 

@@ -1,7 +1,9 @@
 """Scale bar and amplitude calculations in data units and logical pixels."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+import numpy as np
 
 
 def nice_distance(limit):
@@ -25,6 +27,10 @@ class TraceScale:
     center: float = 0.0
     span: float = 0.0
     gain: float = 1.0
+    independent: bool = False
+    locked: bool = False
+    _fitted: bool = False
+    _rows: list = field(default_factory=list)
 
     @property
     def spacing(self):
@@ -32,8 +38,9 @@ class TraceScale:
 
     def include(self, low, high, stacked):
         """Grow only when needed. Stacks share a zero baseline and one gain."""
-        if low > high:  # no finite samples
+        if low > high or (self.locked and self._fitted):
             return
+        self._fitted = True
         if stacked:
             peak = max(abs(low), abs(high))
             if 2 * peak > self.span:
@@ -46,6 +53,51 @@ class TraceScale:
                 low, high = min(low, bottom), max(high, top)
             self.center = (low + high) / 2
             self.span = 1.1 * (high - low)
+
+    @classmethod
+    def fixed(cls, low, high):
+        if not (math.isfinite(low) and math.isfinite(high) and low < high):
+            raise ValueError("Limits must be finite and increasing")
+        return cls((low + high) / 2, high - low, locked=True, _fitted=True)
+
+    def row(self, source_index):
+        """Independent ranges follow source IDs when the display order changes."""
+        return self._rows[source_index] if self._rows else self
+
+    def fit(self, traces, stacked, *, refit=False):
+        """Fit the union once so layer order and sampling rates cannot bias the scale."""
+        if refit and not self.locked:
+            self.center = self.span = 0.0
+            self._rows.clear()
+            self._fitted = False
+        if not traces:
+            return
+        if self.independent:
+            # Only a stack can request per-channel ranges. It has one source.
+            data = traces[0]
+            if not self._rows:
+                self._rows = [TraceScale() for _ in data.row_low]
+            for row, low, high in zip(self._rows, data.row_low, data.row_high):
+                row.gain = self.gain
+                row.locked = self.locked
+                row.include(float(low), float(high), stacked=False)
+        else:
+            self.include(min(t.low for t in traces), max(t.high for t in traces), stacked)
+
+    def project(self, data, order):
+        """Transform a shared, unmodified trace to this panel's row coordinates."""
+        xy = np.empty((len(data), data.shape[1] + 1, 2), dtype=np.float32)
+        xy[:, -1] = np.nan
+        np.take(data, order, axis=0, out=xy[:, :-1])
+        y = xy[:, :, 1]
+        if self.independent:
+            y -= np.array([self.row(i).center for i in order])[:, None]
+            y /= np.array([self.row(i).spacing for i in order])[:, None]
+        else:
+            y -= self.center
+            y /= self.spacing
+        y -= np.arange(len(data))[:, None]
+        return xy
 
     def bar(self, row_height, max_height):
         """Value and corresponding pixel length of the vertical scale bar."""

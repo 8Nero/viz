@@ -2,8 +2,10 @@
 
 import numpy as np
 import pynapple as nap
+import pytest
 
 from viz.adapters import (
+    StateReader,
     Track,
     Window,
     interval_window,
@@ -29,6 +31,18 @@ def test_interval_overlap_clipping_and_metadata():
     np.testing.assert_array_equal(clipped.bounds, [[-2, -1], [1, 2]])
 
 
+def test_dense_bands_reduce_only_the_paint_geometry():
+    starts = np.arange(10000) / 1000
+    ep = nap.IntervalSet(np.r_[starts, 12], np.r_[starts + 0.0005, 18])
+    bands = interval_window(ep, Window(10, 20, 200))
+    assert len(bands.ids) == 10001
+    np.testing.assert_array_equal(bands.labels, [10000])
+    np.testing.assert_allclose(bands.paint, [[2, 8], [-10, 0]])
+    assert bands.active(0) is None and bands.active(2) == 10000
+    assert bands.active(-8.0009) == 1999
+    assert bands.active(-8.0001) is None
+
+
 def test_spikes_preserve_duplicates_endpoints_and_silent_rows():
     ts = nap.Ts(t=[0, 1, 1, 3])
     group = nap.TsGroup({4: ts, 7: nap.Ts(t=[2, 3]), 31: nap.Ts(t=[1, 2])})
@@ -49,6 +63,97 @@ def test_trace_rebases_before_float32_and_splits_support():
     assert xy[0, 1, 0] > xy[0, 0, 0]
     assert np.isnan(xy[0, 2]).all()
     assert trace_window(signal, Window(start + 2, 1, 100)).shape == (1, 0, 2)
+
+
+def test_state_space_keeps_original_pairs_and_breaks_at_gaps():
+    support = nap.IntervalSet([0, 7], [4, 10])
+    frame = nap.TsdFrame(
+        t=[0, 0.3, 0.3, 1, 2, 3, 4, 8, 9],
+        d=[
+            [3, 0, 0],
+            [0, 1, 2],
+            [9, 2, 1],
+            [np.nan, 3, 8],
+            [4, 4, 3],
+            [7, 5, np.inf],
+            [6, 6, 4],
+            [1, 7, 9],
+            [2, 8, 5],
+        ],
+        columns=[42, 11, 7],
+        time_support=support,
+    )
+    track = Track("coordinates", frame)
+    reader = StateReader(track, 7, 42, reference=nap.IntervalSet([0.3, 8], [1, 8.5]))
+    data = reader.read(Window(4, 10, 1))  # even at one pixel, never pair independent extrema
+    np.testing.assert_array_equal(
+        data.xy,
+        [
+            [0, 3],
+            [2, 0],
+            [1, 9],
+            [np.nan, np.nan],
+            [3, 4],
+            [np.nan, np.nan],
+            [4, 6],
+            [np.nan, np.nan],
+            [9, 1],
+            [5, 2],
+        ],
+    )
+    assert data.current == (4, 4, 6)
+    assert reader.read(Window(0.3, 1, 10)).current == (0.3, 1, 9)
+    # Invalid samples and a narrow window can put the last valid state off screen.
+    sparse = reader.read(Window(1.9, 0.01, 100))
+    assert not len(sparse.xy) and sparse.current == (0.3, 1, 9)
+    for t in (5, 7.8):
+        assert reader.read(Window(t, 10, 100)).current is None
+    cloud = reader.read_reference(Window(6, 1, 10))
+    np.testing.assert_array_equal(cloud.xy, [[2, 0], [1, 9], [9, 1]])
+    assert np.isinf(frame.d[5, 2])  # separators never mutate the input
+
+
+def test_state_space_trail_current_only_and_original_labels():
+    t = np.array([0, 0.09, 0.1, 1, 1.01]) + 1e6
+    frame = nap.TsdFrame(t=t, d=np.arange(15).reshape(5, 3), columns=["u", "v", "w"])
+    track = Track("features", frame)
+    window = Window(1e6 + 1, 20, 2)
+    path = StateReader(track, "v", "w", trail=0.9).read(window)
+    np.testing.assert_array_equal(path.xy, [[7, 8], [10, 11]])
+    point = StateReader(track, "v", "w", trail=0).read(window)
+    assert not len(point.xy) and point.current == path.current == (1e6 + 1, 10, 11)
+    for x, y in [(0, 1), ("u", "u"), ("u", "absent")]:
+        with pytest.raises(ValueError, match="column"):
+            StateReader(track, x, y)
+    for duration in (-0.1, np.inf, np.nan):
+        with pytest.raises(ValueError, match="trail"):
+            StateReader(track, "u", "v", trail=duration)
+    with pytest.raises(TypeError, match="IntervalSet"):
+        StateReader(track, "u", "v", reference=True)
+
+
+def test_state_space_slices_only_the_requested_rows_and_columns():
+    reads = []
+
+    class LoggedArray(np.ndarray):
+        def __getitem__(self, key):
+            reads.append(key)
+            return super().__getitem__(key)
+
+    values = np.arange(7000).reshape(-1, 7).view(LoggedArray)
+    frame = nap.TsdFrame(t=np.arange(len(values)), d=values, load_array=False)
+    track = Track("data", frame)
+    window = Window(834.5, 5, 2)
+    reader = StateReader(track, 5, 1, reference=nap.IntervalSet([2, 8], [4, 10]))
+    assert not reads
+    reader.read(window)
+    assert reads == [(slice(832, 838), [1, 5])]
+    reads.clear()
+    reader.read_reference(window)
+    assert reads == [(slice(2, 5), [1, 5]), (slice(8, 11), [1, 5])]
+    reads.clear()
+    StateReader(track, 5, 1, trail=0).read(window)
+    assert reads == [(slice(834, 835), [1, 5])]
 
 
 def test_dense_channels_keep_both_extrema_in_time_order():
@@ -75,6 +180,30 @@ def test_dense_bins_stay_put_while_panning():
 
     # A third of a 40 ms bin would shift every edge if bins followed the window.
     np.testing.assert_allclose(points(10), points(10.013), atol=1e-6)
+
+
+def test_dense_bins_ignore_nonfinite_extrema_and_inspect_original_samples():
+    frame = nap.TsdFrame(
+        t=[0, 0.1, 0.2, 0.3, 0.5, 0.6, 0.7, 1],
+        d=[
+            [np.nan, 2],
+            [8, 4],
+            [5, 3],
+            [1, np.inf],
+            [np.inf, 6],
+            [np.nan, 2],
+            [-np.inf, 0],
+            [4, np.nan],
+        ],
+    )
+    track = Track("signals", frame)
+    result = track.read(Window(0.5, 1, 2))
+    np.testing.assert_array_equal(
+        result.xy[:, :, 1], [[8, 1, np.nan, np.nan, 4, 4], [2, 4, 6, 0, np.nan, np.nan]]
+    )
+    assert (result.low, result.high) == (0, 8)
+    assert track.sample_at(result, 0.19, 0) == (0.2, 5)
+    assert track.sample_at(result, 0.5, 0) is None
 
 
 def test_steps_land_on_recorded_times():
@@ -109,3 +238,20 @@ def test_visible_range_excludes_nonfinite_values_and_empty_windows():
     assert (data.low, data.high) == (99, 101)
     empty = track.read(Window(0.5, 0.25, 100))
     assert empty.low > empty.high
+
+
+def test_subpixel_coverage_stays_separate_by_category():
+    starts = np.arange(1000) / 100
+    intervals = nap.IntervalSet(
+        starts,
+        starts + 0.003,
+        metadata={"state": np.arange(1000) % 2},
+    )
+    track = Track("states", intervals)
+    track.group_intervals("state")
+    data = track.read(Window(5, 10, 10))
+    np.testing.assert_array_equal(data.paint, [[-5, 5], [-5, 5]])
+    np.testing.assert_array_equal(data.paint_codes, [0, 1])
+    track.groups.show(track.support[:, 0], 1, False)
+    assert track.interval_at(0.011) is None
+    assert track.neighbor(0, True) == 0.02

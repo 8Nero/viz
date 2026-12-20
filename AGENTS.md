@@ -22,7 +22,9 @@ See the [viewer guide](docs/viewer.md) for the API, diagram and caching decision
 
 The editable package lives in [src/viz](src/viz). Keep Pynapple reads in `adapters.py`, video I/O in `video.py`, the clock and layout in `viewer.py`, graphics in `views.py`, scale-bar and gain math in `scales.py`, ImGui controls in `controls.py` and colors in `theme.py`. Import imgui-bundle before fastplotlib so macOS uses one GLFW library. Guard desktop entry points with `if __name__ == "__main__"` for spawned readers.
 
-[proto04.py](proto04.py) opens one [gallery recording](tests/data/README.md) at a time with scales enabled. The viewer supports `Tsd`, `TsdFrame`, `Ts`, `TsGroup`, `IntervalSet` and `viz.Video`. S toggles scale bars, T changes theme and −/+ adjust trace amplitude. × in a view's corner hides it and the `+` menu brings it back.
+[proto04.py](proto04.py) opens one [gallery recording](tests/data/README.md) with scales enabled. The viewer supports `Tsd`, `TsdFrame`, `Ts`, `TsGroup`, `IntervalSet` and `viz.Video`. S toggles scale bars, T changes theme and −/+ adjust trace amplitude. × hides a panel and the `+` menu brings it back.
+
+Use [layers](docs/viewer.md#layers-on-a-shared-timeline) for shared-scale traces and interval bands. Keep original source IDs separate from row order, colors and category visibility. For [2D state space](docs/viewer.md#2d-state-space), pair original `TsdFrame` columns before any reduction. Keep spatial cameras independent of time. Share window results and explicitly selected reference epochs, with graphics per placement. The next [planned representation](docs/views-and-layers.md) is a time-by-channel heatmap.
 
 ```sh
 uv sync --locked
