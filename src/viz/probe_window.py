@@ -7,6 +7,16 @@ from .scales import ticks
 from .theme import u32
 
 
+def drag_total(button):
+    """Distance from the press to the pointer, also on the frame that ends the drag.
+
+    ImGui recognizes a drag after 6 px. Adding up the steps from there would lose those.
+    """
+    if imgui.is_mouse_dragging(button) or imgui.is_mouse_released(button):
+        return imgui.get_mouse_drag_delta(button)
+    return None
+
+
 class ProbeWindow:
     def __init__(self, link, index, label):
         self.link = link
@@ -15,6 +25,7 @@ class ProbeWindow:
         self.label = label
         self.visible = False
         self.start = None
+        self.pan = None  # button and the pixels already applied by its drag
         # Depth is common to all shanks. Spread the columns within each
         # shank horizontally so even narrow double columns are easy to hit.
         self.x = np.zeros(len(link.xy))
@@ -175,18 +186,24 @@ class ProbeWindow:
         return hovered
 
     def _navigate(self, over, top, height):
-        if not over or self.start is not None:
+        if self.start is not None:
             return
         io = imgui.get_io()
         lo, hi = self.bounds
         span = hi - lo
-        if io.mouse_wheel:
+        for button in (1, 2):
+            if imgui.is_mouse_clicked(button):
+                self.pan = (button, 0.0) if over else None
+        if over and io.mouse_wheel:
             factor = 1.25 ** -np.clip(io.mouse_wheel, -10, 10)
             new = np.clip(span * factor, 2 * self.pitch, self.fit[1] - self.fit[0])
             lo += (span - new) * (1 - (io.mouse_pos.y - top) / height)
             span = new
-        elif imgui.is_mouse_dragging(1) or imgui.is_mouse_dragging(2):
-            lo += io.mouse_delta.y * span / height
+        elif self.pan is not None and (total := drag_total(self.pan[0])) is not None:
+            # A pan that began on the map goes on beyond its edge.
+            button, done = self.pan
+            lo += (total.y - done) * span / height
+            self.pan = button, total.y
         else:
             return
         lo = max(self.fit[0], min(lo, self.fit[1] - span))

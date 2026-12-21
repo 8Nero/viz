@@ -192,6 +192,43 @@ def test_bar_scrubs_and_takes_exact_times(widgets):
         viewer.close()
 
 
+def test_drag_pans_by_its_whole_distance_from_the_plot_where_it_began():
+    frame = nap.TsdFrame(t=[0, 100], d=[[0, 0], [1, 1]])
+    trace = nap.Tsd(t=[0, 100], d=[0, 1])
+    viewer = viz.show({"xy": frame, "a": trace, "b": trace}, center=50, span=12.8)
+    try:
+        viewer.set_state_space("xy", 0, 1)
+        draw(viewer)
+
+        def pull(start, end):
+            tops = [viewer.views[name].subplot.viewport.rect[1] + 60 for name in (start, end)]
+            send(viewer, "pointer_move", x=600, y=tops[0], button=0, buttons=())
+            send(viewer, "pointer_down", x=600, y=tops[0], button=1, buttons=(1,))
+            # Slow at first, since ImGui recognizes a drag only after 6 px.
+            for x, y in ((598, tops[0]), (595, tops[0]), (590, tops[0]), (500, tops[1])):
+                send(viewer, "pointer_move", x=x, y=y, button=0, buttons=(1,))
+            send(viewer, "pointer_up", x=500, y=tops[1], button=1, buttons=())
+
+        pull("a", "b")
+        assert viewer.center == pytest.approx(50 + 100 * viewer.span / viewer.pixels)
+        viewer.seek(50)
+        pull("xy", "a")  # a spatial drag never moves time
+        assert viewer.center == 50
+
+        # Not even when the time plots come back in the middle of it.
+        pull("a", "b")
+        viewer.seek(50)
+        viewer.maximize("xy")
+        send(viewer, "pointer_down", x=600, y=300, button=1, buttons=(1,))
+        send(viewer, "pointer_move", x=560, y=300, button=0, buttons=(1,))
+        viewer.maximize()
+        send(viewer, "pointer_move", x=520, y=300, button=0, buttons=(1,))
+        send(viewer, "pointer_up", x=520, y=300, button=1, buttons=())
+        assert viewer.center == 50
+    finally:
+        viewer.close()
+
+
 @pytest.mark.parametrize("text", ["nan", "1e999"])
 def test_typed_time_must_be_finite(widgets, text):
     viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=4, span=2)

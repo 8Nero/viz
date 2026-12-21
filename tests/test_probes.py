@@ -269,6 +269,27 @@ def test_selector_mouse_capture_targets_and_hover(sources, probe, widgets, monke
 
 
 @pytest.mark.usefixtures("offscreen")
+def test_map_pan_follows_the_pointer_beyond_its_edge(sources, probe, widgets):
+    v = linked(sources, probe)
+    try:
+        v.show_probe(probe)
+        draw(v)
+        window = next(iter(v.controls.probe_windows.values()))
+        (left, top), (right, bottom) = widgets["##contacts"]
+        x, y = left + 60, (top + bottom) / 2
+        point(v, x, y)
+        send(v, "wheel", x=x, y=y, dx=0, dy=-300)
+        lo, hi = window.bounds
+        send(v, "pointer_down", x=x, y=y, button=2, buttons=(2,))
+        for x, step in ((x, 3), (x, 12), (left - 90, 30)):
+            send(v, "pointer_move", x=x, y=y + step, button=0, buttons=(2,))
+        send(v, "pointer_up", x=x, y=y + step, button=2, buttons=())
+        assert window.bounds[0] == pytest.approx(lo + 30 * (hi - lo) / (bottom - top))
+    finally:
+        v.close()
+
+
+@pytest.mark.usefixtures("offscreen")
 def test_linked_demo_uses_recorded_contacts_in_both_views(widgets, monkeypatch):
     from examples import linked_probe
 

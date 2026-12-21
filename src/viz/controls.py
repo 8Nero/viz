@@ -15,7 +15,7 @@ from imgui_bundle import imgui
 from fastplotlib.ui import ImguiWindow
 
 from . import theme
-from .probe_window import ProbeWindow
+from .probe_window import ProbeWindow, drag_total
 from .theme import u32
 from .views import LABEL, TIME_BAR, time_bar_host, timeline
 
@@ -206,6 +206,7 @@ class Controls(ImguiWindow):
         self._hovered = None  # view under the pointer
         self._outside = False  # ImGui keeps the last position after the pointer leaves
         self._drag = None
+        self._panned = None  # pixels already applied by the drag of a time plot
         self._moving = None
         self._blocked = False
         self._camera = None  # name of the camera under the pointer
@@ -612,13 +613,13 @@ class Controls(ImguiWindow):
         viewer = self.viewer
         panels = viewer.time_panels
         if not panels:
+            self._panned = None  # a drag that begins now is not over a time plot
             return
         io = imgui.get_io()
         center, span = viewer.center, viewer.span
         pointer = hit = guide_x = None
         if hovered is not None:
-            viewport = hovered.subplot.viewport
-            left, top, width, height = viewport.rect
+            left, top, width, height = hovered.subplot.viewport.rect
             fraction = (io.mouse_pos.x - left) / max(1, width)
             t = center + (fraction - 0.5) * span
             rows = len(hovered.labels)
@@ -652,6 +653,14 @@ class Controls(ImguiWindow):
                 over_key = True
         timeline(panels, center, span, viewer.loop, host, guide_x, viewer.guides == "axes")
 
+        # A drag belongs to the plot where it began, wherever the pointer goes. One that
+        # began in a spatial view must not move time.
+        if imgui.is_mouse_clicked(0):
+            self._panned = None if hovered is None or over_key else 0.0
+        total = drag_total(0)
+        if self._panned is not None and total is not None and total.x != self._panned:
+            viewer.seek(center - (total.x - self._panned) * span / viewer.pixels)
+            self._panned = total.x
         if hovered is None or over_key:
             return
         if rows:
@@ -661,11 +670,6 @@ class Controls(ImguiWindow):
             self._band_clicked = True
         if io.mouse_wheel:
             self._scale(2 ** (-io.mouse_wheel / 4), fraction)
-        elif imgui.is_mouse_dragging(0) and io.mouse_delta.x:
-            # Crossing into a time plot during a spatial drag must not move time.
-            dx, dy = imgui.get_mouse_drag_delta(0)
-            if viewport.is_inside(io.mouse_pos.x - dx, io.mouse_pos.y - dy):
-                viewer.seek(center - io.mouse_delta.x * span / width)
         elif imgui.is_mouse_double_clicked(0):
             viewer.seek(t)
 
