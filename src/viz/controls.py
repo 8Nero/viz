@@ -284,7 +284,19 @@ class Controls(ImguiWindow):
             imgui.Col_.header: colors.hover,
             imgui.Col_.header_hovered: colors.hover,
             imgui.Col_.header_active: colors.hover,
-            imgui.Col_.text_selected_bg: colors.rail,
+            imgui.Col_.text_selected_bg: colors.surface,
+            imgui.Col_.input_text_cursor: colors.bright,
+            imgui.Col_.checkbox_selected_bg: colors.rail,
+            imgui.Col_.scrollbar_bg: colors.raised,
+            imgui.Col_.scrollbar_grab: colors.muted,
+            imgui.Col_.scrollbar_grab_hovered: colors.text,
+            imgui.Col_.scrollbar_grab_active: colors.text,
+            # Corners and edges of the probe window.
+            imgui.Col_.resize_grip: colors.muted,
+            imgui.Col_.resize_grip_hovered: colors.text,
+            imgui.Col_.resize_grip_active: colors.accent,
+            imgui.Col_.separator_hovered: colors.muted,
+            imgui.Col_.separator_active: colors.accent,
         }
         for slot, color in slots.items():
             style.set_color_(slot, imgui.color_convert_u32_to_float4(u32(color)))
@@ -907,9 +919,9 @@ class Controls(ImguiWindow):
         flags = imgui.WindowFlags_
         imgui.set_next_window_pos((left + width - 4, top + 4), imgui.Cond_.always, (1, 0))
         imgui.set_next_window_bg_alpha(PLATE)
+        imgui.push_style_var(imgui.StyleVar_.item_spacing, (0, 0))
         imgui.push_style_var(imgui.StyleVar_.window_rounding, 4)
         imgui.push_style_var(imgui.StyleVar_.window_padding, (0, 0))
-        imgui.push_style_var(imgui.StyleVar_.item_spacing, (0, 0))
         imgui.begin(
             "##tools",
             None,
@@ -920,6 +932,7 @@ class Controls(ImguiWindow):
             | flags.no_focus_on_appearing
             | flags.no_nav,
         )
+        imgui.pop_style_var(2)  # this window has them now, and tooltips keep the defaults
         imgui.push_id(self._view_ids[view.name])
         if not view.visible:
             # Python can hide a panel while its popup still owns the pointer.
@@ -956,7 +969,7 @@ class Controls(ImguiWindow):
             self._hovered = None
         imgui.pop_id()
         imgui.end()
-        imgui.pop_style_var(3)
+        imgui.pop_style_var()
         if self._moving is not None:
             self._reorder(self._moving)
 
@@ -1782,9 +1795,10 @@ class Controls(ImguiWindow):
         flags = imgui.WindowFlags_
         imgui.set_next_window_pos((self.x, top))
         imgui.set_next_window_size((self.width, self.BAR_HEIGHT))
-        imgui.push_style_var(imgui.StyleVar_.window_padding, (5, 4))
         imgui.push_style_var(imgui.StyleVar_.item_spacing, (0, 0))
+        imgui.push_style_var(imgui.StyleVar_.window_padding, (5, 4))
         imgui.begin("##transport", None, self.window_flags | flags.no_move | flags.no_scrollbar)
+        imgui.pop_style_var()
         if self._plus("menu", "Views and settings"):
             imgui.open_popup("##menu")
         self._menu(top)
@@ -1811,7 +1825,7 @@ class Controls(ImguiWindow):
         if width >= 40:
             self._overview(width)
         imgui.end()
-        imgui.pop_style_var(2)
+        imgui.pop_style_var()
 
     def _menu(self, top):
         """List the views to show or hide, then what the keys also reach."""

@@ -6,6 +6,7 @@ import numpy as np
 import pynapple as nap
 import pytest
 from imgui_bundle import icons_fontawesome_6 as icons
+from imgui_bundle import imgui
 
 import viz
 from tests._offscreen import click, drag, draw, log_reads, menu, point, send, sliders
@@ -258,6 +259,42 @@ def test_gain_lock_and_fit_follow_the_selected_scale(widgets):
         menu(v, widgets, "Fit")
         assert not panel.scale.locked and panel.scale.gain == 1
         assert panel.scale.independent and panel.primary.data is loaded
+    finally:
+        v.close()
+
+
+def test_widgets_use_the_palette_and_tooltips_have_room(monkeypatch):
+    padding = {}
+    tooltip = imgui.set_item_tooltip
+
+    def record(text):
+        padding[text.partition(" (")[0]] = tuple(imgui.get_style().window_padding)
+        tooltip(text)
+
+    monkeypatch.setattr(imgui, "set_item_tooltip", record)
+    v = viz.show({"signal": nap.Tsd(t=[0, 1], d=[0, 1])}, center=0.5, span=1, theme="light")
+    try:
+        draw(v)
+        point(v)
+        assert padding["Panel settings"] == padding["Play or pause"] == (8, 8)
+
+        def color(style, slot):
+            return tuple(style.color_(getattr(imgui.Col_, slot)))
+
+        style, default = imgui.get_style(), imgui.Style()
+        for slot in (
+            "input_text_cursor",
+            "text_selected_bg",
+            "checkbox_selected_bg",
+            "scrollbar_bg",
+            "scrollbar_grab",
+            "resize_grip",
+            "resize_grip_active",
+            "separator_active",
+        ):
+            assert color(style, slot) != color(default, slot)
+        # Selected text shows that typing replaces the time.
+        assert color(style, "text_selected_bg") != color(style, "frame_bg")
     finally:
         v.close()
 
