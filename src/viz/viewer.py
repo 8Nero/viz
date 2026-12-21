@@ -105,8 +105,8 @@ class Viewer:
         self,
         objects,
         *,
-        center,
-        span,
+        center=None,
+        span=None,
         theme="dark",
         scales=False,
         units=None,
@@ -115,6 +115,8 @@ class Viewer:
     ):
         if not isinstance(objects, Mapping) or not objects:
             raise TypeError("Pass a nonempty mapping of names to Pynapple objects or videos")
+        # A loaded NWB file builds each object when it is read by name, not through items().
+        objects = {name: objects[name] for name in objects}
         if len({str(k) for k in objects}) < len(objects):
             raise ValueError("Names must stay distinct as text, for the menu and hide()")
         videos = {k: v for k, v in objects.items() if isinstance(v, Video)}
@@ -155,6 +157,10 @@ class Viewer:
             raise ValueError("The inputs need a time support")
         self.start = float(min(lo for lo, hi in bounds))
         self.stop = float(max(hi for lo, hi in bounds))
+        if span is None:
+            span = min(10.0, self.stop - self.start) or 1.0
+        if center is None:
+            center = self.start + min(span, self.stop - self.start) / 2
         self.initial = center, span
         self.speed = 1.0
         self.loop = None
@@ -173,8 +179,6 @@ class Viewer:
         self._closed = False
         self._touched = perf_counter()
         self._fps = FPS
-        if span is None:
-            raise ValueError("Span must be positive and finite")
         self.seek(center, span)
 
         # Import imgui-bundle before fastplotlib to select a single GLFW on macOS.
@@ -970,10 +974,19 @@ class Viewer:
 
 
 def show(
-    objects, *, center, span, theme="dark", scales=False, units=None, guides=None, probes=None
+    objects,
+    *,
+    center=None,
+    span=None,
+    theme="dark",
+    scales=False,
+    units=None,
+    guides=None,
+    probes=None,
 ):
     """Show named Pynapple objects and videos. Times are in seconds.
 
+    The window opens on the first 10 s unless you pass a center or a span.
     Choose a dark or light theme. Guides ('none', 'bars' or 'axes') override
     scales=True, the shorthand for bars. Units label traces without rescaling data.
     Map frame and unit group names to the same Probe in probes to link their rows.

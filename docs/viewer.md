@@ -109,7 +109,7 @@ Trace ranges expand to include larger peaks and stay expanded as you pan back. *
 
 ## Python API
 
-Pass a mapping of unique names to objects on the same session clock. Both `center` (cursor time) and `span` (visible duration) are in seconds. Use a main guard for video worker processes and call `viz.run()` once. This example uses [IBL](../tests/data/README.md#restore-the-data). You can also [use your own data](#using-your-own-data).
+Pass a mapping of unique names to objects on the same session clock. An NWB file works as it is, `viz.show(nap.load_file(path))`, if viz can draw every object in it. Both `center` (cursor time) and `span` (visible duration) are in seconds. Without them the window opens on the first 10 s, or on the whole recording if that is shorter. Use a main guard for video worker processes and call `viz.run()` once. This example uses [IBL](../tests/data/README.md#restore-the-data). You can also [use your own data](#using-your-own-data).
 
 ```python
 import viz

@@ -2,6 +2,7 @@
 
 import gc
 import weakref
+from collections import UserDict
 from concurrent.futures import Future
 from threading import Event
 from time import perf_counter
@@ -656,6 +657,29 @@ def test_theme_and_units_are_checked_before_opening_a_figure():
         viz.show(objects, center=0, span=1, theme="sepia")
     with pytest.raises(ValueError, match="units"):
         viz.show(objects, center=0, span=1, units={"licks": "mV"})
+
+
+def test_a_loaded_file_opens_on_its_first_seconds():
+    class File(UserDict):
+        """Like an NWB file in Pynapple, which builds an object when it is read by name."""
+
+        def __getitem__(self, name):
+            return nap.Ts(t=self.data[name])
+
+        def items(self):
+            return self.data.items()
+
+    for times, given, center, span in (
+        ([600, 640], {}, 605, 10),
+        ([3, 5], {}, 4, 2),
+        ([3, 5], {"span": 30}, 4, 30),
+    ):
+        viewer = viz.show(File(licks=times), **given)
+        try:
+            draw(viewer)
+            assert (viewer.center, viewer.span) == (center, span)
+        finally:
+            viewer.close()
 
 
 def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
