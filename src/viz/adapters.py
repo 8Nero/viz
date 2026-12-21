@@ -707,6 +707,12 @@ class Track:
         self.source = obj
         if isinstance(obj, (nap.Tsd, nap.TsdFrame)):
             self.kind = "trace"
+            # A cast to real numbers would draw the real part alone.
+            if np.issubdtype(obj.dtype, np.complexfloating):
+                raise TypeError(
+                    f"{name} holds complex samples. Pass np.abs(...) for the magnitude, "
+                    "or a frame with the real part or the angle"
+                )
             self.labels = obj.columns if isinstance(obj, nap.TsdFrame) else [self.name]
             self.read = partial(_read_trace, obj)
         elif isinstance(obj, (nap.Ts, nap.TsGroup)):

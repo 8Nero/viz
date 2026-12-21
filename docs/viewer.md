@@ -381,7 +381,7 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-Any subset works, including a single `IntervalSet` or several cameras. Explicit `units` for trace names take precedence over an unambiguous `unit` or `units` field on a frame. Labels describe the stored values without converting them. The gallery uses raw counts for LFP and pixels for pose.
+Any subset works, including a single `IntervalSet` or several cameras. Explicit `units` for trace names take precedence over an unambiguous `unit` or `units` field on a frame. Labels describe the stored values without converting them. The gallery uses raw counts for LFP and pixels for pose. Samples must be real numbers. Pass `np.abs(...)` of a complex wavelet or Hilbert transform to see its magnitude.
 
 Each figure starts with `theme="dark"` and no guides unless specified. Assign `viewer.theme` or `viewer.guides` to change them live. Switching themes preserves the current graphics, video textures and clock.
 

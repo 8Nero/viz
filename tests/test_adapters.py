@@ -178,6 +178,13 @@ def test_state_space_slices_only_the_requested_rows_and_columns():
     assert reads == [(slice(834, 835), [1, 5])]
 
 
+def test_complex_samples_are_refused_and_their_magnitude_is_drawn():
+    wave = nap.TsdFrame(t=np.arange(4), d=np.exp(1j * np.arange(8).reshape(4, 2)))
+    with pytest.raises(TypeError, match=r"Power .*np\.abs"):
+        Track("Power", wave)
+    assert Track("Power", np.abs(wave)).kind == "trace"
+
+
 def test_dense_channels_keep_both_extrema_in_time_order():
     frame = nap.TsdFrame(
         t=[0, 0.1, 0.4, 0.7, 0.8, 1.0],
