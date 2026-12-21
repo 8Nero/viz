@@ -1,6 +1,8 @@
 """Exercise the real figure and controls with synthetic data and a fake reader."""
 
 import gc
+import subprocess
+import sys
 import weakref
 from collections import UserDict
 from concurrent.futures import Future
@@ -498,6 +500,22 @@ def test_video_reads_only_changed_visible_frames(rgb_camera):
         viewer._worker.shutdown(wait=True)
 
 
+def test_refit_restores_a_zoomed_video_camera(rgb_camera):
+    path, _ = rgb_camera
+    viewer = viz.show({"camera": viz.Video(path, t=[1, 1.3, 2])}, center=1, span=1)
+    try:
+        draw(viewer)
+        camera = viewer.views["camera"].subplot.camera
+        fitted = camera.zoom, camera.local.x
+        camera.zoom = 4
+        camera.local.x += 2
+        viewer.refit("camera")
+        assert (camera.zoom, camera.local.x) == fitted
+    finally:
+        viewer.close()
+        viewer._worker.shutdown(wait=True)
+
+
 def test_pose_points_alone_need_no_extra_panel_or_connections(rgb_camera, widgets):
     path, requests = rgb_camera
     pose = nap.TsdFrame(t=[1, 1.3, 2], d=[[2, 5], [4, 1], [3, 7]], columns=["paw_x", "paw_y"])
@@ -680,6 +698,27 @@ def test_a_loaded_file_opens_on_its_first_seconds():
             assert (viewer.center, viewer.span) == (center, span)
         finally:
             viewer.close()
+
+
+def test_a_notebook_shows_the_canvas_and_a_menu_names_the_public_type():
+    class _LazyTsGroup(nap.TsGroup):
+        """Like the units that Pynapple reads from a file."""
+
+    viewer = viz.show({"units": _LazyTsGroup({3: nap.Ts(t=[0, 1])})})
+    try:
+        assert viewer.views["units"].type_name == "TsGroup"
+        assert viewer._repr_mimebundle_(include=None) == {"text/plain": repr(viewer)}
+        widget = {"application/vnd.jupyter.widget-view+json": {}}
+        viewer.figure.canvas._repr_mimebundle_ = lambda **options: widget
+        assert viewer._repr_mimebundle_(include=None) is widget
+    finally:
+        viewer.close()
+
+
+def test_viz_loads_imgui_before_a_script_loads_fastplotlib():
+    code = "import sys, viz; print('imgui_bundle' in sys.modules, 'fastplotlib' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert out.stdout.split() == ["True", "False"], out.stderr
 
 
 def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():

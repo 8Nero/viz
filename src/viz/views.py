@@ -892,7 +892,10 @@ class Panel(View):
         self.image_options = {}
         self.selected = None
         self._fitted = ()
-        super().__init__(subplot, track.name, type(track.source).__name__, colors)
+        # Pynapple reads the units of a file into a private subclass of TsGroup.
+        names = (cls.__name__ for cls in type(track.source).__mro__)
+        public = next(name for name in names if not name.startswith("_"))
+        super().__init__(subplot, track.name, public, colors)
         subplot.controller.enabled = False
         subplot.camera.maintain_aspect = False
         subplot.y_range = (0.5 - len(self.labels), 0.5)

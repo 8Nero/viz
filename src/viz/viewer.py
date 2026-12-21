@@ -222,6 +222,11 @@ class Viewer:
         self.figure.add_animations(self._animate)
         self.figure.show(autoscale=False, axes_visible=False)
 
+    def _repr_mimebundle_(self, **options):
+        """Show the live canvas where a notebook cell ends with this viewer."""
+        canvas = getattr(self.figure.canvas, "_repr_mimebundle_", None)
+        return canvas(**options) if canvas else {"text/plain": repr(self)}
+
     @property
     def guides(self):
         """In-plot guides for this figure: 'none', 'bars' or 'axes'."""
@@ -654,8 +659,12 @@ class Viewer:
         dest.set_scale(mode, locked, limits)
 
     def refit(self, panel):
-        """Fit the spatial camera, trace amplitude or image colors to the visible data."""
-        self._panel(panel, "trace", spatial=True).refit()
+        """Fit the camera, trace amplitude or image colors to the visible data."""
+        view = self.views[str(panel)]
+        if view not in self.panels:
+            view.reset()  # a video
+        else:
+            self._panel(panel, "trace", spatial=True).refit()
 
     def sort_by(self, panel, field, *, descending=False):
         """Order the rows by metadata, or restore source order with field=None."""

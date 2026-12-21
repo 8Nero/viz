@@ -121,6 +121,8 @@ if __name__ == "__main__":
     viz.run()
 ```
 
+In a notebook, end the cell with the viewer and leave out `viz.run()`. Click the plot before you scroll or press keys, because the page has both until then.
+
 The opening window spans 12–26 s. To loop the first trial at half speed, add these calls before `viz.run()`.
 
 ```python
@@ -136,9 +138,10 @@ viewer.play(speed=0.5)
 | `pause()`, `play(speed=1.0)`, `loop = None` | Pause, play or clear the loop. |
 | `reset()` | Pause, clear the loop, restore the opening window and refit views, like **R**. |
 | `show(name)`, `hide(name)` | Change panel visibility. |
+| `refit(name)` | Fit a video or trajectory camera, trace amplitudes or image colors to what is visible. |
 | `frame_time(forward, camera=None)` | Find the next or previous frame time across visible cameras, or on a named camera even if hidden. Returns `None` at the end in that direction. |
 | `frame_indices` | Read zero-based frame indices by camera. Pending or unavailable frames have value `None`. |
-| `figure`, `error` | Access the fastplotlib figure or check for an error while reading or drawing. |
+| `figure`, `error` | Access the fastplotlib figure or check for an error while reading or drawing. On macOS, import viz before fastplotlib. |
 | `close()`, `quit()` | Close immediately or after the current frame. Use `quit()` inside draw callbacks. |
 
 ### Layers on a shared timeline
