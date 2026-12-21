@@ -151,7 +151,7 @@ class ProbeWindow:
                     (left + 37 - imgui.calc_text_size(text).x, y - 7), u32(colors.hint), text
                 )
                 draw.add_line((left + 40, y), (left + width, y), u32(colors.divider))
-        inks = u32(colors.muted), u32(colors.accent, 0.5), u32(colors.accent)
+        inks = u32(colors.contact), u32(colors.accent, 0.5), u32(colors.accent)
         for i in np.flatnonzero(visible):
             x, y = xs[i], ys[i]
             ink = inks[2 if link.sampled[i] else 1 if link.selected[i] else 0]

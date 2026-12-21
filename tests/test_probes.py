@@ -269,6 +269,27 @@ def test_selector_mouse_capture_targets_and_hover(sources, probe, widgets, monke
 
 
 @pytest.mark.usefixtures("offscreen")
+@pytest.mark.parametrize("theme, least", [("dark", 200), ("light", 100)])
+def test_unselected_contacts_show_but_never_outshine_selected_ones(
+    sources, probe, theme, least
+):
+    v = linked(sources, probe, theme=theme)
+    try:
+        v.select_contacts(probe, [10, 20, 30], step=2)
+        v.show_probe(probe)
+        draw(v)
+        draw(v)
+        image = np.asarray(v.figure.canvas.draw())[:, :, :3].astype(int)
+        xs, ys = next(iter(v.controls.probe_windows.values())).sites
+        sampled, skipped, off = image[ys[[0, 1, 4]].astype(int), xs[[0, 1, 4]].astype(int)]
+        surface = image[int(ys[0]), int(xs[0] + xs[4]) // 2]
+        contrast = [abs(color - surface).sum() for color in (off, skipped, sampled)]
+        assert least < contrast[0] <= contrast[1] < contrast[2]
+    finally:
+        v.close()
+
+
+@pytest.mark.usefixtures("offscreen")
 def test_map_pan_follows_the_pointer_beyond_its_edge(sources, probe, widgets):
     v = linked(sources, probe)
     try:

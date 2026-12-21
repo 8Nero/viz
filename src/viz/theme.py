@@ -20,6 +20,7 @@ class Palette:
     hint: str  # quiet words, readable on every menu surface
     accent: str  # the cursor and any state that differs from the default
     accent_text: str  # the same state written in small text
+    contact: str  # a probe contact that is not selected
     layer_drop: str  # distinguish an overlay from an amber layout insertion
     error: str
     veil: float  # opacity over the other rows while one is inspected
@@ -44,6 +45,7 @@ PALETTES = {
         hint="#8a94a3",
         accent="#f0b24a",
         accent_text="#f0b24a",
+        contact="#6c7582",
         layer_drop="#56ddbf",
         error="#ff9898",
         veil=0.70,
@@ -85,6 +87,7 @@ PALETTES = {
         hint="#5c6572",
         accent="#b86e00",
         accent_text="#955900",
+        contact="#c3cad3",
         layer_drop="#007e69",
         error="#b12234",
         veil=0.14,
