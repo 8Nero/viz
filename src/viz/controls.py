@@ -93,6 +93,17 @@ MIN_LEGEND_HEIGHT = 8 * FONT_SIZE
 ICON = 24, 22  # hit target of a bare glyph
 TOOLS_WIDTH = 4 * ICON[0] + 10
 SHORT_LIST = 12  # longer lists get a search field and a scrolling viewport
+ARROWS = {
+    "ArrowLeft": imgui.Key.left_arrow,
+    "ArrowRight": imgui.Key.right_arrow,
+    "ArrowUp": imgui.Key.up_arrow,
+    "ArrowDown": imgui.Key.down_arrow,
+}
+REPEAT = 0.25, 0.1  # seconds before a held arrow repeats, and between its steps
+# GLFW's keypad + and keypad Enter arrive under this one name. Only + also types a character.
+KEYPAD_ENTER = chr(335)
+# What , . - [ and ] type on US and European keyboards while Shift is held to read values.
+UNSHIFTED = {"<": ",", ";": ",", ">": ".", ":": ".", "_": "-", "{": "[", "}": "]"}
 HEADER = object()
 DURATION = object()  # a real metadata column can also be named "Duration"
 CATEGORY_MAPS = [(HEADER, "Categories"), *((p, p) for p in theme.CATEGORIES)]
@@ -202,6 +213,11 @@ class Controls(ImguiWindow):
         }
         self.help = False
         self._typing = False
+        self._pressed = None  # a printable key still waiting for its character
+        self._shift = False  # whether Shift was held for the last key
+        self._turn = "repeat"  # what the next character is: "first", "repeat" or "late"
+        self._held = None  # an arrow that repeats and its shortcut
+        self._down = False  # whether ImGui has seen that arrow go down
         self._editing = False  # the time is in text entry
         self._focus = False
         self._hovered = None  # view under the pointer
@@ -242,6 +258,8 @@ class Controls(ImguiWindow):
             order=-100,
         )
         figure.canvas.add_event_handler(self._key, "key_down")
+        # Before ImGui, which keeps the characters of a text field to itself.
+        figure.canvas.add_event_handler(self._char, "char", order=-100)
         figure.canvas.add_event_handler(self._pointer, "pointer_enter", "pointer_leave")
         figure.canvas.add_event_handler(self._pointer, "pointer_move")
         imgui.set_current_context(figure.imgui_renderer.imgui_context)
@@ -397,20 +415,69 @@ class Controls(ImguiWindow):
         return (intervals[0] if len(intervals) == 1 else None), 0
 
     def _key(self, event):
+        """Act on a named key. A printable one waits for the character that it types."""
         key = event["key"]
         held = set(event["modifiers"])
         if key == "Escape":
             self.help = False
+        self._late_key()
+        self._turn, self._held, self._down = "first", None, False
+        self._shift = "Shift" in held
         # ImGui stops letters and arrows while a field has the keyboard, but not punctuation.
         if self._typing or held - {"Shift", "Control"}:
+            if key == KEYPAD_ENTER:
+                self._pressed = key
+        elif len(key) > 1:
+            shortcut = "+".join([*sorted(held), key])
+            self._act(shortcut)
+            if key in ARROWS:
+                self._held = ARROWS[key], shortcut
+        elif "Control" not in held:
+            self._pressed = key
+
+    def _char(self, event):
+        """Follow the keyboard layout. GLFW names keys by their place on a US keyboard."""
+        text, place, turn = event["data"] or "", self._pressed, self._turn
+        self._pressed, self._turn = None, "repeat"
+        if not text.isascii():
+            text = place  # Greek and Cyrillic letters keep the US place
+        elif self._shift:  # a notebook sends no modifiers with a character
+            text = UNSHIFTED.get(text, text)
+        # The system repeats the character of a held key. Only frame steps go on with it.
+        wanted = turn == "first" or turn == "repeat" and text in (",", ".")
+        if text and wanted and not self._typing:
+            self._act(text)
+
+    def _late_key(self):
+        """Act on a printable key without a character, which some backends never send."""
+        key, self._pressed = self._pressed, None
+        if key is None:
             return
+        self._turn = "late"  # a character that still comes must not act again
+        if self._typing:
+            for down in (True, False):  # the keypad's Enter ends an entry like the main one
+                imgui.get_io().add_key_event(imgui.Key.keypad_enter, down)
+        else:
+            self._act(key)
+
+    def _repeat(self):
+        """Go on while an arrow is held. The canvas drops the key repeats of the system."""
+        if self._held is None:
+            return
+        key, shortcut = self._held
+        menu = imgui.is_popup_open("", imgui.PopupFlags_.any_popup)
+        busy = self._typing or menu or imgui.is_mouse_down(0)
+        before, self._down = self._down, imgui.is_key_down(key)
+        # ImGui can take the press a frame late, after a click or the end of the last press.
+        if busy or before and not self._down:
+            self._held = None
+        elif before and imgui.get_key_pressed_amount(key, *REPEAT):
+            self._act(shortcut)  # the press itself has acted already
+
+    def _act(self, key):
         if len(key) == 1:
-            if "Control" in held:
-                return
             # Backends differ on Shift: GLFW sends ? as Shift with /.
             key = {"/": "?", "=": "+"}.get(key, key.lower())
-        else:
-            key = "+".join([*sorted(held), key])
         binding = self._actions.get(key)
         if binding is not None:
             shortcut, action = binding
@@ -419,6 +486,8 @@ class Controls(ImguiWindow):
 
     def _pointer(self, event):
         self._outside = event["event_type"] == "pointer_leave"
+        if self._outside:
+            self._held = None  # a notebook that loses the focus never sees the key go up
 
     def _area(self):
         width, height = self.viewer.figure.canvas.get_logical_size()
@@ -527,6 +596,8 @@ class Controls(ImguiWindow):
             self.viewer._report(exc)
 
     def _draw(self):
+        self._late_key()
+        self._repeat()
         imgui.push_font(self.font, FONT_SIZE)
         self._plots()
         if not self.help:

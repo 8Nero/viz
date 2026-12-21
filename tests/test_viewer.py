@@ -184,6 +184,127 @@ def test_keys_step_jump_and_loop():
         viewer.close()
 
 
+def strike(viewer, key, *characters, modifiers=()):
+    """What a window sends for a key: its place on a US keyboard, then what it types."""
+    canvas = viewer.figure.canvas
+    canvas.submit_event({"event_type": "key_down", "key": key, "modifiers": modifiers})
+    for character in characters:
+        canvas.submit_event({"event_type": "char", "data": character, "modifiers": modifiers})
+    send(viewer, "key_up", key=key)
+
+
+def test_printable_shortcuts_follow_the_typed_character():
+    viewer = viz.show({"signal": nap.Tsd(t=[0, 10], d=[0, 1])}, center=5, span=2)
+    try:
+        draw(viewer)
+        strike(viewer, "/", "-")  # the minus of a German keyboard
+        assert viewer.panels[0].scale.gain == 0.5 and not viewer.controls.help
+        strike(viewer, "-", "?", modifiers=("Shift",))
+        assert viewer.controls.help
+        strike(viewer, "5", "[", modifiers=("Alt",))
+        assert viewer.speed == 0.5
+        for key, character in ("]", "}"), ("/", "_"):  # Shift is held to read values
+            strike(viewer, key, character, modifiers=("Shift",))
+        assert viewer.speed == 1 and viewer.panels[0].scale.gain == 0.25
+        strike(viewer, "s", "σ")  # Greek letters keep their place
+        assert viewer.guides == "bars"
+        strike(viewer, "t", "t", "t", "t")  # a held letter acts once
+        assert viewer.theme == "light"
+        send(viewer, "key_down", key="t")  # some backends send no character, or a late one
+        send(viewer, "char", data="t")
+        assert viewer.theme == "dark"
+    finally:
+        viewer.close()
+
+
+def test_signs_work_with_shift_in_a_notebook():
+    viewer = viz.show({"signal": nap.Tsd(t=[0, 10], d=[0, 1])}, center=5, span=2)
+    canvas = viewer.figure.canvas
+    try:
+        draw(viewer)
+        for sign in "{_":  # a browser names the sign itself and types it without modifiers
+            canvas.submit_event({"event_type": "key_down", "key": sign, "modifiers": ["Shift"]})
+            canvas.submit_event({"event_type": "char", "data": sign})
+            send(viewer, "key_up", key=sign)
+        assert viewer.speed == 0.5 and viewer.panels[0].scale.gain == 0.5
+    finally:
+        viewer.close()
+
+
+def test_held_arrows_and_frame_keys_repeat(rgb_camera, widgets):
+    path, _ = rgb_camera
+    objects = {"camera": viz.Video(path, t=[1, 1.3, 2]), "epochs": nap.IntervalSet(0, 900)}
+    viewer = viz.show(objects, center=1, span=4)
+    try:
+        draw(viewer)
+        strike(viewer, ".", ".", ".")
+        assert viewer.center == 2
+        strike(viewer, ",", ",")
+        assert viewer.center == 1.3
+        strike(viewer, ",", "<", modifiers=("Shift",))
+        strike(viewer, ".", ">", ">", modifiers=("Shift",))
+        assert viewer.center == 2
+        strike(viewer, ",", ",")
+
+        send(viewer, "key_down", key="ArrowRight")
+        assert viewer.center == 2.3
+        limit = perf_counter() + 10
+        while viewer.center < 5 and perf_counter() < limit:
+            viewer.figure.canvas.draw()
+        send(viewer, "key_up", key="ArrowRight")
+        released = viewer.center
+        assert released > 5
+        limit = perf_counter() + 0.2
+        while perf_counter() < limit:
+            draw(viewer)
+        assert viewer.center == released
+
+        # GLFW gives the keypad's Enter a name of its own, which its + shares.
+        for _ in range(2):
+            click(viewer, widgets["##drag_Time"])
+        draw(viewer)
+        strike(viewer, chr(335), "+")
+        for character in "45":
+            send(viewer, "char", data=character)
+        strike(viewer, chr(335))
+        draw(viewer)
+        assert viewer.center == 45
+    finally:
+        viewer.close()
+        viewer._worker.shutdown(wait=True)
+
+
+def test_held_arrows_repeat_by_the_clock_at_any_frame_rate(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 900)}, center=1, span=4)
+    canvas = viewer.figure.canvas
+    try:
+        draw(viewer)
+        for fps, again in (50, 1), (50, 0), (25, 0):  # no frame falls on the moment of a step
+            viewer.seek(1)
+            send(viewer, "key_down", key="ArrowRight")
+            for kind in ("key_up", "key_down") * again:  # ImGui takes this press a frame late
+                canvas.submit_event({"event_type": kind, "key": "ArrowRight", "modifiers": ()})
+            canvas._process_events()
+            for _ in range(fps):
+                now += 1 / fps
+                canvas.draw()
+            send(viewer, "key_up", key="ArrowRight")
+            assert viewer.center == 10 + again
+        send(viewer, "key_down", key="ArrowRight")
+        now += 5  # one long frame does not make it a held key
+        viewer.figure.canvas.draw()
+        assert viewer.center == 11
+        send(viewer, "pointer_leave", x=-5, y=0, button=0, buttons=())
+        for _ in range(50):  # a key that never goes up stops with the pointer outside
+            now += 0.02
+            viewer.figure.canvas.draw()
+        assert viewer.center == 11
+    finally:
+        viewer.close()
+
+
 @pytest.mark.parametrize("data, span", [(nap.IntervalSet(0, 10), 30), (nap.Ts(t=[5]), 4)])
 def test_zooming_out_never_shrinks_a_window_wider_than_the_data(data, span):
     viewer = viz.show({"data": data}, center=5, span=span)
@@ -218,6 +339,7 @@ def test_bar_scrubs_and_takes_exact_times(widgets):
         # Double-click to type. A float32 widget would return 18000.0 here.
         drag(viewer, row, x)
         drag(viewer, row, x)
+        draw(viewer)
         for char in "18000.0004":
             send(viewer, "char", data=char)
         # Punctuation reaches viz even while ImGui has the keyboard.

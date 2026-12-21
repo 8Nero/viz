@@ -56,6 +56,8 @@ A speed other than 1× and an active loop appear in the bar in amber. Click eith
 | R | Pause, clear the loop, restore the opening window and refit the views |
 | ? | Show or hide the key list |
 
+Letters and signs follow what your keyboard types, whatever its layout. They also work while you hold Shift to read values. Hold an arrow, `.` or `,` to repeat it.
+
 N and P follow the pointed event row, then the selected interval layer, then the session's only interval set. With several sets on a panel, use **Layers → Jump and loop** to choose which set N, P and L follow. Ctrl with ← and → also steps where macOS has not taken those keys for Mission Control. Over a camera, `.` and `,` step that camera's frames. Anywhere else they stop at each frame of every visible camera.
 
 Hold **Shift** to align a vertical guide across time plots. In a stack, the pointed row gets a thicker line. With overlaid lines, the closest line on screen is highlighted and its reading comes first. The amber dot marks the nearest original sample, which can be slightly to the side of the guide. A lone sample or event answers from up to 6 pixels away. The readout gives the original channel, sample time, value and metadata. Gaps and nonfinite samples leave that reading blank. Release Shift to clear the highlight.

@@ -177,7 +177,7 @@ class Viewer:
         self._pending = None
         self._cancelled = Event()
         self._closed = False
-        self._touched = perf_counter()
+        self._touched = self._drawn = perf_counter()
         self._fps = FPS
         self.seek(center, span)
 
@@ -946,6 +946,11 @@ class Viewer:
             logger.error("Could not draw the figure", exc_info=exc)
 
     def _animate(self, figure):
+        # ImGui takes every frame for 1/60 s. Held keys and double-clicks need the real time,
+        # positive and at most 0.08 s, so that no key starts to repeat after a long pause.
+        now = perf_counter()
+        figure.imgui_renderer.backend.io.delta_time = min(max(now - self._drawn, 1e-6), 0.08)
+        self._drawn = now
         # An animation that raises would stop all later drawing.
         try:
             self._advance()
