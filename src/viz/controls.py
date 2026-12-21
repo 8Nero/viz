@@ -482,8 +482,11 @@ class Controls(ImguiWindow):
 
     def _scale(self, factor, fraction=0.5):
         viewer = self.viewer
+        # A window opened outside these limits may stay there or move back towards them.
+        lo = min(0.001, viewer.span)
+        hi = max(viewer.stop - viewer.start, viewer.initial[1], viewer.span)
+        span = max(lo, min(hi, viewer.span * factor))
         # Keep the time under the pointer fixed.
-        span = max(0.001, min(viewer.stop - viewer.start, viewer.span * factor))
         viewer.seek(viewer.center + (fraction - 0.5) * (viewer.span - span), span)
 
     def _set_speed(self, speed):

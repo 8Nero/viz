@@ -161,6 +161,21 @@ def test_keys_step_jump_and_loop():
         viewer.close()
 
 
+@pytest.mark.parametrize("data, span", [(nap.IntervalSet(0, 10), 30), (nap.Ts(t=[5]), 4)])
+def test_zooming_out_never_shrinks_a_window_wider_than_the_data(data, span):
+    viewer = viz.show({"data": data}, center=5, span=span)
+    try:
+        draw(viewer)
+        press(viewer, "ArrowDown")
+        assert viewer.span == span
+        press(viewer, "ArrowUp")
+        assert viewer.span == span / 2
+        press(viewer, "ArrowDown")
+        assert viewer.span == span
+    finally:
+        viewer.close()
+
+
 def test_bar_scrubs_and_takes_exact_times(widgets):
     viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
     try:
