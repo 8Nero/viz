@@ -3,6 +3,7 @@
 import gc
 import weakref
 from concurrent.futures import Future
+from threading import Event
 from time import perf_counter
 from unittest.mock import Mock
 
@@ -22,6 +23,7 @@ from tests._offscreen import (
     send,
     sliders,
 )
+from viz.adapters import Abandoned, Track, Window
 from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -551,6 +553,29 @@ def test_intervals_alone_and_coalesced_seeks():
         assert not panel.graphic.visible
     finally:
         viewer.close()
+
+
+def test_a_long_read_stops_only_for_a_much_shorter_window():
+    values = np.arange(20_000)
+    signal = nap.TsdFrame(t=values / 100, d=values[:, None])
+    viewer = viz.show({"signal": signal}, center=50, span=1)
+    try:
+        draw(viewer)
+        track = viewer.panels[0].track
+        viewer.seek(50, 90)
+        with pending_read(viewer, track):
+            viewer.seek(60)  # a pan costs the same, so the read finishes and is drawn
+        with pytest.raises(Abandoned), pending_read(viewer, track):
+            viewer.seek(60, 1)
+        draw(viewer)
+        assert viewer._loaded.span == 1
+    finally:
+        viewer.close()
+    stop = Event()
+    stop.set()
+    image = Track("image", signal).frame_reader(None, "mean")
+    with pytest.raises(Abandoned):
+        image.read(Window(50, 90, 100, stop))
 
 
 def test_drag_that_seeks_every_frame_keeps_loading():

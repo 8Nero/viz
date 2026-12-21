@@ -1,9 +1,10 @@
 """Windowed Pynapple reads. No graphical objects or playback state."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property, partial
 from itertools import pairwise
+from threading import Event
 
 import numpy as np
 import pynapple as nap
@@ -24,11 +25,21 @@ class ReadKey:
     fixed: bool = False  # a reference epoch is independent of the moving window
 
 
+class Abandoned(Exception):
+    """A newer seek no longer needs this read."""
+
+
 @dataclass(frozen=True)
 class Window:
     center: float
     span: float
     pixels: int
+    abandoned: Event | None = field(default=None, compare=False, repr=False)
+
+    def check(self):
+        """Stop a long read as soon as nobody waits for it."""
+        if self.abandoned is not None and self.abandoned.is_set():
+            raise Abandoned
 
     @property
     def bounds(self):
@@ -68,6 +79,7 @@ def _trace_segment(t, values, window, dense):
     if finite is not None and finite.all():
         finite = None
     for pair, start, stop in zip(indices, cuts, cuts[1:]):
+        window.check()
         block = values[start:stop]
         if finite is None:
             pair[0] = start + block.argmin(axis=0)
@@ -245,7 +257,7 @@ def _native_cells(frame, window, first, stop):
     return slice(start + a, start + b), bounds
 
 
-def _bin_values(frame, indices, edges, first, stop, statistic):
+def _bin_values(frame, indices, edges, first, stop, statistic, window):
     """Accumulate sums and finite counts, even when a read ends partway through a bin."""
     channels = len(indices) if indices is not None else len(frame.columns)
     cuts = _bin_starts(frame.t, edges).clip(first, stop)
@@ -254,6 +266,7 @@ def _bin_values(frame, indices, edges, first, stop, statistic):
     counts = np.broadcast_to(np.diff(cuts)[:, None], sums.shape).copy()
     step = max(1, _BLOCK_VALUES // channels)
     for start in range(first, stop, step):
+        window.check()
         end = min(start + step, stop)
         values = _values(frame, slice(start, end), indices)
         local = cuts.clip(start, end)
@@ -295,7 +308,7 @@ def _read_heatmap(frame, window, indices, statistic):
         origin = (window.pixel - window.span) / 2
     else:
         edges = window.bin_edges()
-        values = _bin_values(frame, indices, edges, first, stop, statistic)
+        values = _bin_values(frame, indices, edges, first, stop, statistic, window)
         bounds = np.column_stack((edges[:-1], edges[1:])).clip(lo, hi)
         origin = edges[0] - window.center + window.pixel / 2
         times = pixels = None

@@ -4,6 +4,7 @@ import logging
 import math
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from itertools import pairwise
 from threading import Event
 from time import perf_counter
@@ -808,6 +809,9 @@ class Viewer:
             self.span = float(span)
         self.center = min(self.stop, max(self.start, float(center)))
         self._cancelled.set()
+        # Stop a long read only when the next one is far cheaper. Pans still finish and draw.
+        if self._pending is not None and self._target.span > 2 * self.span:
+            self._target.abandoned.set()
         self.error = None
         self._stalled = False  # a failed read waits for the next seek
         if self.playing:
@@ -908,7 +912,7 @@ class Viewer:
         if fresh and not changed and not requests:
             return
         self._reading = set(requests)
-        self._target = target
+        self._target = target = replace(target, abandoned=Event())
         self._requested = perf_counter()
         self._cancelled = Event()
         wait = self.playing or not requests
