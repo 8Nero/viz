@@ -491,6 +491,25 @@ class Controls(ImguiWindow):
             self.viewer.play(speed)
 
     def draw(self):
+        """Report a failing widget and keep the window drawing.
+
+        ImGui rejects every later frame once one ends inside an open window, menu or font.
+        """
+        state = imgui.internal.ErrorRecoveryState()
+        imgui.internal.error_recovery_store_state(state)
+        try:
+            self._draw()
+        except Exception as exc:
+            io = imgui.get_io()
+            # Close what the widget left open without raising or printing on every frame.
+            io.config_error_recovery_enable_assert = False
+            io.config_error_recovery_enable_debug_log = False
+            imgui.internal.error_recovery_try_to_recover_state(state)
+            io.config_error_recovery_enable_assert = True
+            io.config_error_recovery_enable_debug_log = True
+            self.viewer._report(exc)
+
+    def _draw(self):
         imgui.push_font(self.font, FONT_SIZE)
         self._plots()
         if not self.help:
@@ -530,6 +549,13 @@ class Controls(ImguiWindow):
         """Draw against the clock used for this frame, even if input seeks ahead."""
         viewer = self.viewer
         io = imgui.get_io()
+        if viewer.error is not None:
+            # Drawn first, because any part below may be the one that fails.
+            front = imgui.get_foreground_draw_list()
+            size = imgui.calc_text_size(viewer.error)
+            x = max(10, (io.display_size.x - size.x) / 2)
+            front.add_rect_filled((x - 8, 26), (x + size.x + 8, 50), u32(self.colors.raised), 4)
+            front.add_text((x, 31), u32(self.colors.error), viewer.error)
         self._typing = io.want_text_input
         self._color_clicked = False
         self._settings_clicked = False
@@ -580,12 +606,6 @@ class Controls(ImguiWindow):
         divider = self._drag[0] if self._drag else self._divider(*io.mouse_pos)
         if divider in viewer.dividers:
             self._draw_divider(divider)
-        if viewer.error is not None:
-            front = imgui.get_foreground_draw_list()
-            size = imgui.calc_text_size(viewer.error)
-            x = max(10, (io.display_size.x - size.x) / 2)
-            front.add_rect_filled((x - 8, 26), (x + size.x + 8, 50), u32(self.colors.raised), 4)
-            front.add_text((x, 31), u32(self.colors.error), viewer.error)
 
     def _time_plots(self, hovered):
         """Paint inspection beneath the legends, then handle gestures on the same window."""
@@ -1877,7 +1897,7 @@ class Controls(ImguiWindow):
             if entered or imgui.is_item_deactivated():
                 self._editing = False
             imgui.pop_font()
-            if entered:
+            if entered and math.isfinite(typed):  # nan and 1e999 are numbers to ImGui
                 viewer.seek(typed)
             return
         text = f"{viewer.center:.{decimals(viewer.span / viewer.pixels)}f} s"

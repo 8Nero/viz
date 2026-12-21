@@ -163,6 +163,7 @@ class Viewer:
         self._strip = None
         self._refit = False
         self._results = {}  # shared window results and any explicit reference clouds
+        self._reported = set()  # unexpected errors that are already in the log
         self._reading = set()
         self._anchor = None
         self._loaded = None
@@ -803,6 +804,7 @@ class Viewer:
         self.center = min(self.stop, max(self.start, float(center)))
         self._cancelled.set()
         self.error = None
+        self._stalled = False  # a failed read waits for the next seek
         if self.playing:
             self._anchor = perf_counter(), self.center
 
@@ -858,6 +860,7 @@ class Viewer:
                 return
             logger.exception("Could not display the window at %.6f s", self._target.center)
             self.error = f"{type(exc).__name__} · {exc}"
+            self._stalled = True
             self.pause()
             return
         self._loaded = self._target
@@ -907,14 +910,33 @@ class Viewer:
             _read, requests, self._decoders, changed, target, self._cancelled, wait
         )
 
+    def _report(self, exc):
+        """Show an unexpected error until the next seek and log each distinct one once.
+
+        A frame that fails usually fails again on the next draw.
+        """
+        self.error = f"{type(exc).__name__} · {exc}"
+        if self.error not in self._reported:
+            self._reported.add(self.error)
+            logger.error("Could not draw the figure", exc_info=exc)
+
     def _animate(self, figure):
+        # An animation that raises would stop all later drawing.
+        try:
+            self._advance()
+        except Exception as exc:
+            self._report(exc)
+            self._stalled = True
+            self.pause()
+
+    def _advance(self):
         if self._closed:
             return
         # Let a playback request complete before sampling the clock again. Seeks
         # invalidate that request and coalesce to the latest desired window.
         if self._pending is not None and self._pending.done():
             self._poll()
-        if self._pending is None and self.error is None:
+        if self._pending is None and not self._stalled:
             self._schedule()
         if self._refit and self._loaded == self.window:
             self._refit = False

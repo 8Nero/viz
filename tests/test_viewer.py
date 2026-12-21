@@ -2,6 +2,7 @@
 
 from concurrent.futures import Future
 from time import perf_counter
+from unittest.mock import Mock
 
 import numpy as np
 import pynapple as nap
@@ -187,6 +188,52 @@ def test_bar_scrubs_and_takes_exact_times(widgets):
         send(viewer, "key_down", key="Enter")
         send(viewer, "key_up", key="Enter")
         assert viewer.center == 18000.0004
+    finally:
+        viewer.close()
+
+
+@pytest.mark.parametrize("text", ["nan", "1e999"])
+def test_typed_time_must_be_finite(widgets, text):
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=4, span=2)
+    try:
+        draw(viewer)
+        for _ in range(2):
+            click(viewer, widgets["##drag_Time"])
+        draw(viewer)  # the field takes the keyboard one frame after it opens
+        for char in text:
+            send(viewer, "char", data=char)
+        send(viewer, "key_down", key="Enter")
+        send(viewer, "key_up", key="Enter")
+        assert viewer.center == 4 and not viewer.controls._editing
+    finally:
+        viewer.close()
+
+
+@pytest.mark.parametrize(
+    "part, method",
+    [("controls", "_overview"), ("controls", "_legend"), ("viewer", "_schedule")],
+)
+def test_a_failed_draw_is_logged_once_and_the_next_one_works(monkeypatch, caplog, part, method):
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=5, span=4)
+    canvas = viewer.figure.canvas
+    try:
+        draw(viewer)
+        before = np.asarray(canvas.draw()).copy()
+        owner = viewer if part == "viewer" else viewer.controls
+        with monkeypatch.context() as patch:
+            patch.setattr(owner, method, Mock(side_effect=RuntimeError("broken")))
+            for _ in range(3):
+                viewer.seek(5)
+                canvas.draw()
+            message = np.asarray(canvas.draw())[26:50, :, :3].astype(int)
+        assert viewer.error == "RuntimeError · broken"
+        red = list(bytes.fromhex(viewer.palette.error[1:]))
+        assert (abs(message - red).max(axis=2) < 30).sum() > 50  # whichever part failed
+        assert [r.name for r in caplog.records] == ["viz.viewer"]
+        caplog.clear()  # expected here, while the fixture fails on any other
+        viewer.seek(5)
+        draw(viewer)
+        np.testing.assert_array_equal(canvas.draw(), before)
     finally:
         viewer.close()
 

@@ -138,7 +138,7 @@ viewer.play(speed=0.5)
 | `show(name)`, `hide(name)` | Change panel visibility. |
 | `frame_time(forward, camera=None)` | Find the next or previous frame time across visible cameras, or on a named camera even if hidden. Returns `None` at the end in that direction. |
 | `frame_indices` | Read zero-based frame indices by camera. Pending or unavailable frames have value `None`. |
-| `figure`, `error` | Access the fastplotlib figure or check for a read error. |
+| `figure`, `error` | Access the fastplotlib figure or check for an error while reading or drawing. |
 | `close()`, `quit()` | Close immediately or after the current frame. Use `quit()` inside draw callbacks. |
 
 ### Layers on a shared timeline
@@ -432,7 +432,7 @@ Each camera opens one [asyncvideo](https://pypi.org/project/asyncvideo/) reader 
 
 - **Play.** The worker requests changed frames together, then slices the time plots. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue.
 - **Scrub.** The plots move immediately, keeping loaded samples at their true times. A newer seek stops the worker from waiting for frames. Completed results still appear as you drag. Outside playback the signals never wait for video.
-- **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`. An amber border appears after 0.4 s. A failed read pauses playback and displays the error. Seek again to retry.
+- **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`. An amber border appears after 0.4 s. A failed read pauses playback and displays the error. Seek again to retry. An unexpected error while drawing appears in the same place, and the window keeps drawing.
 - **Loop.** Playback that reaches the end of the loop returns to its start. A seek past that end leaves the loop set, and playback from there runs on to the end of the data.
 - **Rest.** fastplotlib redraws an ImGui figure on every tick. After one second with no input, playback or pending read, the figure drops from 60 to 20 frames per second. Any input restores the full rate, so the first frame after a rest can be up to 50 ms late.
 - **Close.** The worker releases every reader after any in-flight work exits. No decode or process join runs on the render thread.
@@ -453,6 +453,6 @@ Run `uv run --locked pytest -q -rs` for the full suite and the reasons for any s
 | `tests/test_viewer.py tests/test_layers.py tests/test_state_space.py tests/test_heatmap.py` | Clock, input, view settings, heatmap alignment and transparency, spatial cameras, paired trajectories, local visibility and shared filters, overlay placement and export, shared reads, row identity, scale bars, theme isolation, resizing, coalescing and shutdown | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_gallery.py -rs` | Real readers, camera alignment, trial bounds, DLC overlays, texture reuse, event counts and dense LFP | Offscreen WGPU adapter and [local recordings](../tests/data/README.md). Missing sessions skip individually. |
 
-The [offscreen fixture](../tests/conftest.py) selects the backend before fastplotlib loads and fails on errors that rendercanvas catches and logs. The [draw helper](../tests/_offscreen.py) waits for the requested center, span and pixel width. Use `viewer.figure.canvas.draw()` to inspect ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
+The [offscreen fixture](../tests/conftest.py) selects the backend before fastplotlib loads and fails on errors that rendercanvas or viz catches and logs. The [draw helper](../tests/_offscreen.py) waits for the requested center, span and pixel width. Use `viewer.figure.canvas.draw()` to inspect ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
 
 For a desktop check, run `uv run --locked examples/seismic_array.py`. Drag the traces above the image using the grip, then try **S**, **A**, **T** and **+**. Check that Shift brings the bar to the selected row, that gain updates its size, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from the **+** menu. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames with Shift. The offscreen suite cannot check native window focus, trackpad feel or display scaling.
