@@ -236,7 +236,8 @@ class HeatmapColors:
 
     @property
     def automatic(self):
-        return "coolwarm" if self.limits and self.limits[0] < 0 else "viridis"
+        signed = self.limits and self.limits[0] < 0 < self.limits[1]
+        return "coolwarm" if signed else "viridis"
 
     def _set_range(self, low, high):
         self.limits = low, high
@@ -249,11 +250,11 @@ class HeatmapColors:
         if self.limits is not None or limits is None:
             return
         low, high = limits
-        if low < 0:
+        if low < 0 < high:
             high = max(-low, high)
             low = -high
         elif low == high:
-            low, high = 0, high or 1
+            low, high = (low, 0) if low < 0 else (0, high or 1)
         self._set_range(low, high)
 
     def fraction(self, value):

@@ -9,6 +9,7 @@ import pytest
 import viz
 from tests._offscreen import drag, draw, menu, pending_read, right_click, send, sliders
 from viz.adapters import FrameReader
+from viz.theme import HeatmapColors
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -328,6 +329,22 @@ def test_single_column_first_finite_fit_and_invalid_configuration():
         assert panel.layers["line"].graphic.visible
     finally:
         v.close()
+
+
+@pytest.mark.parametrize(
+    "values, limits, palette",
+    [
+        ((-120, -70), (-120, -70), "viridis"),  # decibels
+        ((-9, 0), (-9, 0), "viridis"),
+        ((-3, -3), (-3, 0), "viridis"),
+        ((-1, 4), (-4, 4), "coolwarm"),
+        ((2, 5), (2, 5), "viridis"),
+    ],
+)
+def test_automatic_colors_center_on_zero_only_when_values_cross_it(values, limits, palette):
+    colors = HeatmapColors()
+    colors.fit(values)
+    assert colors.limits == limits and colors.automatic == palette
 
 
 def test_sparse_bins_only_color_observed_pixels_after_resize():
