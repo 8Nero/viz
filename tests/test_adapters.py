@@ -65,6 +65,24 @@ def test_trace_rebases_before_float32_and_splits_support():
     assert trace_window(signal, Window(start + 2, 1, 100)).shape == (1, 0, 2)
 
 
+def test_trace_reaches_the_window_edges_but_never_across_a_gap():
+    signal = nap.Tsd(
+        t=np.arange(10.0),
+        d=10 * np.arange(10.0),
+        time_support=nap.IntervalSet([0, 5], [4, 9]),
+    )
+    track = Track("a", signal)
+    between = track.read(Window(2.5, 0.5, 100))
+    np.testing.assert_allclose(between.xy[0], [[-0.25, 22.5], [0.25, 27.5]])
+    assert between.dots == slice(1, 1) and not len(between.times)
+    assert (between.low, between.high) == (22.5, 27.5)
+    gap = track.read(Window(4.5, 0.5, 100))
+    assert gap.xy.shape == (1, 0, 2) and gap.low > gap.high
+    ends = track.read(Window(4.75, 2.5, 100))
+    np.testing.assert_allclose(ends.xy[0, :, 1], [35, 40, np.nan, 50, 60])
+    np.testing.assert_allclose(ends.xy[0, ends.dots, 0], [-0.75, np.nan, 0.25, 1.25])
+
+
 def test_state_space_keeps_original_pairs_and_breaks_at_gaps():
     support = nap.IntervalSet([0, 7], [4, 10])
     frame = nap.TsdFrame(

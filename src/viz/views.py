@@ -303,12 +303,16 @@ class TraceLayer(Layer):
         super().clear()
         self._colored = None
 
+    @property
+    def _drawn(self):
+        """Vertices of the line and of the dots. Near an edge either can change alone."""
+        dots = self.samples.data.buffer.draw_range[1] if self.samples.visible else 0
+        return self.graphic.data.buffer.draw_range[1], dots
+
     def recolor(self):
         # A stack is one contiguous line buffer, including its row separators.
         table = self._row_colors
-        self._colored = None
-        if self.graphic.visible:
-            self._colored = self.graphic.data.buffer.draw_range[1], self.samples.visible
+        self._colored = self._drawn if self.graphic.visible else None
         for graphic in (self.graphic, self.samples):
             if not graphic.visible:
                 continue
@@ -333,14 +337,12 @@ class TraceLayer(Layer):
         # One NaN separator per row lets a single line draw the whole stack.
         xy = scale.project(self.data.xy, self.panel.data_order)
         _upload(self.graphic, xy.reshape(-1, 2))
-        if self.data.xy.shape[1] <= max(1, self.panel.subplot.viewport.rect[2] / 22):
-            _upload(self.samples, xy[:, :-1].reshape(-1, 2))
+        dots = self.data.dots
+        if dots.stop - dots.start <= max(1, self.panel.subplot.viewport.rect[2] / 22):
+            _upload(self.samples, xy[:, dots].reshape(-1, 2))
         else:
             self.samples.visible = False
-        if reordered or self._colored != (
-            self.graphic.data.buffer.draw_range[1],
-            self.samples.visible,
-        ):
+        if reordered or self._colored != self._drawn:
             self.recolor()
 
     def screen_row(self, row, window):

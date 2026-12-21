@@ -419,7 +419,7 @@ The worker reads only sources with visible consumers. Placements with the same s
 
 | View | Data read and retained |
 |---|---|
-| Traces | Visible samples and selected columns. Dense bins keep extrema in time order. |
+| Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. Dense bins keep extrema in time order. |
 | Image | Selected columns in source order. The worker reduces dense windows in blocks and keeps bin values and validity for inspection. Each placement updates one RGBA image. |
 | Trajectory | Two original columns. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. |
 | Events | Each visible train or the merged `TsGroup` slice, with original IDs and duplicate timestamps. |

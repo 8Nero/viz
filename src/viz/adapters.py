@@ -121,6 +121,7 @@ class Trace:
     row_low: np.ndarray
     row_high: np.ndarray
     window: Window
+    dots: slice  # vertices that are samples, without the crossings at the window edges
 
 
 def _values(frame, rows, indices):
@@ -130,18 +131,43 @@ def _values(frame, rows, indices):
     return np.asarray(frame.d[rows])
 
 
+def _crossing(t, values, i, edge, support, window):
+    """The line at a window edge, if samples i - 1 and i of one epoch lie on either side."""
+    if not 0 < i < len(t) or not t[i - 1] < edge < t[i]:
+        return []
+    if len(_support_breaks(t[i - 1 : i + 1], support)):
+        return []
+    pair = values[i - 1 : i + 1].astype(float)
+    a, b = np.where(np.isfinite(pair), pair, np.nan)
+    vertex = np.empty((len(a), 1, 2), dtype=np.float32)
+    vertex[:, 0, 0] = edge - window.center
+    vertex[:, 0, 1] = a + (b - a) * ((edge - t[i - 1]) / (t[i] - t[i - 1]))
+    return [vertex]
+
+
 def _read_trace(frame, window, indices=None):
-    sl = frame.get_slice(*window.bounds)
-    t = frame.t[sl]
-    values = _values(frame, sl, indices)
+    lo, hi = window.bounds
+    sl = frame.get_slice(lo, hi)
+    # One more sample on each side shows where the line enters and leaves the window.
+    start, stop = max(0, sl.start - 1), min(len(frame), sl.stop + 1)
+    t = frame.t[start:stop]
+    values = _values(frame, slice(start, stop), indices)
     if values.ndim == 1:
         values = values[:, None]
-    xy = _segments(t, values, frame.time_support, window)
+    support = frame.time_support
+    first, last = sl.start - start, sl.stop - start
+    before = _crossing(t, values, first, lo, support, window)
+    after = _crossing(t, values, last, hi, support, window)
+    t, values = t[first:last], values[first:last]
+    xy = _segments(t, values, support, window)
+    dots = slice(len(before), len(before) + xy.shape[1])
+    if before or after:
+        xy = np.concatenate([*before, xy, *after], axis=1)
     y = xy[:, :, 1]
     finite = np.isfinite(y)
     low = np.min(y, axis=1, where=finite, initial=np.inf)
     high = np.max(y, axis=1, where=finite, initial=-np.inf)
-    return Trace(xy, float(low.min()), float(high.max()), t, values, low, high, window)
+    return Trace(xy, float(low.min()), float(high.max()), t, values, low, high, window, dots)
 
 
 @dataclass(frozen=True)

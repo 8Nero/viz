@@ -317,6 +317,27 @@ def test_export_contains_both_lines_and_aligned_bands_in_each_theme():
         v.close()
 
 
+def test_sample_dots_keep_the_color_of_their_row_at_the_plot_edges():
+    frame = nap.TsdFrame(
+        t=np.arange(20), d=np.ones((20, 4)), metadata={"shank": np.arange(4)}
+    )
+    v = viz.show({"signal": frame}, center=10.25, span=4.5)
+    try:
+        v.color_by("signal", "shank", palette="Set2")
+        panel = v.panels[0]
+        for center, count in ((10.25, 5), (10.5, 4)):
+            v.seek(center)
+            draw(v)
+            # Both lines have six points per row, but the second has one dot less.
+            line, dots = panel.graphic, panel.primary.samples
+            assert line.data.buffer.draw_range[1] == 4 * 7
+            assert dots.data.buffer.draw_range[1] == 4 * count
+            rows = dots.colors.buffer.data[: 4 * count].reshape(4, count, 4)
+            np.testing.assert_array_equal(rows, panel.row_colors[:, None].repeat(count, 1))
+    finally:
+        v.close()
+
+
 def test_comparison_color_is_independent_of_primary_row_colors():
     raw = nap.TsdFrame(t=[0, 2], d=[[0], [0]], metadata={"region": ["CA1"]})
     reference = nap.Tsd(t=[0, 2], d=[1, 1])
