@@ -8,7 +8,7 @@ import pytest
 from imgui_bundle import icons_fontawesome_6 as icons
 
 import viz
-from tests._offscreen import click, draw, log_reads, menu, point, send, sliders
+from tests._offscreen import click, drag, draw, log_reads, menu, point, send, sliders
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -139,6 +139,8 @@ def test_grip_reorders_tiles_and_moves_the_row_as_one(widgets):
         assert not v.spatial_below and v.tiles == [b, a]
         move_panel(v, widgets, c, 200, 30)
         assert v.spatial_below and c.subplot.frame.rect[1] == 0
+        sliders(v, widgets, "Layout", "Spatial views above")
+        assert not v.spatial_below and v.tiles == [b, a]
         np.testing.assert_allclose(a.subplot.camera.local.position, position)
         assert v.window == window and not reads
     finally:
@@ -229,8 +231,7 @@ def test_gain_lock_and_fit_follow_the_selected_scale(widgets):
         widgets.clear()
         sliders(v, widgets, "Scale    Per row")
         assert "Manual limits" not in widgets
-        menu(v, widgets, "Lock range")
-        sliders(v, widgets, "###more")
+        menu(v, widgets, "Lock range", "###more")
         assert panel.scale.locked and panel.scale.gain == 2
         menu(v, widgets, "Fit")
         assert not panel.scale.locked and panel.scale.gain == 1
@@ -295,6 +296,24 @@ def test_literal_names_in_view_menu_and_corner(widgets):
         v.close()
 
 
+def test_interval_menu_keeps_active_mixed_field_and_row_layout(widgets):
+    mixed = np.array(["left", 1], dtype=object)
+    epochs = nap.IntervalSet([0, 2], [1, 3], metadata={"mixed": mixed, "other": ["a", "b"]})
+    v = viz.show({"Periods": epochs}, center=1.5, span=3)
+    try:
+        track = v.panels[0].track
+        assert "mixed" not in track.interval_fields
+        v.group_intervals("Periods", "mixed", separate=True)
+        draw(v)
+        sliders(v, widgets, "Category")
+        assert "mixed" in widgets
+        menu(v, widgets, "other")
+        assert track.groups.field == "other" and track.groups.separate
+        assert "mixed" not in track.interval_fields
+    finally:
+        v.close()
+
+
 def test_missing_category_and_literal_missing_toggle_independently(widgets):
     epochs = nap.IntervalSet(
         [0, 2, 4],
@@ -309,7 +328,7 @@ def test_missing_category_and_literal_missing_toggle_independently(widgets):
         track = v.panels[0].track
         names = track.groups.names
         assert len(set(names)) == 3
-        menu(v, widgets, icons.ICON_FA_SLIDERS, "Filter", f"{names[1]}    (1)")
+        menu(v, widgets, icons.ICON_FA_SLIDERS, "Filter", names[1])
         np.testing.assert_array_equal(track.groups.shown, [True, False, True])
         assert "#0" in track.describe(0.5, 0) and "#1" not in track.describe(2.5, 0)
         assert track.neighbor(0.5, True) == 4
@@ -484,8 +503,12 @@ def test_column_search_keeps_original_positions_and_skips_reads(widgets, monkeyp
         menu(v, widgets, "Show all")
         assert panel.columns == tuple(range(count))
         v.set_heatmap("Readings")
+        v.figure.canvas.set_logical_size(380, 280)
         draw(v)
-        sliders(v, widgets, "Columns", y=600)
+        # The column list now overlaps the parent menu opened from the name.
+        drag(v, panel.subplot.viewport.rect[1] + 14, 20)
+        draw(v)
+        menu(v, widgets, "Columns")
         search(v, widgets, "pair")
         menu(v, widgets, first)
         assert panel.columns == tuple(range(1, count))
@@ -507,6 +530,8 @@ def test_category_search_and_scroll_in_a_narrow_panel(widgets):
         bands = v.views["Readings"].layers["Cycles"]
         data = bands.data
         sliders(v, widgets, "Layers", "Cycles categories", x=50)
+        controls = "Show on Readings", "Show all"
+        positions = [widgets[key][0].y for key in controls]
         assert names[0] in widgets and names[-1] not in widgets
         menu(v, widgets, names[0])
         assert not bands.track.groups.shown[0]
@@ -518,6 +543,8 @@ def test_category_search_and_scroll_in_a_narrow_panel(widgets):
         send(v, "wheel", x=x + 5, y=y + 5, dx=0, dy=300)
         draw(v)
         assert set(widgets).intersection(names) - first_page
+        assert [widgets[key][0].y for key in controls] == positions
+        assert 0 < positions[0] < positions[1] < widgets["##filter"][0].y
         assert v.span == 4
         search(v, widgets, "568")
         assert names[-1] in widgets and names[0] not in widgets
@@ -537,8 +564,11 @@ def test_axis_search_uses_unambiguous_original_columns(widgets):
     v = viz.show({"Path": frame}, center=0.5, span=1)
     try:
         v.set_state_space("Path", 5, 6)
+        v.figure.canvas.set_logical_size(380, 280)
         draw(v)
-        sliders(v, widgets, "X   5  ·  column 0")
+        drag(v, 14, 20)
+        draw(v)
+        menu(v, widgets, "X   5  ·  column 0")
         assert "x  ·  column 1" not in widgets
         search(v, widgets, "5")
         menu(v, widgets, "5  ·  column 21")

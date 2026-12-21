@@ -3,6 +3,7 @@
 import math
 from functools import partial
 from time import perf_counter
+from typing import NamedTuple
 
 import numpy as np
 from imgui_bundle import imgui
@@ -225,6 +226,7 @@ class View:
         _plate(draw, (x - 5, y - 3), (x + size.x + 5, y + size.y + 3), self.colors)
         draw.add_text((x, y), u32(color), self.name)
         draw.pop_clip_rect()
+        return x, min(x + size.x, left + width), y
 
 
 class Layer:
@@ -244,7 +246,8 @@ class Layer:
 
     @property
     def enabled(self):
-        return self.visible and self.track.has_visible_categories
+        has_rows = self.track.kind == "intervals" or len(self.panel.labels) > 0
+        return self.visible and has_rows and self.track.has_visible_categories
 
     def clear(self):
         self.data = None
@@ -259,9 +262,9 @@ class Layer:
                 self.panel.subplot.delete_graphic(graphic)
 
     def recolor(self):
-        for graphic in (self.graphic, self.samples):
-            if graphic is not None:
-                graphic.colors = self.color
+        """Repaint loaded data unless the layer updates colors in place."""
+        if self.data is not None:
+            self.plot()
 
 
 class TraceLayer(Layer):
@@ -291,13 +294,18 @@ class TraceLayer(Layer):
             return colors.comparisons[(self.slot - 1) % len(colors.comparisons)]
         return colors.trace if len(self.track.labels) == 1 else colors.stack
 
+    @property
+    def _row_colors(self):
+        """Comparison lines keep their own colors when the primary is mapped."""
+        return self.panel.row_colors if self is self.panel.primary else None
+
     def clear(self):
         super().clear()
         self._colored = None
 
     def recolor(self):
         # A stack is one contiguous line buffer, including its row separators.
-        table = self.panel.row_colors
+        table = self._row_colors
         self._colored = None
         if self.graphic.visible:
             self._colored = self.graphic.data.buffer.draw_range[1], self.samples.visible
@@ -347,7 +355,7 @@ class TraceLayer(Layer):
         return points
 
     def highlight(self, draw, row, points):
-        table = self.panel.row_colors
+        table = self._row_colors
         ink = u32(self.color if table is None else table[self.panel.order[row]])
         thickness = 3 if len(self.track.labels) > 1 else 6
         valid = np.isfinite(points).all(axis=1)
@@ -376,10 +384,6 @@ class HeatmapLayer(Layer):
         self.mapping = HeatmapColors(self.mapping.palette)
         self.recolor()
 
-    def recolor(self):
-        if self.data is not None:
-            self.plot()
-
     def plot(self):
         data = self.data
         if data.limits is None:
@@ -402,21 +406,24 @@ class HeatmapLayer(Layer):
         self.graphic.visible = True
 
     def cell_at(self, t, row):
-        if self.data is None or (len(self.track.support) and self.track._epoch(t) is None):
+        """Return the time and column indices into the loaded image for a display row."""
+        if not self.enabled or self.data is None:
             return None
-        return self.data.cell_at(t, row)
+        if len(self.track.support) and self.track._epoch(t) is None:
+            return None
+        column = self.panel.data_order[row]
+        i = self.data.cell_at(t, column)
+        return None if i is None else (i, column)
 
-    def describe(self, t, row):
-        i = self.cell_at(t, row)
-        if i is None:
-            return None
+    def describe(self, cell):
         data = self.data
+        i, _ = cell
         if data.times is None:
             low, high = data.bounds[i]
             time = f"{low:.6f} – {high:.6f} s"
         else:
             time = f"{data.times[i]:.6f} s"
-        return f"{self.label}  ·  {time}  ·  {data.values[i, row]:.6g} {self.panel.value_unit}"
+        return f"{self.label}  ·  {time}  ·  {data.values[cell]:.6g} {self.panel.value_unit}"
 
 
 class EventLayer(Layer):
@@ -444,26 +451,32 @@ class EventLayer(Layer):
         self.graphic.world_object.material.aa = True
         self.graphic.visible = False
 
+    def _source_rows(self):
+        """The shared buffer keeps original row positions even after sorting."""
+        return -self.data[:, 1].astype(np.intp)
+
     def recolor(self):
-        count = self.graphic.data.buffer.draw_range[1]
-        if not self.graphic.visible or not count:
-            return
-        rows = -self.data[:, 1].astype(np.intp)
+        if self.graphic.visible:
+            self._color_rows(self._source_rows())
+
+    def _color_rows(self, rows):
         table = self.panel.row_colors
         if table is None:
             table = rgba(self.panel.colors.events)
         buffer = self.graphic.edge_colors.buffer
-        buffer.data[:count] = table[rows % len(table)]
-        buffer.update_range(0, count)
+        buffer.data[: len(rows)] = table[rows % len(table)]
+        buffer.update_range(0, len(rows))
 
     def plot(self):
         if len(self.data) > self.graphic.data.buffer.nitems:
             self._ticks(1 << (len(self.data) - 1).bit_length())
         _upload(self.graphic, self.data)
-        if self.panel.sort_field is not None and len(self.data):
-            rows = -self.data[:, 1].astype(np.intp)
+        if not len(self.data):
+            return
+        rows = self._source_rows()
+        if self.panel.positions is not None:
             self.graphic.data[: len(rows), 1] = -self.panel.positions[rows]
-        self.recolor()
+        self._color_rows(rows)
 
 
 class BandLayer(Layer):
@@ -544,10 +557,6 @@ class BandLayer(Layer):
         groups = self.track.groups
         return self.edges(groups.codes[row] if groups else None)
 
-    def recolor(self):
-        if self.data is not None:
-            self.plot()
-
     def _paint(self):
         bands = self.data
         groups = self.track.groups
@@ -582,7 +591,7 @@ class BandLayer(Layer):
         self.strip_height = self.panel.subplot.viewport.rect[3]
         bounds, codes, ink = self._paint()
         top, bottom = self.edges(codes)
-        rows = len(self.panel.labels)
+        rows = max(1, len(self.panel.labels))
         low, high = 0.5 - rows * bottom, 0.5 - rows * top
         strip = self.strip
         self.graphic = _quads(self.panel.subplot, self.graphic, bounds, low, high, ink)
@@ -689,6 +698,17 @@ class StateSpace:
         self.reader = reader
         self.subplot.camera.maintain_aspect = equal_aspect
 
+    @property
+    def options(self):
+        x, y = self.reader.columns
+        return {
+            "x": x,
+            "y": y,
+            "trail": self.reader.trail,
+            "reference": self.reader.reference,
+            "equal_aspect": self.subplot.camera.maintain_aspect,
+        }
+
     def set_theme(self, colors):
         self.reference.colors = colors.muted
         self.graphic.colors = self.samples.colors = colors.trace
@@ -755,7 +775,6 @@ class StateSpace:
         if axes:
             low, high = self.subplot.x_range
             _box(draw, self.panel, (low + high) / 2, high - low)
-        self.panel.title(draw, hovered)
         ink = u32(self.panel.colors.muted)
         if waiting > GRACE:
             _centered(draw, area.rect, ink, "Loading…")
@@ -773,6 +792,14 @@ class StateSpace:
             imgui.set_tooltip(self.describe())
 
 
+class Hover(NamedTuple):
+    """One pointer position with the image indices, if any, for this draw."""
+
+    time: float
+    row: int
+    cell: tuple[int, int] | None
+
+
 class Panel(View):
     """Keep source identities and placements when changing views."""
 
@@ -783,7 +810,7 @@ class Panel(View):
         self.columns = track.column_indices(None) if track.is_frame else None
         self.column_set = frozenset(self.columns or ())
         self.data_order = self.order
-        self.positions = self.order
+        self.positions = None
         self.sort_field = None
         self.descending = False
         self.mapping = None
@@ -796,6 +823,8 @@ class Panel(View):
         if track.kind == "intervals":
             self.interval_colors = IntervalColors()
         self.state = None
+        self.trajectory_options = {}
+        self.image_options = {}
         self.selected = None
         self._fitted = ()
         super().__init__(subplot, track.name, type(track.source).__name__, colors)
@@ -915,16 +944,27 @@ class Panel(View):
         self.state.configure(reader, equal_aspect)
 
     def set_traces(self):
+        # Remember only settings for the menu. The inactive view releases its
+        # graphics and reads, and explicit Python calls still use their own defaults.
         if self.state is not None:
+            self.trajectory_options = self.state.options
             self.state.remove()
             self.state = None
-        if self.heatmap is not None:
-            self.heatmap.remove()
-            self._original.visible = self.heatmap.visible
+            self.subplot.y_range = (0.5 - max(1, len(self.labels)), 0.5)
+        if (heat := self.heatmap) is not None:
+            self.image_options = {
+                "statistic": heat.statistic,
+                "palette": heat.mapping.palette,
+                "limits": heat.mapping.manual_limits,
+            }
+            heat.remove()
+            self._original.visible = heat.visible
             self.layers[self.name] = self._original
 
-    def set_heatmap(self, reader, mapping):
-        if self.heatmap is None:
+    def set_heatmap(self, columns, reader, mapping):
+        """Install the requested image reader and report any change in selected rows."""
+        heat = self.heatmap
+        if heat is None:
             self.set_traces()
             for layer in self.layers.values():
                 if isinstance(layer, TraceLayer):
@@ -933,24 +973,38 @@ class Panel(View):
             heat.visible = self.primary.visible
             self.layers[self.name] = heat
         else:
-            self.heatmap.clear()
-        self.heatmap.reader = reader
-        self.heatmap.mapping = mapping
+            heat.clear()
+        heat.reader = reader
+        heat.mapping = mapping
+        return self._update_rows(columns)
 
-    def set_columns(self, columns):
+    def set_rows(self, columns):
+        """Change the selection while retaining the active view and its settings."""
+        changed = self._update_rows(columns)
+        heat = self.heatmap
+        if changed and heat is not None:
+            heat.reader = self.track.frame_reader(columns, heat.statistic)
+        return changed
+
+    def _update_rows(self, columns):
+        """Return whether the source rows changed. A reorder only affects the display."""
         if columns == self.columns:
-            return
+            return False
         self.columns = columns
         self.column_set = frozenset(columns)
-        reader = self.track.frame_reader(columns)
-        if reader.read_key != self._original.reader.read_key:
+        reader = self.track.row_reader(columns)
+        changed = reader.read_key != self._original.reader.read_key
+        if changed:
             self._original.reader = reader
-            if self.heatmap is not None:
-                self.heatmap.reader = self.track.frame_reader(columns, self.heatmap.statistic)
             self.primary.clear()
-            self.scale = TraceScale(independent=self.scale.independent)
-            self.subplot.y_range = (0.5 - len(columns), 0.5)
+            if self.scale.independent or not self.scale.locked:
+                self.scale = TraceScale(
+                    independent=self.scale.independent, gain=self.scale.gain
+                )
+            if self.state is None:
+                self.subplot.y_range = (0.5 - max(1, len(columns)), 0.5)
         self.sort_by(self.sort_field, self.descending)
+        return changed
 
     def readers(self, *, enabled_only=True):
         """The active view determines which sources to schedule."""
@@ -977,7 +1031,11 @@ class Panel(View):
         if len(self.order) < len(self.track.labels):
             self.data_order = np.searchsorted(np.sort(self.columns), self.order)
         if self.track.kind == "events":
-            self.positions = self.order.argsort()
+            # Event data carries original positions, even for noncontiguous subsets.
+            self.positions = None
+            if field is not None or len(self.order) < len(self.track.labels):
+                self.positions = np.full(len(self.track.labels), -1, dtype=np.intp)
+                self.positions[self.order] = np.arange(len(self.order))
         self.labels = np.asarray(self.track.labels)[self.order]
         self.sort_field, self.descending = field, descending
         if self.primary.data is not None:
@@ -1147,16 +1205,21 @@ class Panel(View):
             is not None
         }
 
-    def describe(self, t, row, *, samples=None, focus=None, event=None):
+    def hover_at(self, t, row):
+        heat = self.heatmap
+        return Hover(t, row, heat.cell_at(t, row) if heat else None)
+
+    def describe(self, t, row):
         """One time and value per trace, plus the original metadata and bands."""
-        if samples is None:
-            samples = self._samples(t, row)
+        return self._describe(self.hover_at(t, row), self._samples(t, row))
+
+    def _describe(self, hover, samples, focus=None, event=None):
+        t, row, cell = hover
         info = []
         if self.primary.enabled and self.primary not in samples:
-            cell = self.heatmap.describe(t, self.data_order[row]) if self.heatmap else None
-            info.append(
-                self.track.describe(t if event is None else event, self.order[row], cell)
-            )
+            reading = self.heatmap.describe(cell) if cell is not None else None
+            time = t if event is None else event
+            info.append(self.track.describe(time, self.order[row], reading))
         for layer, (time, value) in samples.items():
             source = self.order[row] if layer is self.primary else 0
             reading = f"{time:.5f} s  ·  {value:.6g} {self.value_unit}"
@@ -1168,9 +1231,10 @@ class Panel(View):
         if not info:
             info.append(f"{t:.5f} s")
         for layer in self.interval_layers:
-            track = layer.track
-            if layer.enabled and layer is not self.primary and track.interval_at(t) is not None:
-                details = track.describe(t, 0).split("\n", 1)[1]
+            if not layer.enabled or layer is self.primary:
+                continue
+            details = layer.track.interval_details(t)
+            if details is not None:
                 info.append(f"{layer.name} {details}")
         return "\n".join(info)
 
@@ -1181,8 +1245,23 @@ class Panel(View):
             for layer in self.layers.values()
         )
 
-    def inspect(self, t, row, window, loaded, hit=None):
+    def highlight_rows(self, mask):
+        """Show the same probe contact on other panels without touching their data."""
+        left, top, width, height = self.subplot.viewport.rect
+        draw = imgui.get_background_draw_list()
+        dy = height / len(self.labels)
+        draw.push_clip_rect((left, top), (left + width, top + height))
+        for row in np.flatnonzero(mask):
+            y = top + row * dy
+            draw.add_rect_filled(
+                (left, y), (left + width, y + max(2, dy)), u32(self.colors.accent, 0.20)
+            )
+            draw.add_rect_filled((left, y), (left + 4, y + max(2, dy)), u32(self.colors.accent))
+        draw.pop_clip_rect()
+
+    def inspect(self, hover, window, loaded, hit=None):
         """Transient inspection graphics share the displayed window and row order."""
+        t, row, cell = hover
         draw = imgui.get_background_draw_list()
         left, top, width, height = self.subplot.viewport.rect
         dy = height / len(self.labels)
@@ -1226,12 +1305,11 @@ class Panel(View):
         elif self.primary.enabled and (self.heatmap or self.track.kind == "events"):
             y0, y1 = mid - dy / 2, mid + dy / 2
             draw.add_rect_filled((left, y0), (left + width, y1), u32(self.colors.accent, 0.06))
-            if self.heatmap:
-                cell = self.heatmap.cell_at(t, self.data_order[row])
-                if cell is not None:
-                    x0, x1 = map(x, self.heatmap.data.bounds[cell])
-                    draw.add_rect((x0, y0), (max(x0 + 2, x1), y1), ink, thickness=2)
-            elif loaded and self.primary.data is not None:
+            if cell is not None:
+                i, _ = cell
+                x0, x1 = map(x, self.heatmap.data.bounds[i])
+                draw.add_rect((x0, y0), (max(x0 + 2, x1), y1), ink, thickness=2)
+            elif self.track.kind == "events" and loaded and self.primary.data is not None:
                 bounds = (
                     max(loaded.bounds[0], window.bounds[0]),
                     min(loaded.bounds[1], window.bounds[1]),
@@ -1241,7 +1319,7 @@ class Panel(View):
                     half = self.primary.tick / 2 + 3
                     draw.add_line((x(event), mid - half), (x(event), mid + half), ink, 5)
         draw.pop_clip_rect()
-        imgui.set_tooltip(self.describe(t, row, samples=samples, focus=focus, event=event))
+        imgui.set_tooltip(self._describe(hover, samples, focus, event))
 
     def overlay(self, offset, span, waiting, guides, lift, inspected_row):
         # The ImGui background sits above the plots and below hover tooltips.
@@ -1257,6 +1335,10 @@ class Panel(View):
                 layer.draw_details(draw, rect, offset, span)
             draw.pop_clip_rect()
         muted = u32(self.colors.muted)
+        if not len(self.labels):
+            kind = "units" if self.track.is_group else "channels"
+            _centered(draw, rect, muted, f"No {kind} selected")
+            return
         if waiting > GRACE:
             _centered(draw, rect, muted, "Loading…")
         else:
@@ -1443,7 +1525,6 @@ class Camera(View):
             # A thin accent edge marks a frame that has trailed the cursor for a while.
             edge = (left + 1, top + 1), (left + width - 1, top + height - 1)
             draw.add_rect(*edge, u32(self.colors.accent, 0.75), thickness=2.0)
-        self.title(draw, hovered)
         if self.wanted is None or self.graphic is None:
             return
         io = imgui.get_io()

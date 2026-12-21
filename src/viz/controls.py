@@ -15,6 +15,7 @@ from imgui_bundle import imgui
 from fastplotlib.ui import ImguiWindow
 
 from . import theme
+from .probe_window import ProbeWindow
 from .theme import u32
 from .views import LABEL, TIME_BAR, time_bar_host, timeline
 
@@ -162,11 +163,11 @@ def _pointer_help(viewer):
         "Center a time plot or type a time in the bar" if panels else "Type a time in the bar",
     )
     if count:
+        yield "Click a name", "Open the panel or layer settings"
         yield "Shift", "Inspect the data under the pointer"
         if any(p.jump_targets for p in panels):
             yield "Shift + band", "Shade its time span across all time plots"
-        if any(p.track.kind == "intervals" and p.jump_targets for p in panels):
-            yield "Right-click", "Fit an interval in its panel"
+            yield "Right-click", "Fit the interval under the pointer"
         if count > 1:
             yield "Divider", "Drag to resize adjacent views. Esc cancels"
             yield "Grip", "Drag to move a panel. Esc cancels"
@@ -195,6 +196,9 @@ class Controls(ImguiWindow):
         super().__init__()
         self.viewer = viewer
         self._view_ids = {name: i for i, name in enumerate(viewer.views)}
+        self.probe_windows = {
+            link: ProbeWindow(link, i, _label) for i, link in enumerate(viewer._probes.values())
+        }
         self.help = False
         self._typing = False
         self._editing = False  # the time is in text entry
@@ -208,8 +212,8 @@ class Controls(ImguiWindow):
         self._row = None  # track and row under the pointer
         self._limits = [0.0, 1.0]  # manual range being edited
         self._trail = 0.0
+        self._editing_axis = None
         self._picker_source = None
-        self._picker_width = 230
         self._query = ""
         self._matches = ()
         self._actions = {}
@@ -366,7 +370,12 @@ class Controls(ImguiWindow):
         track, row = self._row or (None, 0)
         if track is not None:
             panel = self.viewer.views[track.name]
-            if events and track.kind == "events" and panel.primary.enabled:
+            if (
+                events
+                and track.kind == "events"
+                and panel.primary.enabled
+                and row < len(panel.order)
+            ):
                 return track, panel.order[row]
             if (interval := panel.interval) is not None:
                 return interval, 0
@@ -423,6 +432,8 @@ class Controls(ImguiWindow):
         cancel = kind in ("pointer_leave", "resize") or event.get("key") == "Escape"
         if cancel:
             self._moving = None
+            for window in self.probe_windows.values():
+                window.start = None
         if kind == "pointer_down" and event["button"] == 1:
             key = self._divider(event["x"], event["y"])
             if key is not None:
@@ -487,7 +498,33 @@ class Controls(ImguiWindow):
         self._bar()
         if self.help:
             self._overlay()
+        elif self.probe_windows:
+            self._probes()
         imgui.pop_font()
+
+    def _probes(self):
+        """Resolve both directions of hover through source positions, never sorted row IDs."""
+        track, row = self._row or (None, None)
+        for link, window in self.probe_windows.items():
+            site = None
+            if (
+                track
+                and track.name in link.contacts
+                and (window.visible or imgui.get_io().key_shift)
+            ):
+                panel = self.viewer.views[track.name]
+                if panel.primary.enabled and row < len(panel.order):
+                    site = link.contacts[track.name][panel.order[row]]
+            if window.visible:
+                pointed = window.draw(self.viewer, site)
+                if pointed is not None:
+                    site = pointed
+            if site is not None:
+                for panel in self.viewer.time_panels:
+                    if panel.track is track or not panel.primary.enabled:
+                        continue
+                    if panel.name in link.contacts:
+                        panel.highlight_rows(link.contacts[panel.name][panel.order] == site)
 
     def _plots(self):
         """Draw against the clock used for this frame, even if input seeks ahead."""
@@ -496,6 +533,7 @@ class Controls(ImguiWindow):
         self._typing = io.want_text_input
         self._color_clicked = False
         self._settings_clicked = False
+        self._layer_clicked = None
         self._band_clicked = False
         self._camera = self._row = None
         # An open menu keeps the view it belongs to, wherever the pointer goes.
@@ -525,12 +563,14 @@ class Controls(ImguiWindow):
         for name, camera in viewer.cameras.items():
             if not camera.visible:
                 continue
-            camera.subplot.controller.enabled = not capture
+            over_title = self._view_title(camera, camera is hovered)
+            camera.subplot.controller.enabled = not capture and not over_title
             camera.overlay(camera is hovered)
             if camera is hovered:
                 self._camera = name
         for panel in viewer.spatial_panels:
-            panel.subplot.controller.enabled = not capture
+            over_title = self._view_title(panel, panel is hovered)
+            panel.subplot.controller.enabled = not capture and not over_title
             panel.state.overlay(
                 panel is hovered,
                 viewer.panel_waiting(panel),
@@ -555,7 +595,7 @@ class Controls(ImguiWindow):
             return
         io = imgui.get_io()
         center, span = viewer.center, viewer.span
-        pointer = hit = sample = None
+        pointer = hit = guide_x = None
         if hovered is not None:
             viewport = hovered.subplot.viewport
             left, top, width, height = viewport.rect
@@ -563,17 +603,19 @@ class Controls(ImguiWindow):
             t = center + (fraction - 0.5) * span
             rows = len(hovered.labels)
             row = min(int((io.mouse_pos.y - top) * rows / max(1, height)), rows - 1)
-            sample = t, row
+            # The name stays interactive even with no selected probe contacts.
+            pointer = hovered.hover_at(t, row)
             inspecting = io.key_shift and not io.mouse_wheel and not imgui.is_mouse_dragging(0)
-            right_click = hovered.track.kind == "intervals" and imgui.is_mouse_clicked(1)
+            right_click = imgui.is_mouse_clicked(1)
             if inspecting or right_click:
                 hit = hovered.interval_hit(t, io.mouse_pos.y)
             if inspecting:
-                pointer = io.mouse_pos.x
+                guide_x = io.mouse_pos.x
                 if hit:
                     layer, index = hit
                     layer.shade_epoch(index, panels, center, span)
-                hovered.inspect(t, row, viewer.window, viewer._loaded, hit)
+                if rows:
+                    hovered.inspect(pointer, viewer.window, viewer._loaded, hit)
 
         host = time_bar_host(panels, viewer.scales)
         over_key = False
@@ -584,15 +626,16 @@ class Controls(ImguiWindow):
                 viewer.panel_waiting(panel),
                 viewer.guides,
                 TIME_BAR if panel is host else 0,
-                row if panel is hovered and pointer is not None else None,
+                row if panel is hovered and guide_x is not None else None,
             )
-            if self._legend(panel, sample if panel is hovered else None):
+            if self._legend(panel, pointer if panel is hovered else None):
                 over_key = True
-        timeline(panels, center, span, viewer.loop, host, pointer, viewer.guides == "axes")
+        timeline(panels, center, span, viewer.loop, host, guide_x, viewer.guides == "axes")
 
         if hovered is None or over_key:
             return
-        self._row = hovered.track, row
+        if rows:
+            self._row = hovered.track, row
         if right_click and hit:
             self._band_target = hit
             self._band_clicked = True
@@ -606,6 +649,23 @@ class Controls(ImguiWindow):
         elif imgui.is_mouse_double_clicked(0):
             viewer.seek(t)
 
+    def _view_title(self, view, interactive):
+        bounds = view.title(imgui.get_background_draw_list(), view is self._hovered)
+        return interactive and self._name_hit(*bounds)
+
+    def _name_hit(self, left, right, y, layer=None):
+        """Give a drawn name its own target, separate from the adjacent color key."""
+        mx, my = imgui.get_io().mouse_pos
+        if not (left <= mx < right and y <= my < y + FONT_SIZE):
+            return False
+        imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
+        if imgui.is_mouse_clicked(0):
+            if layer is None or layer is layer.panel.primary:
+                self._settings_clicked = True
+            else:
+                self._layer_clicked = layer.name
+        return True
+
     def _legend(self, panel, pointer):
         """Fit the visible swatches and names in the existing corner."""
         draw = imgui.get_background_draw_list()
@@ -617,8 +677,7 @@ class Controls(ImguiWindow):
         if not panel.primary.visible:
             mapping = None
         if len(panel.layers) == 1 and mapping is None and panel.track.groups is None:
-            panel.title(draw, hovered)
-            return
+            return self._view_title(panel, pointer is not None)
         left, top, width, height = panel.subplot.viewport.rect
         x, y = left + LABEL[0], top + LABEL[1]
         right = left + width - (TOOLS_WIDTH if hovered else 8)
@@ -647,8 +706,7 @@ class Controls(ImguiWindow):
             and not mapping
             and (height < MIN_LEGEND_HEIGHT or x + extent > right)
         ):
-            panel.title(draw, hovered)
-            return
+            return self._view_title(panel, pointer is not None)
         if mapping:
             extent += (
                 62
@@ -664,6 +722,7 @@ class Controls(ImguiWindow):
             4,
         )
         for layer, name, color, size in entries:
+            start = x
             if layer.enabled and not (layer is panel.primary and mapping):
                 draw.add_circle_filled((x + 4, y + size.y / 2), 4, u32(color))
                 x += 12
@@ -672,19 +731,17 @@ class Controls(ImguiWindow):
                 if not layer.enabled:
                     ink = self.colors.muted
                 draw.add_text((x, y), u32(ink), name)
-                io = imgui.get_io()
-                if (
-                    hovered
-                    and layer.track.groups
-                    and not io.want_capture_mouse
-                    and x - 12 <= io.mouse_pos.x < x + size.x
-                    and io.mouse_pos.y < y + FONT_SIZE
+                if pointer is not None and self._name_hit(
+                    start, min(x + size.x, right), y, layer
                 ):
-                    self._category_tip(layer)
+                    over_key = True
+                    if layer.track.groups:
+                        self._category_tip(layer)
                 x += size.x + 14
             if layer is panel.primary and mapping:
                 if heatmap:
-                    x, over_key = self._heat_legend(heatmap, pointer, x, y, right)
+                    x, over_gradient = self._heat_legend(heatmap, pointer, x, y, right)
+                    over_key |= over_gradient
                     continue
                 key_start = x
                 if mapping.gradient:
@@ -695,7 +752,7 @@ class Controls(ImguiWindow):
                     draw.add_text((x, y), u32(self.colors.muted), str(mapping.field))
                     x += imgui.calc_text_size(str(mapping.field)).x + 12
                     tip = f"Color by {mapping.field}"
-                over_key = self._color_key(pointer, key_start, min(x, right), y, tip)
+                over_key |= self._color_key(pointer, key_start, min(x, right), y, tip)
         draw.pop_clip_rect()
         return over_key
 
@@ -711,12 +768,7 @@ class Controls(ImguiWindow):
         if height >= MIN_LEGEND_HEIGHT and panel.primary.enabled:
             x = self._interval_key(panel, draw, x, y, right)
         draw.pop_clip_rect()
-        if pointer is not None:
-            mx, my = imgui.get_io().mouse_pos
-            if mx < min(x, right) and my < y + FONT_SIZE:
-                imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
-                self._settings_clicked = imgui.is_mouse_clicked(0)
-                return True
+        return pointer is not None and self._name_hit(left + LABEL[0], min(x, right), y)
 
     def _interval_key(self, panel, draw, x, y, right):
         mapping = panel.interval_colors
@@ -763,18 +815,14 @@ class Controls(ImguiWindow):
     def _heat_legend(self, layer, pointer, x, y, right):
         mapping = layer.mapping
         mark = None
-        if pointer is not None:
-            t, row = pointer
-            column = layer.panel.data_order[row]
-            cell = layer.cell_at(t, column)
-            if cell is not None:
-                mark = mapping.fraction(layer.data.values[cell, column])
+        if pointer is not None and pointer.cell is not None:
+            mark = mapping.fraction(layer.data.values[pointer.cell])
+        left = x
         x = self._gradient(mapping.gradient, x, y, right, mark)
         text = f"{layer.name}  ·  {layer.label}"
         if mapping.limits is not None:
             lo, hi = mapping.limits
             text += f"  ·  {lo:g} – {hi:g} {layer.panel.value_unit}"
-        left = layer.panel.subplot.viewport.rect[0]
         return x, self._color_key(pointer, left, min(x, right), y, text)
 
     def _color_key(self, pointer, left, right, y, tip):
@@ -801,7 +849,7 @@ class Controls(ImguiWindow):
                 (imgui.text if groups.shown[i] else imgui.text_disabled)(name)
                 imgui.unindent(14)
             if len(groups.names) > SHORT_LIST:
-                imgui.text_disabled(f"+{len(groups.names) - SHORT_LIST} more")
+                imgui.text_disabled("…")
             imgui.end_tooltip()
 
     def _icon(self, label, tip, color=None, width=ICON[0]):
@@ -847,7 +895,7 @@ class Controls(ImguiWindow):
         imgui.push_id(self._view_ids[view.name])
         if not view.visible:
             # Python can hide a panel while its popup still owns the pointer.
-            for popup in ("##adjust", "##colors", "##interval"):
+            for popup in ("##adjust", "##colors", "##layer", "##interval"):
                 if imgui.begin_popup(popup):
                     imgui.close_current_popup()
                     imgui.end_popup()
@@ -861,8 +909,8 @@ class Controls(ImguiWindow):
                 if imgui.is_item_hovered():
                     imgui.set_mouse_cursor(imgui.MouseCursor_.resize_all)
                 imgui.same_line()
-            if self._icon(icons.ICON_FA_SLIDERS, "Panel settings") or self._settings_clicked:
-                imgui.open_popup("##adjust")
+            if self._icon(icons.ICON_FA_SLIDERS, "Panel settings"):
+                self._settings_clicked = True
             self._adjust(view)
             if v.maximized or len(v.tiles) + len(v.time_panels) > 1:
                 imgui.same_line()
@@ -974,8 +1022,7 @@ class Controls(ImguiWindow):
             if not ends:
                 return
             if move_row:
-                v.spatial_below = not v.spatial_below
-                v._arrange()
+                v._flip_spatial_row()
             else:
                 v._move(view, index)
             return
@@ -998,7 +1045,12 @@ class Controls(ImguiWindow):
         panel = view in self.viewer.panels
         imgui.push_style_var(imgui.StyleVar_.window_padding, (10, 8))
         imgui.push_style_var(imgui.StyleVar_.item_spacing, (4, 6))
-        if imgui.begin_popup("##adjust"):
+        # Hover opens a submenu before the click. In narrow windows the two can
+        # overlap, so pressing its parent must not bring it back over the choices.
+        if self._settings_clicked:
+            imgui.open_popup("##adjust")
+        flags = 0 if self._settings_clicked else imgui.WindowFlags_.no_bring_to_front_on_focus
+        if imgui.begin_popup("##adjust", flags):
             if panel:
                 self._panel_menu(view)
             else:
@@ -1022,6 +1074,22 @@ class Controls(ImguiWindow):
             else:
                 imgui.close_current_popup()
             imgui.end_popup()
+        # A legend click and the Layers fallback open the same top-level popup.
+        # Resolve the placement again in case Python changed the panel meanwhile.
+        if self._layer_clicked is not None:
+            self._layer_name = self._layer_clicked
+            imgui.open_popup("##layer")
+        if imgui.begin_popup("##layer"):
+            layer = view.layers.get(self._layer_name)
+            if layer is None or view.state is not None or layer not in view.time_layers:
+                imgui.close_current_popup()
+            else:
+                imgui.push_id(self._view_ids[layer.name])
+                imgui.push_style_var(imgui.StyleVar_.item_spacing, (6, 3))
+                self._layer_popup(layer)
+                imgui.pop_style_var()
+                imgui.pop_id()
+            imgui.end_popup()
         if self._band_clicked:
             imgui.open_popup("##interval")
         if imgui.begin_popup("##interval"):
@@ -1039,8 +1107,7 @@ class Controls(ImguiWindow):
             imgui.close_current_popup()
             return
         start, end = track.support[row]
-        imgui.text(f"{layer.name} #{track.source.index[row]}    ·    {end - start:.3f} s")
-        imgui.text_disabled(f"{start:.5f} – {end:.5f} s")
+        imgui.text_disabled(layer.name)
         imgui.separator()
         if imgui.menu_item("Fit interval", "", False, bool(end > start))[0]:
             self.viewer.seek(start + (end - start) / 2, 1.16 * (end - start))
@@ -1064,26 +1131,27 @@ class Controls(ImguiWindow):
         if tiles and v.time_panels:
             label = "Spatial views above" if v.spatial_below else "Spatial views below"
             if imgui.menu_item(label, "", False)[0]:
-                v.spatial_below = not v.spatial_below
-                v._arrange()
+                v._flip_spatial_row()
         if imgui.menu_item("Reset layout", "", False)[0]:
             v.reset_layout()
         imgui.end_menu()
 
     def _panel_menu(self, panel):
-        room = imgui.get_window_pos().x - 2 * imgui.get_style().window_padding.x - 4
-        self._picker_width = min(230, max(90, room))
         if panel.track.is_frame and imgui.begin_menu("View"):
             active = panel.view_type
             columns = panel.track.state_columns
             if _choice("Traces", active == "Traces"):
                 self.viewer.set_traces(panel.name)
             if _choice("Image", active == "Image"):
-                self.viewer.set_heatmap(panel.name)
+                self.viewer.set_heatmap(panel.name, **panel.image_options)
             imgui.set_item_tooltip("Time across, channels down, color shows the value")
             if len(columns) >= 2:
                 if _choice("Trajectory", active == "Trajectory"):
-                    self.viewer.set_state_space(panel.name, *panel.track.labels[columns[:2]])
+                    options = panel.trajectory_options
+                    if not options:
+                        x, y = panel.track.labels[columns[:2]]
+                        options = {"x": x, "y": y}
+                    self.viewer.set_state_space(panel.name, **options)
                 imgui.set_item_tooltip("Follow two columns as X and Y over time")
             imgui.end_menu()
         if panel.state is None:
@@ -1095,17 +1163,12 @@ class Controls(ImguiWindow):
 
     def _trajectory_menu(self, panel):
         reader = panel.state.reader
-        equal = panel.subplot.camera.maintain_aspect
-        apply = partial(
-            self.viewer.set_state_space,
-            panel.name,
-            x=reader.columns[0],
-            y=reader.columns[1],
-            trail=reader.trail,
-            reference=reader.reference,
-            equal_aspect=equal,
-        )
+        options = panel.state.options
+        equal = options["equal_aspect"]
+        apply = partial(self.viewer.set_state_space, panel.name, **options)
         self._trajectory_axes(reader, apply)
+        if self._editing_axis is not None:
+            return
         if imgui.begin_menu("Trail"):
             trail = reader.trail
             if _choice("Visible window", trail is None):
@@ -1136,29 +1199,44 @@ class Controls(ImguiWindow):
             imgui.end_menu()
         if imgui.menu_item("Equal aspect", "", equal)[0]:
             apply(equal_aspect=not equal)
+        if imgui.menu_item("Fit camera", "", False)[0]:
+            self.viewer.refit(panel.name)
 
     def _trajectory_axes(self, reader, apply):
         names = reader.track.column_names
         columns = reader.track.state_columns
+        if imgui.is_window_appearing():
+            self._editing_axis = None
+        width = min(112, (imgui.get_io().display_size.x - 36) / 2)
         for axis, label in enumerate(("X", "Y")):
-            title = _label(f"{label}   {names[reader.indices[axis]]}", "axis", axis)
-            if not imgui.begin_menu(title):
+            if axis:
+                imgui.same_line()
+            title = f"{label}   {names[reader.indices[axis]]}"
+            active = self._editing_axis == axis
+            imgui.push_style_color(imgui.Col_.button, u32(self.colors.rail))
+            if active:
+                imgui.push_style_color(imgui.Col_.text, u32(self.colors.accent))
+            if imgui.button(_label(title, "axis", axis), (width, 0)):
+                self._editing_axis = None if active else axis
+                self._picker_source = None
+            imgui.pop_style_color(2 if active else 1)
+            imgui.set_item_tooltip(f"{title} · Choose the other axis’s column to swap")
+        axis = self._editing_axis
+        if axis is None:
+            return
+        for i in self._picker(names, f"{'XY'[axis]} columns", columns):
+            item = _label(names[i], "coordinate", i)
+            if not imgui.menu_item(item, "", i == reader.indices[axis])[0]:
                 continue
-            for i in self._picker(names, f"{label} columns", columns):
-                item = _label(names[i], "coordinate", i)
-                if not imgui.menu_item(item, "", i == reader.indices[axis])[0]:
-                    continue
-                if i != reader.indices[axis]:
-                    pair = list(reader.columns)
-                    if i == reader.indices[1 - axis]:
-                        pair.reverse()
-                    else:
-                        pair[axis] = reader.track.labels[i]
-                    apply(x=pair[0], y=pair[1])
-                # A menu item inside the scrolling child does not auto-close.
-                if len(columns) > SHORT_LIST:
-                    imgui.close_current_popup()
-            imgui.end_menu()
+            if i != reader.indices[axis]:
+                pair = list(reader.columns)
+                if i == reader.indices[1 - axis]:
+                    pair.reverse()
+                else:
+                    pair[axis] = reader.track.labels[i]
+                apply(x=pair[0], y=pair[1])
+            # A menu item inside the scrolling child does not auto-close.
+            imgui.close_current_popup()
 
     def _time_menu(self, panel):
         if panel.track.kind == "intervals":
@@ -1166,6 +1244,11 @@ class Controls(ImguiWindow):
         if panel.track.is_frame and imgui.begin_menu("Columns"):
             self._column_menu(panel)
             imgui.end_menu()
+        link = self.viewer._probe_for.get(panel.name)
+        if link:
+            window = self.probe_windows[link]
+            if imgui.menu_item("Probe…", "", window.visible)[0]:
+                window.visible = not window.visible
         if panel.can_adjust_gain:
             self._scale_menu(panel)
         if panel.track.fields:
@@ -1184,9 +1267,10 @@ class Controls(ImguiWindow):
             if not panel.heatmap and imgui.begin_menu("Color by"):
                 self._color_menu(panel)
                 imgui.end_menu()
-        if panel.heatmap and imgui.begin_menu("Image colors"):
+        if panel.heatmap:
+            imgui.separator()
             self._image_menu(panel)
-            imgui.end_menu()
+            imgui.separator()
         if imgui.begin_menu("Layers"):
             self._layers(panel)
             imgui.end_menu()
@@ -1214,12 +1298,20 @@ class Controls(ImguiWindow):
         imgui.set_item_tooltip("Reset gain, unlock and fit visible samples")
         scale = panel.scale
         shared = not scale.independent
+        if imgui.get_io().display_size.x >= 300:
+            imgui.same_line(0, 8)
+        changed, locked = imgui.checkbox("Lock range", scale.locked)
+        if changed:
+            self.viewer.set_scale(
+                panel.name, "shared" if shared else "independent", locked=locked
+            )
+        imgui.set_item_tooltip(
+            "Keep the current fit when larger peaks appear. Gain still works."
+        )
         can_choose = len(panel.labels) > 1 or not shared
         title = "Scale"
         if can_choose:
             title += "    Shared" if shared else "    Per row"
-        if scale.locked:
-            title += "   ·  Locked"
         if imgui.begin_menu(_label(title, "scale")):
             if can_choose:
                 if _choice("Shared", shared):
@@ -1227,13 +1319,6 @@ class Controls(ImguiWindow):
                 if _choice("Per row", not shared):
                     self.viewer.set_scale(panel.name, "independent")
                 imgui.separator()
-            if imgui.menu_item("Lock range", "", scale.locked)[0]:
-                self.viewer.set_scale(
-                    panel.name, "shared" if shared else "independent", locked=not scale.locked
-                )
-            imgui.set_item_tooltip(
-                "Keep the current fit when larger peaks appear. Gain still works."
-            )
             if shared:
                 limits = (scale.center - scale.spacing / 2, scale.center + scale.spacing / 2)
                 if self._edit_limits("traces", limits, panel.unit):
@@ -1256,7 +1341,12 @@ class Controls(ImguiWindow):
         """Yield visible source positions. Only a changed search scans the labels."""
         if positions is None:
             positions = range(len(names))
-        if len(positions) <= SHORT_LIST:
+        size = imgui.get_io().display_size
+        row = imgui.get_frame_height_with_spacing()
+        # Scroll the choices, never their controls or the shared filter heading.
+        room = size.y - imgui.get_cursor_pos_y() - 24
+        search = len(positions) > SHORT_LIST
+        if not search and len(positions) * row <= room:
             yield from positions
             return
 
@@ -1266,13 +1356,15 @@ class Controls(ImguiWindow):
             self._picker_source = source
             self._query = ""
             self._matches = positions
-        size = imgui.get_io().display_size
-        width = self._picker_width
-        height = min(9 * imgui.get_frame_height_with_spacing(), size.y * 0.45)
-        imgui.set_next_item_width(width)
-        changed, self._query = imgui.input_text_with_hint(
-            "##filter", f"Search {kind}", self._query
-        )
+        width = min(228, size.x - 36)
+        changed = False
+        if search:
+            room -= row
+            imgui.set_next_item_width(width)
+            changed, self._query = imgui.input_text_with_hint(
+                "##filter", f"Search {kind}", self._query
+            )
+        height = min(9 * row, size.y * 0.45, max(row, room))
         if changed:
             query = self._query.casefold()
             self._matches = (
@@ -1292,8 +1384,19 @@ class Controls(ImguiWindow):
         imgui.end_child()
 
     def _column_menu(self, panel):
-        if imgui.menu_item("Show all", "", False)[0]:
+        link = self.viewer._probe_for.get(panel.name)
+        if link:
+            label = _label(f"Follow {link.probe.name}", "follow")
+            self.probe_windows[link].target_checkbox(self.viewer, panel.name, label)
+            imgui.set_item_tooltip(
+                "Changing the selected columns stops following the probe. "
+                "Check again to use its current contacts and row step."
+            )
+            imgui.separator()
+        if imgui.button("Show all"):
             self.viewer.set_columns(panel.name)
+            if not link:
+                imgui.close_current_popup()
         names = panel.track.column_names
         for i in self._picker(names, "columns"):
             selected = i in panel.column_set
@@ -1415,22 +1518,22 @@ class Controls(ImguiWindow):
         manual = self._edit_limits(
             "image", mapping.limits, panel.unit, reset=statistic != heat.statistic
         )
-        if manual or palette != mapping.palette or statistic != heat.statistic:
-            limits = (
-                self._limits
-                if manual
-                else mapping.limits
-                if statistic == heat.statistic
-                else None
-            )
+        if manual or statistic != heat.statistic:
             self.viewer.set_heatmap(
-                panel.name, statistic=statistic, palette=palette, limits=limits
+                panel.name,
+                statistic=statistic,
+                palette=palette,
+                limits=self._limits if manual else None,
             )
+        elif palette != mapping.palette:
+            mapping.set_palette(palette)
+            heat.recolor()
 
-    def _layer_row(self, layer):
+    def _layer_row(self, layer, *, direct=False):
         panel = layer.panel
         viewer = self.viewer
-        changed, visible = imgui.checkbox(_label(layer.name, "layer"), layer.visible)
+        label = f"Show on {panel.name}" if direct else layer.name
+        changed, visible = imgui.checkbox(_label(label, "layer"), layer.visible)
         if changed:
             viewer.set_layer_visible(panel.name, layer.name, visible)
         if (
@@ -1452,6 +1555,42 @@ class Controls(ImguiWindow):
         imgui.same_line()
         if self._icon(icons.ICON_FA_XMARK, f"Remove {layer.name} from {panel.name}"):
             viewer.remove_layer(panel.name, layer.name)
+            if direct:
+                imgui.close_current_popup()
+
+    def _layer_popup(self, layer):
+        """Keep placement controls local and the source filter visible while scrolling."""
+        imgui.text(layer.name)
+        self._layer_row(layer, direct=True)
+        track = layer.track
+        if track.kind != "intervals" or layer.name not in layer.panel.layers:
+            return
+        imgui.separator()
+        fields = track.interval_fields
+        groups = track.groups
+        if fields:
+            active = groups.field if groups else None
+            choices = [(None, "None")] + [(f, f) for f in fields]
+            field = self._combo("Category", choices, active)
+            if field != active:
+                self.viewer.group_intervals(
+                    layer.name, field, separate=bool(groups and groups.separate)
+                )
+                groups = track.groups
+        if groups and layer.panel.track.kind == "intervals":
+            _, layer.show_labels = imgui.checkbox("Category labels", layer.show_labels)
+            changed, separate = imgui.checkbox("Rows by category", groups.separate)
+            if changed:
+                self.viewer.group_intervals(layer.name, groups.field, separate=separate)
+        if not groups:
+            self._interval_colors(layer, fields)
+            return
+        if imgui.is_window_appearing():
+            imgui.set_next_item_open(False)
+        if imgui.tree_node("Color by"):
+            self._interval_colors(layer, fields)
+            imgui.tree_pop()
+        self._interval_filter(layer, groups)
 
     def _layers(self, panel):
         viewer = self.viewer
@@ -1473,20 +1612,13 @@ class Controls(ImguiWindow):
                     viewer.add_layer(panel.name, source=source.name)
             imgui.end_menu()
         for layer in panel.interval_layers:
-            if layer is panel.primary or not layer.visible:
+            if layer is panel.primary:
                 continue
             index = self._view_ids[layer.name]
-            has_categories = layer.track.interval_fields or layer.track.groups
-            suffix = "categories" if has_categories else "colors"
+            suffix = "categories" if layer.track.interval_fields else "colors"
             title = _label(f"{layer.name} {suffix}", "categories", index)
-            if imgui.begin_menu(title):
-                imgui.push_id(index)
-                if has_categories:
-                    self._interval_menu(layer)
-                else:
-                    self._interval_colors(layer, ())
-                imgui.pop_id()
-                imgui.end_menu()
+            if imgui.menu_item(title, "", False)[0]:
+                self._layer_clicked = layer.name
         targets = panel.jump_targets
         if len(targets) > 1 and imgui.begin_menu("Jump and loop"):
             selected = panel.interval
@@ -1499,15 +1631,13 @@ class Controls(ImguiWindow):
     def _interval_menu(self, layer):
         track = layer.track
         groups = track.groups
-        primary = layer is layer.panel.primary
-        dedicated = layer.panel.track.kind == "intervals"
         fields = track.interval_fields
-        if dedicated and groups and imgui.begin_menu("View"):
+        if groups and imgui.begin_menu("View"):
             for separate, label in [(False, "Single row"), (True, "Rows by category")]:
                 if _choice(label, separate == groups.separate):
                     self.viewer.group_intervals(layer.name, groups.field, separate=separate)
             imgui.end_menu()
-        if (fields or groups) and imgui.begin_menu("Category"):
+        if fields and imgui.begin_menu("Category"):
             if _choice("None", groups is None):
                 self.viewer.group_intervals(layer.name)
             for i, field in enumerate(fields):
@@ -1519,21 +1649,14 @@ class Controls(ImguiWindow):
                     )
             imgui.end_menu()
         groups = track.groups
-        if (
-            dedicated
-            and groups
-            and imgui.menu_item("Category labels", "", layer.show_labels)[0]
-        ):
+        if groups and imgui.begin_menu("Filter"):
+            self._interval_filter(layer, groups)
+            imgui.end_menu()
+        if groups and imgui.menu_item("Category labels", "", layer.show_labels)[0]:
             layer.show_labels = not layer.show_labels
         if imgui.begin_menu("Color by"):
             self._interval_colors(layer, fields)
             imgui.end_menu()
-        if groups and primary and imgui.begin_menu("Filter"):
-            self._interval_filter(layer, groups, counts=True)
-            imgui.end_menu()
-        if groups and not primary:
-            imgui.separator()
-            self._interval_filter(layer, groups, counts=False)
 
     def _interval_colors(self, layer, fields):
         mapping = layer.owner.interval_colors
@@ -1567,21 +1690,17 @@ class Controls(ImguiWindow):
             lo, hi = layer.owner.interval_colors.limits
             imgui.text_disabled(f"{lo:.2f} – {hi:.2f} s")
 
-    def _interval_filter(self, layer, groups, *, counts):
-        summary = f"{len(groups.starts)} of {len(groups.codes)}"
-        if self._picker_width >= 190:
-            summary = f"{groups.field}  ·  {summary}  ·  All panels"
-        imgui.text_disabled(summary)
-        imgui.set_item_tooltip("Filter this interval set in all panels")
-        if imgui.menu_item("Show all", "", False)[0]:
+    def _interval_filter(self, layer, groups):
+        imgui.align_text_to_frame_padding()
+        imgui.text_disabled("Filter across panels")
+        imgui.same_line(0, 12)
+        if imgui.button("Show all"):
             self.viewer.show_categories(layer.name)
+            imgui.close_current_popup()
         swatches = layer.swatches if layer.owner.interval_colors.indices is None else ()
         for code in self._picker(groups.names, "categories"):
-            name = groups.names[code]
-            if counts:
-                name += f"    ({groups.counts[code]})"
             changed, visible = imgui.checkbox(
-                _label(name, "category", code), bool(groups.shown[code])
+                _label(groups.names[code], "category", code), bool(groups.shown[code])
             )
             if changed:
                 self.viewer._set_category_visible(groups, code, visible)
@@ -1688,6 +1807,12 @@ class Controls(ImguiWindow):
             imgui.pop_item_flag()
             imgui.pop_id()
             imgui.separator()
+            if self.probe_windows and imgui.begin_menu("Probes"):
+                for i, (link, window) in enumerate(self.probe_windows.items()):
+                    item = _label(link.probe.name, "map", i)
+                    if imgui.menu_item(item, "", window.visible)[0]:
+                        window.visible = not window.visible
+                imgui.end_menu()
             if imgui.begin_menu(f"Speed  {viewer.speed:g}×###speed"):
                 for speed in SPEEDS:
                     if imgui.menu_item(f"{speed:g}×", "", speed == viewer.speed)[0]:

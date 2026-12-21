@@ -1,13 +1,11 @@
 """Spatial cameras, shared-clock selections and view changes."""
 
-from threading import Event
-
 import numpy as np
 import pynapple as nap
 import pytest
 
 import viz
-from tests._offscreen import drag, draw, send, sliders
+from tests._offscreen import drag, draw, pending_read, send, sliders
 from viz.adapters import StateReader
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -96,6 +94,40 @@ def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
         v.close()
 
 
+def test_menu_restores_trajectory_settings_and_fits_just_this_camera(features, widgets):
+    v = viz.show({"path": features}, center=5, span=4)
+    try:
+        panel = v.panels[0]
+        ref = nap.IntervalSet(1, 7)
+        v.set_state_space(
+            "path", "first", "third", reference=ref, trail=1.5, equal_aspect=False
+        )
+        v.seek(6)
+        draw(v)
+        sliders(v, widgets, "View", "Traces")
+        v.set_columns("path", ["second"])
+        sliders(v, widgets, "View", "Trajectory")
+        reader = panel.state.reader
+        assert reader.columns == ("first", "third")
+        assert reader.trail == 1.5 and reader.reference is ref
+        camera = panel.subplot.camera
+        assert not camera.maintain_aspect
+        fitted = camera.local.x
+        camera.local.x += 10
+        sliders(v, widgets, "Fit camera")
+        assert camera.local.x == pytest.approx(fitted)
+        assert (v.center, v.span) == (6, 4)
+        sliders(v, widgets, "View", "Image")
+        assert list(panel.labels) == ["second"]
+        v.set_state_space("path", "second", "first")
+        draw(v)
+        reader = panel.state.reader
+        assert reader.columns == ("second", "first")
+        assert reader.trail is None and reader.reference is None and camera.maintain_aspect
+    finally:
+        v.close()
+
+
 def test_export_has_equal_aspect_no_bridge_or_time_cursor_and_a_marker():
     support = nap.IntervalSet([0, 6], [2, 8])
     frame = nap.TsdFrame(
@@ -176,35 +208,22 @@ def test_reference_and_window_reads_share_by_pair_and_skip_hidden(features, monk
         v.close()
 
 
-def test_old_read_cannot_overwrite_a_new_coordinate_pair(features, monkeypatch):
+def test_old_read_cannot_overwrite_a_new_coordinate_pair(features):
     v = viz.show({"path": features}, center=2, span=4)
-    entered, release = Event(), Event()
     try:
         v.set_state_space("path", "first", "second")
         draw(v)
         state = v.panels[0].state
-        read = state.reader.read
-
-        def slow(window):
-            entered.set()
-            assert release.wait(5)
-            return read(window)
-
-        monkeypatch.setattr(state.reader, "read", slow)
         v.seek(4)
-        v.figure.canvas.draw()
-        assert entered.wait(2)
-        v.set_state_space("path", "second", "third")
-        v.seek(7)
-        release.set()
-        v._pending.result(5)
+        with pending_read(v, state.reader):
+            v.set_state_space("path", "second", "third")
+            v.seek(7)
         v.figure.canvas.draw()
         assert not state.marker.visible and not state.graphic.visible
         draw(v)
         assert state.data.current == (7, 49, -7)
         assert len(v._results) == 1
     finally:
-        release.set()
         v.close()
 
 

@@ -8,6 +8,8 @@ from itertools import pairwise
 from threading import Event
 from time import perf_counter
 
+import numpy as np
+
 from .adapters import (
     Categories,
     StateReader,
@@ -17,6 +19,7 @@ from .adapters import (
     runs,
     union,
 )
+from .probe import Probe, ProbeSelection
 from .theme import (
     CYCLIC,
     HeatmapColors,
@@ -98,7 +101,16 @@ class Viewer:
     """One shared clock in seconds. All graphics updates happen in the draw loop."""
 
     def __init__(
-        self, objects, *, center, span, theme="dark", scales=False, units=None, guides=None
+        self,
+        objects,
+        *,
+        center,
+        span,
+        theme="dark",
+        scales=False,
+        units=None,
+        guides=None,
+        probes=None,
     ):
         if not isinstance(objects, Mapping) or not objects:
             raise TypeError("Pass a nonempty mapping of names to Pynapple objects or videos")
@@ -106,6 +118,24 @@ class Viewer:
             raise ValueError("Names must stay distinct as text, for the menu and hide()")
         videos = {k: v for k, v in objects.items() if isinstance(v, Video)}
         self.tracks = [Track(k, v) for k, v in objects.items() if k not in videos]
+        # Validate every join before allocating a figure or a worker.
+        self._probes = {}
+        self._probe_for = {}
+        if probes is not None:
+            if not isinstance(probes, Mapping):
+                raise TypeError("probes must map input names to Probe objects")
+            tracks = {t.name: t for t in self.tracks}
+            for name, probe in probes.items():
+                name = str(name)
+                if name not in tracks or name in self._probe_for:
+                    raise ValueError(f"Unknown or repeated probe panel {name!r}")
+                if not isinstance(probe, Probe):
+                    raise TypeError("probes must map input names to Probe objects")
+                if probe not in self._probes:
+                    self._probes[probe] = ProbeSelection(probe)
+                link = self._probes[probe]
+                link.bind(tracks[name])
+                self._probe_for[name] = link
         units = {} if units is None else units
         traces = {t.name for t in self.tracks if t.kind == "trace"}
         if not isinstance(units, Mapping) or any(
@@ -284,6 +314,11 @@ class Viewer:
         self._order = [replacements.get(item, item) for item in self._order]
         self._relayout()
 
+    def _flip_spatial_row(self):
+        """Move the entire spatial row without changing the order of its views."""
+        self.spatial_below = not self.spatial_below
+        self._arrange()
+
     def reset_layout(self):
         """Restore the default sizes and order, keeping hidden views and the clock."""
         self._order = list(self.views.values())
@@ -381,23 +416,27 @@ class Viewer:
         kind, issue = self.layer_option(dest, src, kind)
         if issue:
             raise ValueError(issue)
-        check_color(color)
         track = src.track
-        if track is self._automatic and src is not dest:
+        pin_bands = track is self._automatic and src is not dest
+        if track.name in dest.layers and not pin_bands:
+            if color is not None:
+                self.set_layer_color(panel, source, color)
+            return
+
+        check_color(color)
+        if pin_bands:
             self._move_automatic(dest)
-            self._pin(dest.layers[track.name])
-        if track.name not in dest.layers:
-            if kind == "bands":
-                slot = self.intervals.index(track)
-            else:
-                used = {
-                    layer.slot for layer in dest.layers.values() if layer.track.kind == "trace"
-                }
-                slot = next(i for i in range(1, len(used) + 1) if i not in used)
-                dest.unit = dest.unit or self._units.get(track.name, "")
-            dest.place(track, slot, owner=src)
+            layer = dest.layers[track.name]
+            self._pin(layer)
+        elif kind == "bands":
+            layer = dest.place(track, self.intervals.index(track), owner=src)
+        else:
+            used = {layer.slot for layer in dest.layers.values() if layer.track.kind == "trace"}
+            slot = next(i for i in range(1, len(used) + 1) if i not in used)
+            dest.unit = dest.unit or self._units.get(track.name, "")
+            layer = dest.place(track, slot)
         if color is not None:
-            self.set_layer_color(panel, source, color)
+            layer.custom_color = color
         self._layers_changed(dest)
 
     def _layers_changed(self, panel):
@@ -442,11 +481,12 @@ class Viewer:
             raise ValueError("Event colors belong to individual rows")
         if layer is dest.heatmap:
             raise ValueError("Use set_heatmap to choose a value palette")
-        if dest.primary is layer and dest.mapping:
-            dest.color_by(None)
         self._pin(layer)
         layer.custom_color = color
-        layer.recolor()
+        if dest.primary is layer and dest.mapping:
+            dest.color_by(None)
+        else:
+            layer.recolor()
 
     def select_interval(self, panel, source):
         """Set the interval layer for loop and jump commands over a time panel."""
@@ -529,7 +569,46 @@ class Viewer:
 
     def _select_columns(self, panel, indices):
         """The menu already knows source positions, including for duplicate labels."""
-        panel.set_columns(indices)
+        if panel.set_rows(indices):
+            self._detach_probe(panel)
+            self._present()
+
+    def _detach_probe(self, panel):
+        """A manual channel selection stops following the probe until rechecked."""
+        if link := self._probe_for.get(panel.name):
+            link.targets.discard(panel.name)
+
+    def show_probe(self, probe, visible=True):
+        """Open or close a floating selector without changing the selection."""
+        self.controls.probe_windows[self._probes[probe]].visible = visible
+
+    def selected_contacts(self, probe):
+        """Selected IDs in probe order, before thinning frame rows."""
+        link = self._probes[probe]
+        return tuple(key for key, on in zip(probe.contact_ids, link.selected) if on)
+
+    def select_contacts(self, probe, contact_ids=None, *, step=1, targets=None):
+        """Select contacts for linked panels. None restores all contacts or all targets.
+
+        Step counts depth rows per shank for frames only. Omitted panels retain
+        their current rows until rechecked or included in another selection.
+        """
+        link = self._probes[probe]
+        selected = np.ones(len(probe.contact_ids), dtype=bool)
+        if contact_ids is not None:
+            if np.isscalar(contact_ids):
+                contact_ids = (contact_ids,)
+            selected[:] = False
+            selected[link.indices(contact_ids)] = True
+        if isinstance(targets, str):
+            targets = (targets,)
+        names = set(link.contacts) if targets is None else set(map(str, targets))
+        self._select_probe(link, selected, step, names)
+
+    def _select_probe(self, link, selected, step, targets):
+        link.select(selected, step, targets)
+        for name in targets:
+            self.views[name].set_rows(link.source_rows(name))
         self._present()
 
     def set_heatmap(
@@ -544,9 +623,19 @@ class Viewer:
         if statistic not in ("mean", "rms"):
             raise ValueError("Image statistic must be 'mean' or 'rms'")
         indices = dest.columns if columns is None else dest.track.column_indices(columns)
+        mapping = HeatmapColors(palette, limits)
+        heat = dest.heatmap
+        if heat and heat.statistic == statistic:
+            heat.mapping = mapping
+            if dest.columns == indices:
+                heat.recolor()
+            else:
+                self._select_columns(dest, indices)
+            return
         reader = dest.track.frame_reader(indices, statistic)
-        dest.set_heatmap(reader, HeatmapColors(palette, limits))
-        dest.set_columns(indices)
+        selection_changed = dest.set_heatmap(indices, reader, mapping)
+        if selection_changed:
+            self._detach_probe(dest)
         self._relayout()
 
     def set_scale(self, panel, mode="shared", *, locked=False, limits=None):
@@ -846,11 +935,14 @@ class Viewer:
             self.figure.canvas.set_update_mode("ondemand", max_fps=fps)
 
 
-def show(objects, *, center, span, theme="dark", scales=False, units=None, guides=None):
+def show(
+    objects, *, center, span, theme="dark", scales=False, units=None, guides=None, probes=None
+):
     """Show named Pynapple objects and videos. Times are in seconds.
 
     Choose a dark or light theme. Guides ('none', 'bars' or 'axes') override
     scales=True, the shorthand for bars. Units label traces without rescaling data.
+    Map frame and unit group names to the same Probe in probes to link their rows.
     """
     return Viewer(
         objects,
@@ -860,6 +952,7 @@ def show(objects, *, center, span, theme="dark", scales=False, units=None, guide
         scales=scales,
         units=units,
         guides=guides,
+        probes=probes,
     )
 
 

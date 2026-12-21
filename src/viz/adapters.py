@@ -449,7 +449,22 @@ class StateReader:
         return StateData.from_points(xy)
 
 
-def spike_window(group, window):
+@dataclass(frozen=True)
+class EventReader:
+    """Keep original unit positions even when a probe limits the raster."""
+
+    group: nap.TsGroup
+    indices: tuple
+
+    @property
+    def read_key(self):
+        return ReadKey(id(self.group), "events", self.indices)
+
+    def read(self, window):
+        return spike_window(self.group, window, self.indices)
+
+
+def spike_window(group, window, indices=None):
     """Use group.index for the rows and keep every visible event, including duplicates."""
     if isinstance(group, nap.Ts):
         times = group.t[group.get_slice(*window.bounds)]
@@ -457,10 +472,18 @@ def spike_window(group, window):
         xy[:, 0] = times - window.center
         return xy
     # Pynapple 0.12 can slice the merged times once for the entire group.
-    events = group.get(*window.bounds).to_tsd(-np.arange(len(group)))
-    xy = np.empty((len(events), 2), dtype=np.float32)
-    xy[:, 0] = events.t - window.center
-    xy[:, 1] = events.d
+    rows = -np.arange(len(group))
+    if indices is not None:
+        # Positive y is outside the raster. Mark excluded units before
+        # expanding rows into per-event coordinates.
+        rows.fill(1)
+        rows[list(indices)] = -np.asarray(indices)
+    events = group.get(*window.bounds).to_tsd(rows)
+    keep = slice(None) if indices is None else events.d <= 0
+    times = events.t[keep]
+    xy = np.empty((len(times), 2), dtype=np.float32)
+    xy[:, 0] = times - window.center
+    xy[:, 1] = events.d[keep]
     return xy
 
 
@@ -487,7 +510,7 @@ class Bands:
 def _tiny_runs(bounds, codes, window):
     """Reduce subpixel coverage separately per category without a scan per value."""
     half = window.span / 2
-    pixel = window.span / window.pixels
+    pixel = window.pixel
     # Intervals are disjoint and time-sorted. Within each category their right
     # edges are monotone, so adjacent pixel ranges can merge in one pass.
     order = codes.argsort(kind="stable") if codes is not None else np.arange(len(bounds))
@@ -508,7 +531,7 @@ def interval_window(epochs, window, *, codes=None):
     first = epochs.end.searchsorted(lo, side="left")
     stop = epochs.start.searchsorted(hi, side="right")
     bounds = np.clip(epochs.values[first:stop], lo, hi) - window.center
-    pixel = window.span / window.pixels
+    pixel = window.pixel
     widths = bounds[:, 1] - bounds[:, 0]
     tiny = widths < pixel
     if codes is not None:
@@ -565,7 +588,6 @@ class IntervalGroups(Categories):
 
     def __init__(self, epochs, field):
         super().__init__(epochs, field)
-        self.counts = np.bincount(self.codes, minlength=len(self.names))
         self.shown = np.ones(len(self.names), dtype=bool)
         self.positions = np.arange(len(self.names))
         self.n_visible = len(self.names)
@@ -620,6 +642,13 @@ def runs(spans, lo, hi, pixels):
     return np.flatnonzero(np.diff(covered, prepend=False, append=False)).reshape(-1, 2)
 
 
+def _display_fields(obj):
+    """Offer numeric, boolean and text metadata in row and interval menus."""
+    for key, series in obj.metadata.items():
+        if series.dtype.kind in "biuf" or all(isinstance(v, str) for v in series.dropna()):
+            yield key, series
+
+
 class Track:
     """Bind one supported object to its row labels, support and window reader."""
 
@@ -638,12 +667,7 @@ class Track:
             self.kind = "intervals"
             self.labels = [self.name]
             self.read = partial(interval_window, obj)
-            self.interval_fields = tuple(
-                k
-                for k, series in obj.metadata.items()
-                if series.dtype.kind in "biuf"
-                or all(isinstance(v, str) for v in series.dropna())
-            )
+            self._interval_fields = tuple(key for key, _ in _display_fields(obj))
         else:
             raise TypeError(
                 f"{name} must be a Tsd, TsdFrame, Ts, TsGroup, IntervalSet or Video"
@@ -651,6 +675,7 @@ class Track:
         if not len(self.labels):
             raise ValueError(f"{name} needs a channel or unit")
         self.is_frame = isinstance(obj, nap.TsdFrame)
+        self.is_group = isinstance(obj, nap.TsGroup)
         self.state_columns = ()
         if self.is_frame:
             # Menu entries use source positions so labels need not be text or comparable.
@@ -667,17 +692,15 @@ class Track:
         self.read_key = ReadKey(id(obj), self.kind)
         self.groups = None
         if self.kind == "intervals":
-            labels = [k for k in self.interval_fields if k in ("category", "label")]
+            labels = [k for k in self._interval_fields if k in ("category", "label")]
             if len(labels) == 1:
                 self.group_intervals(labels[0])
         # Metadata and reader output stay in source order, including silent units.
         self.fields = {}
-        if isinstance(obj, (nap.TsdFrame, nap.TsGroup)):
-            for key, series in obj.metadata.items():
-                if series.dtype.kind in "biuf" or all(
-                    isinstance(v, str) for v in series.dropna()
-                ):
-                    self.fields[key] = series.reset_index(drop=True)
+        self.category_codes = {}  # shared probe categories override local first-seen order
+        if self.is_frame or self.is_group:
+            for key, series in _display_fields(obj):
+                self.fields[key] = series.reset_index(drop=True)
         self.numeric_fields = {k for k, v in self.fields.items() if v.dtype.kind in "iuf"}
         support = obj if self.kind == "intervals" else obj.time_support
         self.support = support.values  # one (start, end) row per epoch
@@ -718,6 +741,14 @@ class Track:
             return self
         return FrameReader(self.source, indices, statistic)
 
+    def row_reader(self, indices):
+        """Use the default reader whenever every source row is selected."""
+        if self.is_group:
+            if len(indices) == len(self.labels):
+                return self
+            return EventReader(self.source, indices)
+        return self.frame_reader(indices)
+
     @cached_property
     def unit(self):
         """Infer only a single unambiguous unit label for the full frame."""
@@ -734,7 +765,11 @@ class Track:
     def row_order(self, field, descending=False, columns=None):
         """Display row to source position. Equal keys keep their original order."""
         if field is None:
-            return np.arange(len(self.labels)) if columns is None else np.asarray(columns)
+            return (
+                np.arange(len(self.labels))
+                if columns is None
+                else np.asarray(columns, dtype=np.intp)
+            )
         if field not in self.fields:
             raise ValueError(f"Unknown metadata field {field!r} for {self.name}")
         values = self.fields[field]
@@ -751,10 +786,20 @@ class Track:
             raise ValueError(f"Unknown metadata field {field!r} for {self.name}")
         values = self.fields[field]
         if categorical:
+            if field in self.category_codes:
+                return self.category_codes[field]
             return values.factorize()[0]  # -1 is missing
         if field not in self.numeric_fields:
             raise ValueError("Continuous colors need a numeric metadata field")
         return values.to_numpy(dtype=float)
+
+    @property
+    def interval_fields(self):
+        """Include a mixed-type field while it is selected through the Python API."""
+        fields = self._interval_fields
+        if self.groups and self.groups.field not in fields:
+            return (*fields, self.groups.field)
+        return fields
 
     def group_intervals(self, field):
         """A new field changes the worker input. Visibility does not."""
@@ -778,6 +823,16 @@ class Track:
         """Original bounds of the interval that contains t, or None."""
         i = self._epoch(t) if self.kind == "intervals" else None
         return None if i is None else tuple(self.support[i])
+
+    def interval_details(self, t):
+        """Describe the original, unclipped interval, if visible at t."""
+        i = self._epoch(t)
+        if i is None:
+            return None
+        start, end = self.support[i]
+        ep = self.source
+        info = f"#{ep.index[i]}   {start:.5f} – {end:.5f} s   ·   {end - start:.3f} s"
+        return info + _metadata_text(ep[i].metadata.iloc[0].items())
 
     def _nearest(self, times, t):
         """Nearest index in this support interval, never across a gap."""
@@ -836,23 +891,18 @@ class Track:
         if reading is None:
             reading = f"{t:.5f} s"
         info = f"{heading}  ·  {reading}"
-        if self.kind != "intervals":
-            # A common frame unit is already reflected in the value label, which
-            # can be overridden. Retain per-channel metadata for mixed units.
-            fields = (
-                (key, values.iat[row])
-                for key, values in self.fields.items()
-                if not (self.is_frame and key in ("unit", "units") and self.unit)
-            )
-            return info + _metadata_text(fields)
+        if self.kind == "intervals":
+            details = self.interval_details(t)
+            return info if details is None else f"{info}\n{details}"
 
-        ep = self.source
-        i = self._epoch(t)
-        if i is None:
-            return info
-        start, end = self.support[i]
-        info += f"\n#{ep.index[i]}   {start:.5f} – {end:.5f} s   ·   {end - start:.3f} s"
-        return info + _metadata_text(ep[i].metadata.iloc[0].items())
+        # A common frame unit is already reflected in the value label, which
+        # can be overridden. Retain per-channel metadata for mixed units.
+        fields = (
+            (key, values.iat[row])
+            for key, values in self.fields.items()
+            if not (self.is_frame and key in ("unit", "units") and self.unit)
+        )
+        return info + _metadata_text(fields)
 
 
 def _metadata_text(fields):

@@ -4,6 +4,20 @@ Run `uv sync --locked` once from the repository root, then run any script below.
 
 Drag a time plot to pan, scroll to zoom, hold **Shift** to inspect a sample and press **R** to reset the view. The [viewer guide](../docs/viewer.md#controls) covers the rest of the controls.
 
+## Linked probe
+
+```sh
+uv run --locked examples/linked_probe.py
+```
+
+[A traveling burst](linked_probe.py) reaches four shanks in sequence. The synthetic frame has 384 channels in shuffled file order. The raster has 96 units. Both are sorted by shank and depth, with the same color for each shank.
+
+Start with the selector open. Hover the left contact on shank 0 at 240 µm to highlight its trace and unit. Choose **Row step → 4** to double the number of traces while keeping the same 64 units. Alt-click **S2** to isolate that shank. Uncheck **Units**, then click **All** to compare the isolated raster with LFP across the probe. Check **Units** again to restore the link.
+
+![The selector highlights one contact on the four-shank map, in the LFP traces and in the raster.](../docs/images/linked-probe.png)
+
+See [shared probes](../docs/viewer.md#shared-probes) for the metadata and API. The earlier [standalone selector](probe_selector.py) remains a separate ImGui experiment.
+
 ## Seismic array
 
 ```sh

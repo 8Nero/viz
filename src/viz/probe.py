@@ -1,0 +1,150 @@
+"""Shared probe geometry and the contact selection belonging to one viewer."""
+
+from dataclasses import dataclass
+from numbers import Integral
+
+import numpy as np
+
+
+def _ids(values, kind):
+    if isinstance(values, (str, bytes)):
+        raise TypeError(f"Pass a sequence of {kind} IDs")
+    ids = tuple(values)
+    if not ids or any(
+        not isinstance(v, (str, Integral)) or isinstance(v, bool) or v == "" for v in ids
+    ):
+        raise ValueError(f"Use integers or nonempty strings for {kind} IDs")
+    return ids
+
+
+@dataclass(frozen=True, eq=False)
+class Probe:
+    """Recording geometry shared by identity across named frames and unit groups.
+
+    Supply one unique contact ID and (x, y) position in µm per contact.
+    Shank IDs default to zero. Larger y coordinates appear higher on the map.
+    Inputs are copied into immutable tuples so figures can safely share a probe.
+    """
+
+    name: str
+    contact_ids: tuple
+    positions: tuple
+    shank_ids: tuple | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("Give the probe a name")
+        ids = _ids(self.contact_ids, "contact")
+        if len(set(ids)) != len(ids):
+            raise ValueError("Contact IDs must be unique across the probe")
+        xy = np.asarray(self.positions, dtype=float)
+        if xy.shape != (len(ids), 2) or not np.isfinite(xy).all():
+            raise ValueError("Supply one finite (x, y) position per contact in µm")
+        shanks = (0,) * len(ids) if self.shank_ids is None else _ids(self.shank_ids, "shank")
+        if len(shanks) != len(ids):
+            raise ValueError("Supply one shank ID per contact")
+        if len(set(zip(shanks, *xy.T))) != len(ids):
+            raise ValueError("Contact positions must be distinct within each shank")
+        object.__setattr__(self, "contact_ids", ids)
+        object.__setattr__(self, "positions", tuple(map(tuple, xy.tolist())))
+        object.__setattr__(self, "shank_ids", shanks)
+
+
+class ProbeSelection:
+    """Index all panels by original source position, independent of display order."""
+
+    def __init__(self, probe):
+        self.probe = probe
+        self.lookup = {key: i for i, key in enumerate(probe.contact_ids)}
+        self.xy = np.asarray(probe.positions)
+        shanks = np.asarray(probe.shank_ids, dtype=object)
+        self.shanks = {
+            key: np.flatnonzero(shanks == key) for key in dict.fromkeys(probe.shank_ids)
+        }
+        self.rows = np.empty(len(self.lookup), dtype=np.intp)
+        for indices in self.shanks.values():
+            self.rows[indices] = np.unique(self.xy[indices, 1], return_inverse=True)[1]
+        self.contacts = {}  # panel name -> original row to probe index
+        self.frames = set()
+        self.targets = set()
+        self.selected = np.ones(len(self.lookup), dtype=bool)
+        self.sampled = self.selected
+        self.step = 1
+
+    def indices(self, ids):
+        try:
+            return np.array([self.lookup[key] for key in ids], dtype=np.intp)
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"Unknown contact on {self.probe.name}: {exc}") from exc
+
+    def nearest(self, metadata):
+        """Assign a unit to the nearest contact on its own shank. Ties use input order."""
+        if not {"x_um", "y_um"} <= set(metadata):
+            raise ValueError("Units need peak_contact or x_um and y_um metadata")
+        if len(self.shanks) > 1 and "shank" not in metadata:
+            raise ValueError("Unit positions on a multi-shank probe also need shank metadata")
+        xy = metadata[["x_um", "y_um"]].to_numpy(dtype=float)
+        if not np.isfinite(xy).all():
+            raise ValueError("Unit positions must be finite")
+        keys = metadata.get("shank", [self.probe.shank_ids[0]] * len(xy))
+        result = np.empty(len(xy), dtype=np.intp)
+        for i, (key, point) in enumerate(zip(keys, xy)):
+            if key not in self.shanks:
+                raise ValueError(f"Unknown shank {key!r} on {self.probe.name}")
+            sites = self.shanks[key]
+            delta = self.xy[sites] - point
+            result[i] = sites[np.argmin(np.sum(delta * delta, axis=1))]
+        return result
+
+    def bind(self, track):
+        """Resolve the joins once. Expose geometry for sorting without mutating Pynapple."""
+        if not (track.is_frame or track.is_group):
+            raise TypeError("Probes can only be attached to a TsdFrame or TsGroup")
+        metadata = track.source.metadata
+        field = "contact_id" if track.is_frame else "peak_contact"
+        if field in metadata or track.is_frame:
+            sites = self.indices(metadata.get(field, track.labels))
+        else:
+            sites = self.nearest(metadata)
+        if track.is_frame:
+            if len(set(sites)) != len(sites):
+                raise ValueError(f"{track.name} needs a distinct contact_id per column")
+            self.frames.add(track.name)
+        shanks = [self.probe.shank_ids[i] for i in sites]
+        if "shank" in metadata and not metadata["shank"].eq(shanks).fillna(False).all():
+            raise ValueError(f"{track.name} shank metadata disagrees with {self.probe.name}")
+        for key, values in (
+            (field, [self.probe.contact_ids[i] for i in sites]),
+            ("shank", shanks),
+            ("x_um", self.xy[sites, 0]),
+            ("y_um", self.xy[sites, 1]),
+        ):
+            if key not in metadata:
+                metadata[key] = values
+                track.fields[key] = metadata[key].reset_index(drop=True)
+                if metadata[key].dtype.kind in "iuf":
+                    track.numeric_fields.add(key)
+        self.contacts[track.name] = sites
+        shank_code = {key: i for i, key in enumerate(self.shanks)}
+        track.category_codes["shank"] = np.array([shank_code[key] for key in shanks])
+        track.category_codes[field] = sites
+        self.targets.add(track.name)
+
+    def select(self, selected, step, targets):
+        if not isinstance(step, Integral) or isinstance(step, bool) or step < 1:
+            raise ValueError("Choose a positive integer row step")
+        if not targets <= self.contacts.keys():
+            raise ValueError(f"Choose panels attached to {self.probe.name}")
+        self.selected, self.step, self.targets = selected, step, targets
+        # One stride per shank, anchored to its lowest selected physical row.
+        # Units always follow the entire selection, including skipped LFP rows.
+        self.sampled = selected.copy()
+        if step > 1:
+            for indices in self.shanks.values():
+                rows = self.rows[indices[selected[indices]]]
+                if len(rows):
+                    self.sampled[indices] &= (self.rows[indices] - rows.min()) % step == 0
+
+    def source_rows(self, name):
+        mask = self.sampled if name in self.frames else self.selected
+        return tuple(np.flatnonzero(mask[self.contacts[name]]).tolist())

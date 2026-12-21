@@ -221,13 +221,18 @@ class HeatmapColors:
     palettes = ("auto", "viridis", "inferno", "coolwarm")
 
     def __init__(self, palette="auto", limits=None):
+        self.manual_limits = _color_limits(limits) if limits is not None else None
+        self.limits = self.manual_limits
+        self.gradient = ()
+        self.set_palette(palette)
+
+    def set_palette(self, palette):
+        """Recolor the current range while preserving automatic or manual fitting."""
         if palette not in self.palettes:
             raise ValueError(f"Choose an image palette from {self.palettes}")
         self.palette = palette
-        self.limits = None
-        self.gradient = ()
-        if limits is not None:
-            self._set_range(*_color_limits(limits))
+        if self.limits is not None:
+            self._set_range(*self.limits)
 
     @property
     def automatic(self):

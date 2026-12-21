@@ -68,7 +68,7 @@ def test_category_and_filter_are_local_and_preserve_layout(widgets):
         widgets.clear()
         sliders(v, widgets, "View", "Rows by category", y=100)
         assert sleep.lanes == 3 and behavior.lanes == 4
-        sliders(v, widgets, "Filter", "REM    (3)", y=100)
+        sliders(v, widgets, "Filter", "REM", y=100)
         assert sleep.lanes == 2 and behavior.lanes == 4
         assert sizes == [p.subplot.viewport.rect for p in v.time_panels]
         assert len(stages.starts) == 10

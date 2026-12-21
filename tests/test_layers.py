@@ -1,7 +1,7 @@
 """Layer placement, shared reads and scene geometry on a real offscreen figure."""
 
 from collections import Counter
-from threading import Event
+from unittest.mock import Mock
 
 import numpy as np
 import pynapple as nap
@@ -14,10 +14,13 @@ from tests._offscreen import (
     draw,
     log_reads,
     menu,
+    pending_read,
     point,
+    right_click,
     send,
     sliders,
 )
+from viz.theme import u32
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -110,6 +113,41 @@ def test_same_scale_native_times_and_one_band_read(comparison):
     assert trials.bands is licks.layers["trials"].data
 
 
+def test_overlay_name_opens_local_visibility_and_shared_filter(comparison, widgets):
+    v, reads = comparison
+    raw, _, licks, trials = v.panels
+    v.add_layer("raw", source="trials")
+    v.add_layer("licks", source="trials")
+    v.group_intervals("trials", "choice")
+    v.seek(4, 2)
+    draw(v)
+    original = v.window
+    rect = raw.subplot.viewport.rect
+    reads.clear()
+    drag(v, 14, 84)  # trials in the raw panel's legend
+    draw(v)
+    assert "Show on raw" in widgets and "Layers" not in widgets
+    menu(v, widgets, "left")
+    assert trials.track.interval_at(4) is None
+    assert trials.track.neighbor(0, True) == 7
+    assert not raw.shade.visible and not licks.shade.visible
+    menu(v, widgets, "Show on raw", "Show all")
+    assert not raw.shade.visible and licks.shade.visible
+    sliders(v, widgets, "Layers", "trials categories")
+    widgets.clear()
+    draw(v)
+    assert "Show on raw" in widgets and "Layers" not in widgets
+    menu(v, widgets, "Show on raw")
+    assert raw.shade.visible and licks.shade.visible
+    drag(v, 100, 300)
+    assert v.window == original and raw.subplot.viewport.rect == rect and not reads
+
+    # Fitting an overlay uses the original interval, even with both ends clipped.
+    right_click(v, rect[2] / 2, rect[3] / 2)
+    menu(v, widgets, "Fit interval")
+    assert v.center == 3 and v.span == pytest.approx(6 * 1.16)
+
+
 def test_explicit_destination_replaces_default_and_removal_detaches(comparison):
     v, reads = comparison
     draw(v)
@@ -142,9 +180,15 @@ def test_claiming_automatic_bands_is_idempotent_and_pins_destination(comparison,
     draw(v)
     assert "Layers" not in widgets and "trials" not in filtered.layers
     menu(v, widgets, "###menu", "raw")
+    bands = raw.layers["trials"]
+    bands.plot = Mock(wraps=bands.plot)
     v.add_layer("raw", source="trials", kind="bands")
     draw(v)
+    bands.plot.assert_not_called()
     assert raw.visible and raw.shade is mesh and len(raw.layers) == 2 and not reads
+    v.add_layer("raw", source="trials", color="#ff0000")
+    draw(v)
+    bands.plot.assert_called_once_with()
     v.add_layer("licks", source="trials")
     assert raw.shade is mesh
 
@@ -157,37 +201,22 @@ def test_seek_uses_current_placements_and_keeps_the_completed_origin(comparison)
     v.hide("filtered")
     v.hide("licks")
     reads.clear()
-    read = filtered.track.read
-    entered, release = Event(), Event()
-
-    def slow(window):
-        entered.set()
-        assert release.wait(5)
-        return read(window)
-
-    filtered.track.read = slow
-    try:
-        v.seek(7, 2)
-        v.figure.canvas.draw()
-        assert entered.wait(2)
+    v.seek(7, 2)
+    with pending_read(v, filtered.track):
         v.remove_layer("raw", "filtered")
         v.show("licks")
         v.add_layer("licks", source="trials")
         v.hide("raw")
         v.show("raw")
         v.seek(8)
-        release.set()
-        v._pending.result(5)
-        v.figure.canvas.draw()
-        assert v.offset == 1 and v._loaded.center == 7
-        assert raw.graphic.data.value[0, 0] == -1
-        assert set(raw.layers) == {"raw"}
-        assert not licks.graphic.visible and licks.shade.visible
-        draw(v)
-        assert not v.offset and licks.graphic.visible
-        assert Counter(reads) == Counter(raw=2, filtered=1, trials=2, licks=1)
-    finally:
-        release.set()
+    v.figure.canvas.draw()
+    assert v.offset == 1 and v._loaded.center == 7
+    assert raw.graphic.data.value[0, 0] == -1
+    assert set(raw.layers) == {"raw"}
+    assert not licks.graphic.visible and licks.shade.visible
+    draw(v)
+    assert not v.offset and licks.graphic.visible
+    assert Counter(reads) == Counter(raw=2, filtered=1, trials=2, licks=1)
 
 
 def test_overlapping_sets_and_interval_navigation(widgets):
@@ -288,6 +317,30 @@ def test_export_contains_both_lines_and_aligned_bands_in_each_theme():
         v.close()
 
 
+def test_comparison_color_is_independent_of_primary_row_colors():
+    raw = nap.TsdFrame(t=[0, 2], d=[[0], [0]], metadata={"region": ["CA1"]})
+    reference = nap.Tsd(t=[0, 2], d=[1, 1])
+    v = viz.show({"raw": raw, "reference": reference}, center=1, span=2)
+    try:
+        v.hide("reference")
+        v.color_by("raw", "region", palette="Set2")
+        v.add_layer("raw", source="reference", color="#ff0000")
+        layer = v.views["raw"].layers["reference"]
+        for theme in ("dark", "light"):
+            v.theme = theme
+            draw(v)
+            image = v.figure.export_numpy()
+            column = image[:, image.shape[1] // 2, :3]
+            assert np.any(np.all(column == [255, 0, 0], axis=1))
+
+            # Shift inspection should use the same ink as the line and legend.
+            overlay = Mock()
+            layer.highlight(overlay, 0, layer.screen_row(0, v.window))
+            assert overlay.add_polyline.call_args.args[1] == u32(layer.color)
+    finally:
+        v.close()
+
+
 def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
     frame = nap.TsdFrame(
         t=[0, 1, 2, 3, 4],
@@ -382,6 +435,23 @@ def test_metadata_sort_missing_last_and_original_event_identity(widgets):
         v.theme = "light"
         draw(v)
         assert list(panel.labels) == [7, 31, 9, 4]
+    finally:
+        v.close()
+
+
+def test_interval_tooltip_keeps_multiline_name_and_looks_up_epoch_once():
+    name = "trial\noutcome"
+    epochs = nap.IntervalSet(1, 6, metadata={"side": ["left"]})
+    v = viz.show({"signal": nap.Tsd(t=[0, 8], d=[0, 1]), name: epochs}, center=3, span=2)
+    try:
+        draw(v)
+        signal, intervals = v.panels
+        track = intervals.track
+        track._epoch = Mock(wraps=track._epoch)
+        text = signal.describe(3, 0)
+        track._epoch.assert_called_once_with(3)
+        assert f"{name} #0   1.00000 – 6.00000 s" in text
+        assert text.count("outcome") == 1 and "side   left" in text
     finally:
         v.close()
 
@@ -501,33 +571,20 @@ def test_interval_field_change_during_read_cannot_relabel_old_codes():
         metadata={"first": ["A", "B", "C"], "second": ["X", "X", "Y"]},
     )
     v = viz.show({"trials": trials}, center=3, span=6)
-    entered, release = Event(), Event()
     try:
         v.group_intervals("trials", "first")
         draw(v)
         panel = v.panels[0]
-        read = panel.track.read
-
-        def slow(window):
-            entered.set()
-            assert release.wait(5)
-            return read(window)
-
-        panel.track.read = slow
         v.seek(5)
-        v.figure.canvas.draw()
-        assert entered.wait(2)
-        v.group_intervals("trials", "second", separate=True)
-        assert panel.bands is None
-        release.set()
-        v._pending.result(5)
+        with pending_read(v, panel.track):
+            v.group_intervals("trials", "second", separate=True)
+            assert panel.bands is None
         v.figure.canvas.draw()
         assert panel.bands is None
         draw(v)
         np.testing.assert_array_equal(panel.bands.codes, [0, 0, 1])
         assert panel.lanes == 2 and len(v._results) == 1
     finally:
-        release.set()
         v.close()
 
 

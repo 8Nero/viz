@@ -1,7 +1,6 @@
 """Exercise the real figure and controls with synthetic data and a fake reader."""
 
 from concurrent.futures import Future
-from threading import Event
 from time import perf_counter
 
 import numpy as np
@@ -9,7 +8,17 @@ import pynapple as nap
 import pytest
 
 import viz
-from tests._offscreen import click, drag, draw, log_reads, menu, point, send, sliders
+from tests._offscreen import (
+    click,
+    drag,
+    draw,
+    log_reads,
+    menu,
+    pending_read,
+    point,
+    send,
+    sliders,
+)
 from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -330,7 +339,10 @@ def test_pose_points_alone_need_no_extra_panel_or_connections(rgb_camera, widget
         assert not v.panels and cam.connections is None
         assert cam.points.visible and cam.points.data.buffer.draw_range == (0, 1)
         np.testing.assert_array_equal(cam.points.data.value[0, :2], [4, 1])
-        sliders(v, widgets, "Pose points")
+        drag(v, 14, 20)  # camera name
+        draw(v)
+        assert "Fit camera" in widgets
+        menu(v, widgets, "Pose points")
         assert "Connections" not in widgets and not cam.points.visible
         menu(v, widgets, "Pose points")
         assert cam.points.visible and requests == [1]
@@ -396,30 +408,24 @@ def test_video_pose_skips_missing_points_and_incident_lines(rgb_camera):
 def test_intervals_alone_and_coalesced_seeks():
     ep = nap.IntervalSet(start=[1, 4, 9], end=[3, 6, 10])
     viewer = viz.show({"epochs": ep}, center=2, span=1)
-    release = Event()
     try:
         draw(viewer)
         panel = viewer.panels[0]
         assert panel.graphic.visible
         track = viewer.tracks[0]
         read = track.read
-        entered = Event()
         requests = []
 
-        def slow_read(window):
+        def record(window):
             requests.append(window.center)
-            entered.set()
-            assert release.wait(5)
             return read(window)
 
-        track.read = slow_read
+        track.read = record
         viewer.seek(5)
-        viewer.figure.canvas.draw()
-        assert entered.wait(2)
-        for center in (4, 6, 7, 9.5):
-            viewer.seek(center)
-            viewer.figure.canvas.draw()
-        release.set()
+        with pending_read(viewer, track):
+            for center in (4, 6, 7, 9.5):
+                viewer.seek(center)
+                viewer.figure.canvas.draw()
         draw(viewer)
         assert requests == [5, 9.5]
         assert viewer.center == 9.5
@@ -428,7 +434,6 @@ def test_intervals_alone_and_coalesced_seeks():
         draw(viewer)
         assert not panel.graphic.visible
     finally:
-        release.set()
         viewer.close()
 
 
@@ -589,11 +594,13 @@ def test_corner_add_toggle_and_recolor_without_seeking(widgets):
         sliders(v, widgets, "Layers", "Add layer", "filtered")
         layer = v.panels[0].layers["filtered"]
         assert layer.graphic.visible
-        sliders(v, widgets, "Layers", "filtered")
+        drag(v, 14, 84)  # filtered in the legend
+        draw(v)
+        menu(v, widgets, "Show on raw")
         assert not layer.graphic.visible
         menu(v, widgets, "##ink", "2")
         assert layer.color == v.palette.comparisons[1]
-        menu(v, widgets, "filtered")
+        menu(v, widgets, "Show on raw")
         assert layer.graphic.visible
         assert v._loaded is loaded and (v.center, v.span) == (1, 2)
     finally:

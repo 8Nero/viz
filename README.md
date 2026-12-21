@@ -17,6 +17,7 @@ The sync installs [viz](src/viz) in editable mode. The [example walkthroughs](ex
 | [examples/seismic_array.py](examples/seismic_array.py) | Wave arrivals and missing samples in a heatmap and selected traces |
 | [examples/spectrogram.py](examples/spectrogram.py) | Crossing tones in a waveform and a time-aligned spectrogram |
 | [examples/detectors.py](examples/detectors.py) | Event rasters sorted by angle and measured versus expected photon rates |
+| [examples/linked_probe.py](examples/linked_probe.py) | Select LFP channels and sorted units on the same four-shank probe |
 | [examples/sleep_behavior.py](examples/sleep_behavior.py) | Ten minutes of sleep stages and behavior intervals on a shared clock |
 
 For real data, [prepare a gallery session](tests/data/README.md#restore-the-data) and run `uv run --locked proto.py ibl`. Substitute `dlc` for [pose overlays](docs/viewer.md#video-pose-overlays), `head_direction` for video with spikes and a trajectory, or `lfp` for electrode traces.
@@ -47,6 +48,7 @@ Press **Space** to play, drag to pan, scroll to zoom and hold **Shift** to inspe
 |---|---|
 | [Arrange panels](docs/viewer.md#panel-layout) | Drag the six-dot grip to an amber edge to reorder. Drag dividers to resize. Use **×** to hide and **+** to restore. |
 | [Compare channels](docs/viewer.md#image) | Choose **View → Image** for a time-by-channel grid or **Traces** for individual signals. |
+| [Link channels and units](docs/viewer.md#shared-probes) | Choose **Probe…** in a linked panel to pick contacts, toggle shanks and thin trace rows. |
 | [Follow a path](docs/viewer.md#trajectory) | Choose **View → Trajectory** and select the X and Y columns. |
 | [Read values](docs/viewer.md#reading-scales) | Press **S** for scale bars or **A** for boxed axes. Hold **Shift** to highlight a channel and read its sample. |
 | [Adjust scales and colors](docs/viewer.md#scale-row-order-and-color) | Use **Scale** for shared or per-row fits and **Color by** for colormaps. |

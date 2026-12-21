@@ -1,6 +1,9 @@
 """Shared draw loop and pointer helpers for offscreen rendering checks."""
 
+from contextlib import contextmanager
+from threading import Event
 from time import monotonic, sleep
+from unittest.mock import patch
 
 import pytest
 
@@ -19,6 +22,28 @@ def draw(viewer):
             return
         sleep(0.005)
     pytest.fail("Window never finished loading")
+
+
+@contextmanager
+def pending_read(viewer, reader):
+    """Start a read, pause it during edits, then finish it without drawing the result."""
+    entered, release = Event(), Event()
+    read = reader.read
+
+    def wait(*args):
+        entered.set()
+        assert release.wait(5)
+        return read(*args)
+
+    try:
+        # Restore the method before edits can replace it with a new reader.
+        with patch.object(reader, "read", wait):
+            viewer.figure.canvas.draw()
+            assert entered.wait(2)
+        yield
+    finally:
+        release.set()
+    viewer._pending.result(timeout=5)
 
 
 def log_reads(viewer):

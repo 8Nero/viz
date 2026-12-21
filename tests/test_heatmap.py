@@ -1,13 +1,13 @@
 """Time-by-channel cells on real offscreen fastplotlib figures."""
 
-from threading import Event
+from unittest.mock import Mock
 
 import numpy as np
 import pynapple as nap
 import pytest
 
 import viz
-from tests._offscreen import drag, draw, menu, send, sliders
+from tests._offscreen import drag, draw, menu, pending_read, right_click, send, sliders
 from viz.adapters import FrameReader
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -131,15 +131,23 @@ def test_corner_legend_columns_and_time_gestures(frame, widgets):
         sliders(v, widgets, "View", "Image")
         assert panel.heatmap.statistic == "mean"
         image = panel.graphic
-        sliders(v, widgets, "Image colors", "Values", "RMS")
+        sliders(v, widgets, "Values", "RMS")
         assert panel.heatmap.statistic == "rms" and image is panel.graphic
         drag(v, 120, 100)  # dismiss the combo parent
-        drag(v, 14, 23)
+        widgets.clear()
+        drag(v, 14, 23)  # panel name
         draw(v)
+        assert "Columns" in widgets and "Values" in widgets
+        drag(v, 240, 400)
+        widgets.clear()
+        drag(v, 14, 120)  # gradient
+        draw(v)
+        assert "Columns" not in widgets and "Values" in widgets
         menu(v, widgets, "Colormap", "inferno")
         assert panel.heatmap.mapping.palette == "inferno"
+        assert panel.heatmap.mapping.manual_limits is None
         assert (v.center, v.span) == (3, 4)
-        drag(v, 120, 100)
+        drag(v, 240, 400)
         sliders(v, widgets, "Columns", "b")
         assert list(panel.labels) == ["a", "c"]
         drag(v, 130, 320)
@@ -153,19 +161,103 @@ def test_corner_legend_columns_and_time_gestures(frame, widgets):
         v.close()
 
 
+def test_fit_interval_only_on_the_image_strip(frame, widgets):
+    v = viz.show({"signal": frame, "epochs": nap.IntervalSet(1, 6)}, center=3, span=2)
+    try:
+        v.set_heatmap("signal")
+        draw(v)
+        panel = v.panels[0]
+        _, _, width, height = panel.subplot.viewport.rect
+        right_click(v, width / 2, height / 2)
+        assert "Fit interval" not in widgets
+        y = np.mean(panel.layers["epochs"].edges_at(0)) * height
+        right_click(v, width / 2, y)
+        menu(v, widgets, "Fit interval")
+        assert v.center == 3.5 and v.span == pytest.approx(5 * 1.16)
+    finally:
+        v.close()
+
+
+def test_menu_remembers_image_options_per_panel_but_refits_automatic_limits(frame, widgets):
+    v = viz.show(
+        {"signal": frame, "other": frame, "bands": nap.IntervalSet(0, 2)},
+        center=1,
+        span=2,
+    )
+    try:
+        signal, other, _ = v.panels
+        v.set_heatmap("signal", statistic="rms", palette="inferno", limits=(0, 5))
+        v.sort_by("signal", "priority")
+        draw(v)
+        bands = signal.shade
+        sliders(v, widgets, "View", "Traces")
+        v.set_columns("signal", ["a", "c"])
+        sliders(v, widgets, "View", "Image")
+        heat = signal.heatmap
+        assert (heat.statistic, heat.mapping.palette, heat.mapping.limits) == (
+            "rms",
+            "inferno",
+            (0, 5),
+        )
+        assert list(signal.labels) == ["c", "a"] and signal.shade is bands
+        assert other.heatmap is None and (v.center, v.span) == (1, 2)
+
+        v.refit("signal")
+        assert heat.mapping.limits == (0, 4)
+        sliders(v, widgets, "View", "Traces")
+        v.seek(6)
+        draw(v)
+        sliders(v, widgets, "View", "Image")
+        assert signal.heatmap.mapping.limits == (0, 9)
+        assert signal.heatmap.mapping.palette == "inferno"
+        v.set_traces("signal")
+        v.set_heatmap("signal")
+        draw(v)
+        assert signal.heatmap.statistic == "mean"
+        assert signal.heatmap.mapping.palette == "auto"
+    finally:
+        v.close()
+
+
+def test_image_edits_leave_unrelated_plots_alone(frame):
+    signal = nap.Tsd(t=[0, 7], d=[0, 1])
+    objects = {"image": frame, "signal": signal, "epochs": nap.IntervalSet(1, 6)}
+    v = viz.show(objects, center=3, span=8)
+    try:
+        image, other, _ = v.panels
+        v.add_layer("signal", source="epochs")
+        v.set_heatmap("image", columns=["c", "a"])
+        draw(v)
+        data = image.primary.data
+        bands = other.layers["epochs"]
+        bands.plot = Mock(wraps=bands.plot)
+        v._arrange = Mock(wraps=v._arrange)
+
+        v.set_heatmap("image", limits=(-5, 5))
+        v.set_columns("image", ["c", "a"])
+        v.set_columns("image", ["a", "c"])
+        draw(v)
+        assert image.primary.data is data and image.heatmap.mapping.limits == (-5, 5)
+        assert list(image.labels) == ["a", "c"]
+        v.set_heatmap("image", columns=["c", "a"], palette="inferno")
+        draw(v)
+        assert image.primary.data is data and image.heatmap.mapping.palette == "inferno"
+        assert list(image.labels) == ["c", "a"]
+        v._arrange.assert_not_called()
+        bands.plot.assert_not_called()
+    finally:
+        v.close()
+
+
 def test_many_channels_share_reads_across_styles_and_ignore_late_results(monkeypatch):
     t = np.arange(8000) / 1000
     values = np.arange(len(t) * 320, dtype=np.int16).reshape(len(t), 320)
     frame = nap.TsdFrame(t=t, d=values)
     reads = []
-    entered, release = Event(), Event()
     read = FrameReader.read
 
     def logged(reader, window):
         reads.append((reader.statistic, reader.indices))
-        if window.center == 4:
-            entered.set()
-            assert release.wait(5)
         return read(reader, window)
 
     monkeypatch.setattr(FrameReader, "read", logged)
@@ -183,12 +275,9 @@ def test_many_channels_share_reads_across_styles_and_ignore_late_results(monkeyp
         draw(v)
         assert reads == [("mean", None)]
         v.seek(4)
-        v.figure.canvas.draw()
-        assert entered.wait(2)
-        v.set_heatmap("first", columns=[319, 0], statistic="rms")
-        v.seek(5)
-        release.set()
-        v._pending.result(5)
+        with pending_read(v, FrameReader):
+            v.set_heatmap("first", columns=[319, 0], statistic="rms")
+            v.seek(5)
         v.figure.canvas.draw()
         assert a.primary.data is None and not a.graphic.visible
         draw(v)
@@ -202,7 +291,6 @@ def test_many_channels_share_reads_across_styles_and_ignore_late_results(monkeyp
         draw(v)
         assert len(reads) == 3 and not a.graphic.visible
     finally:
-        release.set()
         v.close()
 
 

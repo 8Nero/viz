@@ -1,5 +1,7 @@
 """In-plot axes, amplitude bars and transient inspection on a real canvas."""
 
+from unittest.mock import Mock
+
 import numpy as np
 import pynapple as nap
 import pytest
@@ -192,7 +194,9 @@ def test_shift_picks_the_displayed_segment_and_breaks_at_gaps(monkeypatch):
 
 
 def test_heatmap_row_ids_and_sparse_event_inspection(monkeypatch, labels):
-    frame = nap.TsdFrame(t=[0, 1, 2], d=np.arange(9).reshape(3, 3), columns=list("abc"))
+    values = np.arange(9.0).reshape(3, 3)
+    values[1, 0] = np.nan
+    frame = nap.TsdFrame(t=[0, 1, 2], d=values, columns=list("abc"))
     events = nap.TsGroup(
         {4: nap.Ts(t=[0, 2]), 8: nap.Ts(t=[0.75, 0.75], time_support=nap.IntervalSet(0, 2))}
     )
@@ -206,7 +210,16 @@ def test_heatmap_row_ids_and_sparse_event_inspection(monkeypatch, labels):
         _, _, w, h = v.panels[0].subplot.viewport.rect
         point(v, 0.52 * w, h / 6)
         send(v, "key_down", key="Shift", modifiers=("Shift",))
+        heat = v.panels[0].heatmap
+        heat.cell_at = Mock(wraps=heat.cell_at)
+        v.figure.canvas.draw()
+        heat.cell_at.assert_called_once()
         assert "image c" in tips[-1] and "1.000000 s  ·  5" in tips[-1]
+        point(v, 0.52 * w, h / 2)
+        heat.cell_at.reset_mock()
+        v.figure.canvas.draw()
+        heat.cell_at.assert_called_once()
+        assert "image a" in tips[-1] and "Mean" not in tips[-1]
         point(v, 0.4 * w, h * 1.75)
         assert tips[-1].startswith("spikes 8  ·  0.75000 s")
         assert len(v.panels[1].primary.data) == 4

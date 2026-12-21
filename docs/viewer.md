@@ -30,8 +30,9 @@ Press **T** to switch between the [dark](images/viewer-dark.png) and [light](ima
 - **Time.** The amber line at the center of the plots is the cursor. The bar shows its time in seconds. Drag the time to scrub. Double-click it to type an exact value, then press Enter. The digits shown follow the zoom.
 - **Strip.** The rail spans the whole recording and breaks where nothing was recorded. The grey thumb is the visible window and the amber tick is the cursor. Click or drag to move there.
 - **Plots.** Drag a time plot to pan, scroll to zoom around the pointer and double-click to recenter. Dragging or scrolling over video or a [trajectory](#trajectory) moves only that spatial camera.
-- **Corner tools.** Hover over a panel to see its controls. With multiple panels you can [drag the grip](#panel-layout) or maximize a panel. Click the sliders for settings. Videos offer **Fit camera** and optional [pose controls](#video-pose-overlays).
-- **Layers.** Drag a grip to the middle of another time plot or choose **Layers → Add layer**. Toggle individual contributors or click a swatch to change color. **×** in the list removes an overlay. **×** in the panel corner hides the whole panel.
+- **Corner tools.** Click the panel name or hover and click the sliders to open settings. With multiple panels you can [drag the grip](#panel-layout) or maximize a panel. Videos offer **Fit camera** and optional [pose controls](#video-pose-overlays).
+- **Probe.** Open **Probe…** in the sliders of a [linked panel](#shared-probes) or choose **+ → Probes**. The floating window stays open while you explore the timeline.
+- **Layers.** Drag a grip to the middle of another time plot or choose **Layers → Add layer**. Click an overlay name in the legend to edit it directly. Use **Layers** for hidden layers or names that don't fit. **×** beside a layer removes that placement. **×** in the panel corner hides the whole panel.
 - **+ menu.** Click a name to hide or restore a panel. Hidden views are dimmed. Hover for the Python type. The same menu controls playback speed, looping, [guides](#reading-scales), theme and reset.
 - **Search.** Lists of more than 12 columns, axis choices or interval categories have a search field. Type any part of a label, in either case. Searching only narrows the list. Checkboxes still act on the original items, and **Show all** restores the full selection even during a search.
 
@@ -162,6 +163,8 @@ viewer.add_layer("licks", source="trials", kind="bands")
 viewer.group_intervals("trials", "choice")
 ```
 
+Click **trials** in the **raw** legend. Uncheck **Show on raw** to hide the bands there while keeping them on **licks**. Under **Filter across panels**, uncheck a choice to hide those trials everywhere, including during navigation. **Show all** restores the categories and leaves each panel's visibility setting alone.
+
 The first explicit placement of a lone interval set replaces automatic placement. Click **Pin here** beside the automatic layer to keep it on this plot before adding it elsewhere. Toggling or recoloring those bands also pins them. From then on, hiding a panel leaves other placements alone. Show the interval set's own panel from **+** to inspect its intervals in a dedicated row. Adding an existing placement a second time has no effect.
 
 | Call | Effect |
@@ -195,7 +198,9 @@ viewer.set_columns("Selected traces", [0, 5, 10, 15, 20])
 - **Columns** lets you select a subset when the rows get too small. Alt-click a column to isolate it. In Python, pass original labels to `viewer.set_columns(name, columns)` or `viewer.set_heatmap(name, columns=columns)`. The first label goes at the top. **Sort by** applies a metadata order to the selection. Restore all columns with `viewer.set_columns(name)`. The menu distinguishes duplicate labels by position. Python selections require unambiguous labels.
 - **Cells** center on regular timestamps and stop at support boundaries. When samples are closer than a pixel or timestamps are irregular, each pixel-width bin covers a fixed interval of session time. The first and last bins use only samples inside the window. Duplicate timestamps contribute separately. Empty bins and channels with no finite values in a bin reveal the background. Zero has a color.
 - **Mean** averages finite samples per channel in each bin. Choose **RMS** for the root mean square when opposite signs would cancel. A single sample then shows its magnitude. Hold Shift to inspect the original label, metadata, statistic, value and sample time or bin bounds.
-- **Image colors** opens from the sliders or by clicking the gradient. Choose **Values** for Mean or RMS, **Colormap** for a preview list, and **Manual limits** for exact bounds. The first finite window sets one range for all rows. It holds during playback and seeks. Automatic colors use Viridis for nonnegative values and a zero-centered Coolwarm scale for signed values. **Fit visible values**, `viewer.refit(name)` or **R** refits the range.
+- **Values** and **Colormap** sit together in panel settings. Click the gradient for direct access. Expand **Manual limits** to enter exact bounds. Automatic colors use Viridis for nonnegative values and a zero-centered Coolwarm scale for signed values. **Fit visible values**, `viewer.refit(name)` or **R** clears manual limits and refits the range.
+
+Returning to **Image** through **View** restores that panel's statistic, palette and manual limits. With automatic limits, the first finite window after returning sets one range for all rows. It holds during playback, seeks and palette changes. Calling `viewer.set_heatmap(name)` directly uses the Python defaults for any omitted display settings.
 
 For example, these calls choose RMS with automatic limits, then a fixed range with a different palette. The available palette names are `"auto"`, `"viridis"`, `"inferno"` and `"coolwarm"`.
 
@@ -206,7 +211,7 @@ viewer.set_heatmap("All channels", statistic="rms", limits=(0, 1), palette="infe
 
 ### Trajectory
 
-In a `TsdFrame` panel, choose **View → Trajectory**. **X** and **Y** start with the first two unambiguous column labels in source order. Selecting the other axis’s column swaps the pair. **View → Traces** or `viewer.set_traces(name)` restores the trace settings and layers.
+In a `TsdFrame` panel, choose **View → Trajectory**. Click **X** or **Y** to choose a column. The first visit uses the first two unambiguous labels in source order. Choosing the other axis’s column swaps the pair. **View → Traces** or `viewer.set_traces(name)` restores the trace settings and layers. Returning through **View → Trajectory** restores this panel's axes, trail, reference and aspect setting.
 
 This example shows two projections of one frame above its three traces. The left path covers the four-second window. The right path shows the last two seconds. Both dots mark the same sample.
 
@@ -226,7 +231,7 @@ viewer.set_state_space("u × w", "u", "w", reference=data.time_support, trail=2)
 - **Reference** adds a faint cloud from an optional `IntervalSet`. Pick an interval set from the session or pin the visible window. **Full support** reads both columns for the entire recording, as in the small example above. Use a shorter epoch for a large recording. The default skips the cloud.
 - **Equal aspect** keeps the same scale on both axes. Turn it off or pass `equal_aspect=False` for columns in different units.
 
-Drag or scroll over the trajectory to pan or zoom its camera. The camera holds its position during playback and seeks. Press **R** to restore the opening time window and refit all views. In Python, `viewer.refit(name)` fits just that trajectory and its reference at the current time.
+Drag or scroll over the trajectory to pan or zoom its camera. The camera holds its position during playback and seeks. Choose **Fit camera** or call `viewer.refit(name)` to fit just this trajectory and its reference at the current time. Press **R** to restore the opening time window and refit all views.
 
 Integer labels work too. For a frame with default columns, use `viewer.set_state_space("path", x=0, y=1)`. Sorting the trace rows leaves these labels unchanged.
 
@@ -265,7 +270,7 @@ For descending order, pass `descending=True`. Pass `None` as the field to restor
 
 ### Interval categories
 
-In the [sleep and behavior example](../examples/README.md#sleep-and-behavior), click **Behavior** or its sliders to open the interval controls. For an overlay, open **Layers** and choose the layer’s **categories** submenu. Bands without category fields have a **colors** submenu for coloring by duration.
+In the [sleep and behavior example](../examples/README.md#sleep-and-behavior), click **Behavior** or its sliders to open the interval controls. For an overlay, click its name in the legend. The **categories** or **colors** item under **Layers** opens the same popup even when the bands are hidden.
 
 - Give each epoch one label in an `IntervalSet` [metadata field](https://pynapple.org/generated/pynapple.IntervalSet.set_info.html), for example `nap.IntervalSet([0, 4], [3, 6], metadata={"label": ["Wake", "REM"]})`. Viz selects `label` or `category` automatically when exactly one of those fields is present. Use **Category** to choose a different field for labels, colors and filtering. **None** clears the labels and preserves the metadata.
 - **View → Single row** shows all epochs together. **Rows by category** gives each visible category its own row in the same panel. Switching views keeps the current filters, colors and panel sizes.
@@ -273,7 +278,7 @@ In the [sleep and behavior example](../examples/README.md#sleep-and-behavior), c
 - **Category labels** shows the label where the full text fits. On a short or narrow panel the legend collapses to the panel name.
 - **Color by → Field** changes color independently. Try **location** to see where each action took place, or **Duration** to compare bout lengths. Pick a **Colormap** from the previews. Choose **Category** to restore the action colors.
 - **Filter** hides categories across all placements, including inspection, jumps and loops. **Show all** restores them. Filtering keeps the original interval IDs. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
-- Right-click a band and choose **Fit interval** to frame its original bounds, even if part of it is offscreen. Press **R** to restore the opening window.
+- Right-click a band or image strip and choose **Fit interval** to frame its original bounds, even if part of it is offscreen. Press **R** to restore the opening window.
 
 The [IBL preset](../proto.py) shows plain trial bands. **N** and **P** move between trial starts over **trials** and individual events over **licks**.
 
@@ -293,6 +298,44 @@ viewer.color_intervals("Behavior", "location", palette="Set2")
 | `viewer.group_intervals("Behavior", "action")` | Show all actions in one row. Pass `separate=True` for one row per action or `None` as the field to clear the category. |
 | `viewer.color_intervals("Behavior", duration=True, palette="viridis")` | Color by length in seconds. Call `viewer.color_intervals("Behavior")` to return to category colors. |
 | `viewer.set_category_visible("Behavior", "Rest", False)` | Hide resting bouts. Call `viewer.show_categories("Behavior")` to restore all actions. |
+
+### Shared probes
+
+Use one `viz.Probe` instance for all panels on the same physical probe. The [four-shank example](../examples/linked_probe.py) runs with `uv run --locked examples/linked_probe.py`. For your own session, supply recorded contact IDs, their positions in µm and the ID of each shank. Each row of `xy_um` is an (x, y) pair. Higher y appears toward the top. Omit `shank_ids` for a single shank.
+
+```python
+probe = viz.Probe("Probe A", contact_ids=ids, positions=xy_um, shank_ids=shanks)
+lfp.set_info(contact_id=contacts_in_lfp_column_order)
+units.set_info(peak_contact=contacts_in_unit_index_order)
+viewer = viz.show(
+    {"LFP": lfp, "Units": units}, center=600, span=5,
+    probes={"LFP": probe, "Units": probe}, units={"LFP": "µV"},
+)
+viewer.color_by("LFP", "shank", palette="Set2")
+viewer.color_by("Units", "shank", palette="Set2")
+viewer.show_probe(probe)
+viz.run()
+```
+
+| Input | How rows match contacts |
+|---|---|
+| `TsdFrame` | Give each original column a distinct `contact_id`. Without this field the original column labels must be contact IDs. A subset or a reordered frame works. |
+| `TsGroup` | Give each unit a `peak_contact`. Multiple units may share a contact. Alternatively supply `x_um`, `y_um` and, for multiple shanks, `shank`. The nearest contact on that shank wins, breaking ties in probe order. |
+
+Use unique integer or string contact IDs across the whole probe. Match the ID types exactly. Supplied shanks must agree with the contacts. The viewer fills missing geometry fields locally for inspection, sorting and coloring. With a categorical palette, **shank** uses the same colors across linked panels even when file orders differ.
+
+**Open Ephys and Kilosort4.** Use the geometry for the recorded stream. For example, [ProbeInterface's Open Ephys reader](https://probeinterface.readthedocs.io/en/main/neuropixels_readers.html) reads the experiment's `settings.xml`. Its [probe attributes](https://probeinterface.readthedocs.io/en/main/api.html) include `contact_ids`, `contact_positions`, `shank_ids` and `device_channel_indices`. Use the device mapping and your preprocessing column order to match the LFP. For sorted units, follow the [Kilosort channel map](https://kilosort.readthedocs.io/en/latest/export_files.html) back to the sorter input and then to contact IDs. Keep the same coordinate origin for contact and unit positions. Acquisition file loading stays outside the viewer.
+
+**Selecting and inspecting**
+
+- Click a contact or shank header to toggle it. Alt-click to isolate it. Drag a rectangle to replace the selection, Shift-drag to add, or Cmd-drag on macOS and Ctrl-drag elsewhere to remove. Esc cancels a drag.
+- Scroll over the map to zoom in depth. Right-drag to pan. **Fit** restores the depth range. **All** selects all contacts and **Invert** switches selected and unselected contacts.
+- **Row step** samples every nth depth row from the lowest selected row on each shank. All selected contacts on that row contribute channels. Dim amber marks selected contacts skipped for traces and images. The raster keeps all units in the selection.
+- Uncheck a panel in the selector to keep its current rows. In a linked frame, **Columns → Follow Probe A** controls the same checkbox, using your probe's name. Changing the LFP column subset clears its check while Units keeps following. Recheck it in either place to apply the current contacts and row step.
+- An empty selection keeps the panel available and stops its data reads. Trajectories keep their chosen X and Y columns.
+- Hover a contact to highlight corresponding displayed rows. Hover a linked row to find its contact and matching rows elsewhere. With the selector closed, hold Shift for cross-panel highlighting.
+
+In Python, `viewer.select_contacts(probe, ids, step=4)` sets the selection and the row step. Pass `targets=["LFP"]` to leave other panels unchanged. Omit `targets` to include all attached panels. `viewer.selected_contacts(probe)` returns contact IDs in probe order before thinning. `viewer.select_contacts(probe)` restores all rows and targets. `viewer.show_probe(probe, False)` closes the selector and keeps the selection.
 
 ### Video pose overlays
 
@@ -370,6 +413,8 @@ flowchart TB
 
 ### Window reads and reuse
 
+The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. It resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs.
+
 The worker reads only sources with visible consumers. Placements with the same source and view settings share one result and keep separate graphics. Reordering or recoloring loaded layers reuses the current window. The render thread applies results only to placements that still match the request.
 
 | View | Data read and retained |
@@ -403,8 +448,9 @@ Run `uv run --locked pytest -q -rs` for the full suite and the reasons for any s
 | `tests/test_adapters.py tests/test_scales.py tests/test_video.py` | Window selection, gaps, extrema, round scale-bar distances, duration labels, gain, frame selection, pose validation and decode scheduling | CPU only, synthetic inputs |
 | `tests/test_controls.py` | [Menu behavior](#controls), drag and drop, literal labels, panel layout, gain, colormaps and ranges, context-sensitive shortcuts, search and narrow windows | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_guides.py` | Boxed axes, shared and local amplitude bars, unit labels, Shift highlights, sorted IDs, sample times and gaps | Offscreen WGPU adapter, synthetic inputs |
+| `tests/test_probes.py` | Shared geometry, channel and unit identity, stale reads, map gestures, reconnecting from Columns, hover and row sampling | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_sleep_behavior.py` | [Sleep and behavior](../examples/README.md#sleep-and-behavior) intervals, gaps, panel-specific navigation, filtering, labels and compact legends | Offscreen WGPU adapter, synthetic inputs |
-| `tests/test_viewer.py tests/test_layers.py tests/test_state_space.py tests/test_heatmap.py` | Clock, input, heatmap alignment and transparency, spatial cameras, paired trajectories, overlay placement and export, shared reads, row identity, scale bars, theme isolation, resizing, coalescing and shutdown | Offscreen WGPU adapter, synthetic inputs |
+| `tests/test_viewer.py tests/test_layers.py tests/test_state_space.py tests/test_heatmap.py` | Clock, input, view settings, heatmap alignment and transparency, spatial cameras, paired trajectories, local visibility and shared filters, overlay placement and export, shared reads, row identity, scale bars, theme isolation, resizing, coalescing and shutdown | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_gallery.py -rs` | Real readers, camera alignment, trial bounds, DLC overlays, texture reuse, event counts and dense LFP | Offscreen WGPU adapter and [local recordings](../tests/data/README.md). Missing sessions skip individually. |
 
 The [offscreen fixture](../tests/conftest.py) selects the backend before fastplotlib loads and fails on errors that rendercanvas catches and logs. The [draw helper](../tests/_offscreen.py) waits for the requested center, span and pixel width. Use `viewer.figure.canvas.draw()` to inspect ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
