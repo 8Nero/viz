@@ -205,6 +205,22 @@ def test_dense_channels_keep_both_extrema_in_time_order():
     assert (xy[:, -1, 0] == 0.5).all()
 
 
+def test_many_short_epochs_are_reduced_like_a_continuous_signal():
+    starts = np.arange(50) * 2.0
+    t = np.arange(10_000) / 100
+    noise = nap.Tsd(t=t, d=np.random.default_rng(0).standard_normal(len(t)))
+    epochs = nap.IntervalSet(starts, starts + 0.995)
+    (points,) = trace_window(noise.restrict(epochs), Window(50, 100, 100))
+    # A minimum and a maximum per bin, bins shared by an epoch's end, and 49 breaks.
+    assert len(points) <= 2 * (102 + 50) + 49
+    peaks = [np.nanmax(noise.restrict(epochs[i]).d) for i in range(50)]
+    drawn = np.split(points[:, 1], np.flatnonzero(np.isnan(points[:, 1])))
+    np.testing.assert_allclose([np.nanmax(y) for y in drawn], peaks, rtol=1e-6)
+    # Five samples per epoch are copied, because a search for their extrema costs more.
+    few = noise.restrict(nap.IntervalSet(starts, starts + 0.045))
+    assert trace_window(few, Window(50, 100, 100)).shape[1] == 50 * 5 + 49
+
+
 def test_dense_bins_stay_put_while_panning():
     rng = np.random.default_rng(0)
     signal = nap.Tsd(t=np.arange(20_000) / 1000, d=rng.standard_normal(20_000))

@@ -338,6 +338,22 @@ def test_sample_dots_keep_the_color_of_their_row_at_the_plot_edges():
         v.close()
 
 
+def test_dots_mark_samples_and_not_the_vertices_of_reduced_epochs():
+    starts = np.arange(10) * 10.0
+    epochs = nap.IntervalSet(starts, starts + 0.1)
+    dense = nap.Tsd(t=(starts[:, None] + np.arange(300) / 3000).ravel(), d=np.ones(3000))
+    few = nap.Tsd(t=(starts[:, None] + [0, 0.05]).ravel(), d=np.ones(20))
+    data = {"dense": dense.restrict(epochs), "few": few.restrict(epochs)}
+    v = viz.show(data, center=45, span=100)
+    try:
+        draw(v)
+        layers = [panel.primary for panel in v.panels]
+        assert all(layer.data.xy.shape[1] < 50 for layer in layers)
+        assert [layer.samples.visible for layer in layers] == [False, True]
+    finally:
+        v.close()
+
+
 def test_comparison_color_is_independent_of_primary_row_colors():
     raw = nap.TsdFrame(t=[0, 2], d=[[0], [0]], metadata={"region": ["CA1"]})
     reference = nap.Tsd(t=[0, 2], d=[1, 1])

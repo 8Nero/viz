@@ -47,10 +47,10 @@ class Window:
         return self.pixel * (first + np.arange(self.pixels + 2))
 
 
-def _trace_segment(t, values, window):
+def _trace_segment(t, values, window, dense):
     """Pack one continuous segment as (channel, point, xy) in local seconds."""
     channels = values.shape[1]
-    if len(t) <= 2 * window.pixels:
+    if not dense:
         xy = np.empty((channels, len(t), 2), dtype=np.float32)
         xy[:, :, 0] = t - window.center
         xy[:, :, 1] = values.T
@@ -58,7 +58,10 @@ def _trace_segment(t, values, window):
         return xy
 
     edges = window.bin_edges()[1:-1]
-    cuts = np.unique([0, *_bin_starts(t, edges), len(t)])
+    # Only the edges inside this epoch, so many short epochs stay cheap.
+    first, last = edges.searchsorted(t[[0, -1]], side="right")
+    edges = edges[first : last + 1]  # one more: 0.3 is just below 3 * 0.1
+    cuts = np.unique(np.r_[0, _bin_starts(t, edges), len(t)])
     indices = np.empty((len(cuts) - 1, 2, channels), dtype=np.intp)
     # Keep the fast path for integer recordings and finite floating point data.
     finite = None if values.dtype.kind in "iub" else np.isfinite(values)
@@ -100,14 +103,16 @@ def _support_breaks(t, support):
 
 def _segments(t, values, support, window):
     breaks = _support_breaks(t, support)
+    dense = len(t) > 2 * window.pixels  # one choice for the window, however short its epochs
     if not len(breaks):
-        return _trace_segment(t, values, window)
+        return _trace_segment(t, values, window, dense)
     gap = np.full((values.shape[1], 1, 2), np.nan, dtype=np.float32)
     pieces = []
     for start, stop in pairwise([0, *breaks, len(t)]):
         if pieces:
             pieces.append(gap)
-        pieces.append(_trace_segment(t[start:stop], values[start:stop], window))
+        search = dense and stop - start > 10  # a few samples are cheaper to copy
+        pieces.append(_trace_segment(t[start:stop], values[start:stop], window, search))
     return np.concatenate(pieces, axis=1)
 
 

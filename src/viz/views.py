@@ -337,9 +337,9 @@ class TraceLayer(Layer):
         # One NaN separator per row lets a single line draw the whole stack.
         xy = scale.project(self.data.xy, self.panel.data_order)
         _upload(self.graphic, xy.reshape(-1, 2))
-        dots = self.data.dots
-        if dots.stop - dots.start <= max(1, self.panel.subplot.viewport.rect[2] / 22):
-            _upload(self.samples, xy[:, dots].reshape(-1, 2))
+        # Dots mark samples, so the vertices of a reduced line never get one.
+        if len(self.data.times) <= max(1, self.panel.subplot.viewport.rect[2] / 22):
+            _upload(self.samples, xy[:, self.data.dots].reshape(-1, 2))
         else:
             self.samples.visible = False
         if reordered or self._colored != self._drawn:
