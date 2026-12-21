@@ -2,7 +2,7 @@
 
 import math
 from dataclasses import dataclass
-from functools import partial
+from functools import cached_property, partial
 from itertools import pairwise
 
 import numpy as np
@@ -581,7 +581,7 @@ class IntervalGroups(Categories):
         return self.names.index(str(category))
 
     def set_visible(self, code, visible):
-        """Keep lane positions and jump times in sync with the category filter."""
+        """Keep row positions and jump times in sync with the category filter."""
         if code is None:
             self.shown[:] = visible
         else:
@@ -666,6 +666,10 @@ class Track:
         # Aliases and multiple placements of a source use the same window read.
         self.read_key = ReadKey(id(obj), self.kind)
         self.groups = None
+        if self.kind == "intervals":
+            labels = [k for k in self.interval_fields if k in ("category", "label")]
+            if len(labels) == 1:
+                self.group_intervals(labels[0])
         # Metadata and reader output stay in source order, including silent units.
         self.fields = {}
         if isinstance(obj, (nap.TsdFrame, nap.TsGroup)):
@@ -714,7 +718,7 @@ class Track:
             return self
         return FrameReader(self.source, indices, statistic)
 
-    @property
+    @cached_property
     def unit(self):
         """Infer only a single unambiguous unit label for the full frame."""
         names = set()
@@ -753,7 +757,7 @@ class Track:
         return values.to_numpy(dtype=float)
 
     def group_intervals(self, field):
-        """A new field changes the worker input. Visibility and row layout do not."""
+        """A new field changes the worker input. Visibility does not."""
         self.groups = None if field is None else IntervalGroups(self.source, field)
         codes = None if self.groups is None else self.groups.codes
         self.read_key = ReadKey(id(self.source), self.kind, field)
@@ -775,15 +779,11 @@ class Track:
         i = self._epoch(t) if self.kind == "intervals" else None
         return None if i is None else tuple(self.support[i])
 
-    def sample_at(self, data, t, row):
-        """Nearest original sample in this support interval, never across a gap."""
-        lo, hi = data.window.bounds
-        if not lo <= t <= hi:
-            return None
+    def _nearest(self, times, t):
+        """Nearest index in this support interval, never across a gap."""
         epoch = self._epoch(t)
         if epoch is None and len(self.support):
             return None
-        times = data.times
         i = times.searchsorted(t)
         candidates = [
             j for j in (i - 1, i) if 0 <= j < len(times) and self._epoch(times[j]) == epoch
@@ -791,10 +791,34 @@ class Track:
         if not candidates:
             return None
         j = min(candidates, key=lambda j: abs(times[j] - t))
+        return j if epoch is not None or t == times[j] else None
+
+    def sample_at(self, data, t, row):
+        lo, hi = data.window.bounds
+        if not lo <= t <= hi:
+            return None
+        j = self._nearest(data.times, t)
+        if j is None:
+            return None
         value = data.values[j, row]
-        if np.isfinite(value) and (epoch is not None or t == times[j]):
-            return times[j], value
+        if np.isfinite(value):
+            return data.times[j], value
         return None
+
+    def _event_times(self, row):
+        if isinstance(self.source, nap.TsGroup):
+            return self.source[self.labels[row]].t
+        return self.source.t
+
+    def event_at(self, t, row, bounds):
+        """Find a visible event using the same timestamp index as event navigation."""
+        lo, hi = bounds
+        if not lo <= t <= hi:
+            return None
+        times = self._event_times(row)
+        times = times[times.searchsorted(lo) : times.searchsorted(hi, side="right")]
+        index = self._nearest(times, t)
+        return times[index] if index is not None else None
 
     def neighbor(self, t, forward, row=0):
         """Time of the next or previous visible interval start or event."""
@@ -802,18 +826,24 @@ class Track:
             starts = self.groups.starts if self.groups is not None else self.support[:, 0]
             return neighbor(starts, t, forward)
         if self.kind == "events":
-            group = isinstance(self.source, nap.TsGroup)
-            train = self.source[self.labels[row]] if group else self.source
-            return neighbor(train.t, t, forward)
+            return neighbor(self._event_times(row), t, forward)
         return None
 
-    def describe(self, t, row):
+    def describe(self, t, row, reading=None):
         """Hover details, with the original boundaries even for clipped epochs."""
         label = self.column_names[row] if self.is_frame else str(self.labels[row])
         heading = self.name if label == self.name else f"{self.name} {label}"
-        info = f"{heading}  ·  {t:.5f} s"
+        if reading is None:
+            reading = f"{t:.5f} s"
+        info = f"{heading}  ·  {reading}"
         if self.kind != "intervals":
-            fields = ((key, values.iat[row]) for key, values in self.fields.items())
+            # A common frame unit is already reflected in the value label, which
+            # can be overridden. Retain per-channel metadata for mixed units.
+            fields = (
+                (key, values.iat[row])
+                for key, values in self.fields.items()
+                if not (self.is_frame and key in ("unit", "units") and self.unit)
+            )
             return info + _metadata_text(fields)
 
         ep = self.source

@@ -1,4 +1,4 @@
-"""Scale bar and amplitude calculations in data units and logical pixels."""
+"""Tick, scale bar and amplitude calculations in data units and logical pixels."""
 
 import math
 from dataclasses import dataclass, field
@@ -10,6 +10,32 @@ def nice_distance(limit):
     """Largest multiple of a power of ten that fits, using factors of 1, 2 or 5."""
     base = 10.0 ** math.floor(math.log10(limit))
     return max(k * base for k in (1, 2, 5) if k * base <= limit * (1 + 1e-12))
+
+
+def ticks(center, span, pixels, separation):
+    """Round ticks at least `separation` pixels apart, anchored at data zero.
+
+    Return offsets from the low edge and tick labels. Keep absolute session
+    seconds in double precision, including at submillisecond zoom.
+    """
+    if pixels < separation or span <= 0:
+        return
+    step = 1 / nice_distance(pixels / (separation * span))
+    first = math.ceil((center - span / 2) / step)
+    last = math.floor((center + span / 2) / step)
+    digits = max(0, -math.floor(math.log10(step)))
+    for i in range(first, last + 1):
+        value = i * step
+        offset = (0.5 + (value - center) / span) * pixels
+        label = f"{value:.{digits}f}"
+        if len(label) > 12 and value:
+            precision = max(
+                0, math.floor(math.log10(abs(value))) - math.floor(math.log10(step))
+            )
+            shorter = f"{value:.{precision}e}"
+            if len(shorter) < len(label):
+                label = shorter
+        yield offset, label
 
 
 def duration(seconds):
@@ -63,6 +89,10 @@ class TraceScale:
     def row(self, source_index):
         """Independent ranges follow source IDs when the display order changes."""
         return self._rows[source_index] if self._rows else self
+
+    def screen_y(self, value, midpoint, row_height):
+        """Position a stored value using the same transform as the line vertices."""
+        return midpoint - (float(value) - self.center) * row_height / self.spacing
 
     def fit(self, traces, stacked, *, refit=False):
         """Fit the union once so layer order and sampling rates cannot bias the scale."""

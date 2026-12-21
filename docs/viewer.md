@@ -30,9 +30,9 @@ Press **T** to switch between the [dark](images/viewer-dark.png) and [light](ima
 - **Time.** The amber line at the center of the plots is the cursor. The bar shows its time in seconds. Drag the time to scrub. Double-click it to type an exact value, then press Enter. The digits shown follow the zoom.
 - **Strip.** The rail spans the whole recording and breaks where nothing was recorded. The grey thumb is the visible window and the amber tick is the cursor. Click or drag to move there.
 - **Plots.** Drag a time plot to pan, scroll to zoom around the pointer and double-click to recenter. Dragging or scrolling over video or a [trajectory](#trajectory) moves only that spatial camera.
-- **Corner tools.** Hover over a panel to reveal its settings, maximize and hide buttons. Click the sliders for the available views and controls. Videos offer **Fit camera** and optional [pose controls](#video-pose-overlays).
-- **Layers.** Choose **Layers → Add layer**, toggle individual contributors or click a swatch to change color. **×** in the list removes an overlay. **×** in the panel corner hides the whole panel.
-- **+ menu.** Click a name to hide or restore a panel. Hidden views are dimmed. Hover for the Python type. The same menu controls playback speed, looping, scales, theme and reset.
+- **Corner tools.** Hover over a panel to see its controls. With multiple panels you can [drag the grip](#panel-layout) or maximize a panel. Click the sliders for settings. Videos offer **Fit camera** and optional [pose controls](#video-pose-overlays).
+- **Layers.** Drag a grip to the middle of another time plot or choose **Layers → Add layer**. Toggle individual contributors or click a swatch to change color. **×** in the list removes an overlay. **×** in the panel corner hides the whole panel.
+- **+ menu.** Click a name to hide or restore a panel. Hidden views are dimmed. Hover for the Python type. The same menu controls playback speed, looping, [guides](#reading-scales), theme and reset.
 - **Search.** Lists of more than 12 columns, axis choices or interval categories have a search field. Type any part of a label, in either case. Searching only narrows the list. Checkboxes still act on the original items, and **Show all** restores the full selection even during a search.
 
 A speed other than 1× and an active loop appear in the bar in amber. Click either one to clear it. Press **?** to see the available shortcuts. Frame stepping appears with visible cameras, gain with visible traces, and jumps with an event or interval target.
@@ -50,13 +50,16 @@ A speed other than 1× and an active loop appear in the bar in amber. Click eith
 | L | Loop the interval at the cursor, else the visible window |
 | − + | Halve or double the amplitude of the trace panel under the pointer, or the only trace panel |
 | S | Show or hide the scale bars |
+| A | Show or hide boxed axes |
 | T | Switch between dark and light |
 | R | Pause, clear the loop, restore the opening window and refit the views |
 | ? | Show or hide the key list |
 
 N and P follow the pointed event row, then the selected interval layer, then the session's only interval set. With several sets on a panel, use **Layers → Jump and loop** to choose which set N, P and L follow. Ctrl with ← and → also steps where macOS has not taken those keys for Mission Control. Over a camera, `.` and `,` step that camera's frames. Anywhere else they stop at each frame of every visible camera.
 
-Hold Shift over a plot to align a vertical guide and read the time, original row ID and metadata. Each visible trace reports its nearest sample in the loaded window within the same support interval. A gap or nonfinite sample leaves that reading blank. The separate `y` value gives the pointer's vertical coordinate. On traces, events and images, Shift includes every matching visible interval. In an interval panel, it inspects the band under the pointer. Over a camera it shows the displayed frame number and timestamp.
+Hold **Shift** to align a vertical guide across time plots. In a stack, the pointed row gets a thicker line. With overlaid lines, the closest line on screen is highlighted and its reading comes first. The amber dot marks the nearest original sample, which can be slightly to the side of the guide. The readout gives the original channel, sample time, value and metadata. Gaps and nonfinite samples leave that reading blank. Release Shift to clear the highlight.
+
+Hold **Shift** over a band to shade that epoch across all time plots, including the panel under the pointer. In a dedicated interval panel, the band also gets a bright outline. Over a camera, Shift shows the displayed frame number and timestamp.
 
 A lone interval set initially overlays the first available trace, event or image panel. Show its own panel from **+** to see the individual bands. The automatic overlay shrinks to a strip while that panel is open. With several interval sets, each starts in its own panel.
 
@@ -64,7 +67,14 @@ A view is marked only after it has trailed the cursor for 0.4 s, so quick reads 
 
 ### Panel layout
 
-Drag an amber divider to resize its two neighbors. Press **Esc** during the drag to cancel. Time plots keep the same width so one screen position means the same time across plots. Video and trajectory views share a row with adjustable widths.
+Hover over a panel and drag the **six-dot grip** beside its sliders. The drop preview shows what will happen on release.
+
+- **Amber line** — Drop near the top or bottom of another time plot to move the whole panel. Panel sizes and settings follow the panels.
+- **Teal outline** — Drop over the middle half of a compatible time plot to [add a layer](#layers-on-a-shared-timeline). The source stays visible. A grey message explains an unavailable drop and releasing there leaves the layout unchanged.
+
+Drag cameras and trajectories left or right within their shared row. Drag a camera or trajectory across the time plots to move the whole spatial row above or below them.
+
+Drag an amber divider to resize its two neighbors. **Esc** cancels either drag. Time plots keep the same width so one screen position means the same time across plots.
 
 - In the sliders, open **Layout** to move a time plot up or down, move a spatial view left or right, or place the spatial row above or below the time plots.
 - **Maximize** fills the plot area with one panel, as in [Rerun’s viewer](https://rerun.com/docs/visualize/inspect-recordings#change-the-layout). Seek or play as usual. **Restore layout** brings back the previous arrangement at the current time. Showing or hiding a panel also exits maximized mode.
@@ -74,16 +84,24 @@ In Python, call `viewer.maximize(name)` on a visible view, `viewer.maximize()` t
 
 ### Reading scales
 
-The gallery starts with scales visible. The Python API keeps them off by default. Press **S** to switch at any time. A bar in the bottom-right corner of the lowest plot of data spans a round duration such as 500 ms and follows the zoom. The bar at the bottom gives the cursor in absolute session seconds.
+Choose **+ → Guides** or switch directly with the keyboard. Guides draw inside the panels. Switching modes preserves the plot size, time alignment, fitted ranges and interval positions.
+
+- **None** is the Python default. Shift still brings up a temporary amplitude bar for stacked traces.
+- **Scale bars** (**S**) show a duration such as 500 ms on the lowest data plot. A trace panel with a shared range has an amplitude bar in the lower right. Hold Shift over a stack to see the bar for one channel. The gallery starts in this mode.
+- **Boxed axes** (**A**) frame each time plot or trajectory. Time ticks line up across panels, with session seconds on the bottom plot. A single trace has numeric Y ticks that follow its fit and gain. A stack has one tick per channel labeled with its original ID, skipping ticks when space is tight. Trajectory ticks follow the spatial camera. Video stays clear.
+
+Press the active shortcut again to hide the guides. In Python, pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`. The older `scales=True` and `viewer.scales = True` select bars. An explicit `guides` argument takes precedence.
+
+![Boxed Lorenz projections above independently scaled x, y and z traces with the y sample highlighted](images/guides.png)
 
 | Data | Reference |
 |---|---|
-| One trace | A vertical bar of a round amplitude, with the unit label if you gave one. The initial range fits the signal, including any nonzero baseline. |
-| Stacked traces | By default all rows share one scale centered on zero. With **Per row** the bar follows the pointed row and names its source ID. |
-| Image | A gradient beside the panel name shows the shared color scale. Hover it for the endpoints and unit. |
-| Events | One color per row, repeating after 18 rows. Hold Shift for the row name or original unit ID. |
-| Intervals | An amber outline marks the band at the cursor. Hold Shift for the original ID, bounds, duration and metadata. |
-| Trajectory | An amber dot marks the current sample. Hold Shift for its time, column labels and values. |
+| One trace | A vertical amplitude bar or numeric Y ticks. Values use the stored numbers and default to `a.u.` for unknown units. |
+| Stacked traces | With **Shared**, one corner bar applies to every channel. With **Per row**, hold Shift in bar mode to see the scale of one channel. In either mode, Shift shows the sample value. Alt-click a column in **Columns** to see its own numeric axis in boxed mode. |
+| Image | A gradient beside the panel name shows the shared color scale. Shift outlines a valid cell and highlights its row. |
+| Events | Hold Shift to highlight the original unit's row and enlarge its nearest visible event. Silent rows keep their IDs. |
+| Intervals | An amber outline marks the band at the cursor. Shift-hover a band to read its ID, bounds, duration and metadata. |
+| Trajectory | An amber dot marks the current sample. Hold Shift to enlarge it and see its time, column labels and values. |
 | Video | Each camera keeps its own spatial pan and zoom. |
 
 Trace ranges expand to include larger peaks and stay expanded as you pan back. **−** and **+** adjust the display gain from the samples already on screen. At high gain a peak can extend into a neighboring row. **R** restores the opening fit. When a window holds more than two samples per pixel, each bin draws its minimum and maximum in time order. Bin edges stay fixed to session time.
@@ -123,6 +141,12 @@ viewer.play(speed=0.5)
 | `close()`, `quit()` | Close immediately or after the current frame. Use `quit()` inside draw callbacks. |
 
 ### Layers on a shared timeline
+
+Drag the **six-dot grip** from a single trace or interval panel to the center of a compatible plot. Release when **+ Add trace** or **+ Add bands** appears in teal. The grip adds the named source only. Dropping an existing hidden layer shows it again, and dropping automatic bands on their current plot pins them there.
+
+**Layers → Add layer** lists compatible sources, including hidden panels. The menu appears only when there is a source to add. To see why a drop is unavailable, drag the grip over the target.
+
+[Preview a layer drop](images/layer-drop.png)
 
 Each input starts with its own panel. Add a layer to place that source in another panel. The two synthetic lines below keep their different sample times and share one value scale. The gap comes from their time support. Trial colors encode the same choices behind both the signals and the licks.
 
@@ -208,9 +232,12 @@ Integer labels work too. For a frame with default columns, use `viewer.set_state
 
 ### Scale, row order and color
 
+Supply data in the units you want to read. Labels come from [the source or frame metadata](#using-your-own-data) and default to `a.u.` for unknown units. For example, use `units={"position": "px"}` in `viz.show` for coordinates already in pixels.
+
 Adjust **Gain** with **−** and **+**. The number shows the multiplier. **Fit** resets it to 1×, unlocks the range and fits visible samples while keeping the chosen scale.
 
-- **Scale → Shared** gives all channels the same range. Expand **Manual limits** to enter a low and high value in the signal's units. **Per row** fits each channel separately. Either mode can **Lock range** to keep its fit while you pan.
+- **Scale** lets you set **Manual limits** for a single trace or a shared range. In a stack, choose **Shared** to compare amplitudes across channels or **Per row** to fit each channel separately.
+- **Lock range** freezes the current fit in either mode. Use it to compare amplitudes across time without a larger peak rescaling the plot. Gain still works. Leave it off for automatic expansion. **Fit** or **R** clears the lock.
 - **Sort by** keeps equal keys in source order and puts missing entries last. Each row keeps its color when it moves.
 - **Color by** opens from the sliders or a click on the color key beside the panel name. Select a **Field**, then a **Colormap**. Text fields offer discrete colors. Numeric fields also offer gradients and cyclic maps. The menu remembers each field's palette, linear limits and cycle separately. Choose **Default** in the field list to clear row coloring.
 
@@ -238,30 +265,32 @@ For descending order, pass `descending=True`. Pass `None` as the field to restor
 
 ### Interval categories
 
-In the [sleep and behavior example](../examples/README.md#sleep-and-behavior), click **Behavior** or its sliders to open the interval controls. For an overlay, open **Layers** and choose the layer’s **categories** submenu.
+In the [sleep and behavior example](../examples/README.md#sleep-and-behavior), click **Behavior** or its sliders to open the interval controls. For an overlay, open **Layers** and choose the layer’s **categories** submenu. Bands without category fields have a **colors** submenu for coloring by duration.
 
-- **Category** selects one metadata field for labels, rows and filtering. An `IntervalSet` can have [several fields per epoch](https://pynapple.org/generated/pynapple.IntervalSet.set_info.html). Choosing **None** leaves the bands unlabeled and preserves the metadata.
-- **View** switches between **Single row** and **Rows by category** within the same panel height. **Category labels** shows only the category and only where the full text fits. On a short or narrow panel the legend collapses to the panel name.
+- Give each epoch one label in an `IntervalSet` [metadata field](https://pynapple.org/generated/pynapple.IntervalSet.set_info.html), for example `nap.IntervalSet([0, 4], [3, 6], metadata={"label": ["Wake", "REM"]})`. Viz selects `label` or `category` automatically when exactly one of those fields is present. Use **Category** to choose a different field for labels, colors and filtering. **None** clears the labels and preserves the metadata.
+- **View → Single row** shows all epochs together. **Rows by category** gives each visible category its own row in the same panel. Switching views keeps the current filters, colors and panel sizes.
+- **Shift-hover** a band or strip to shade its time span with its displayed color. The tint covers every visible time plot and clears when you release Shift or leave the band. Where bands overlap, **Layers → Jump and loop** gives the selected set priority.
+- **Category labels** shows the label where the full text fits. On a short or narrow panel the legend collapses to the panel name.
 - **Color by → Field** changes color independently. Try **location** to see where each action took place, or **Duration** to compare bout lengths. Pick a **Colormap** from the previews. Choose **Category** to restore the action colors.
 - **Filter** hides categories across all placements, including inspection, jumps and loops. **Show all** restores them. Filtering keeps the original interval IDs. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
 - Right-click a band and choose **Fit interval** to frame its original bounds, even if part of it is offscreen. Press **R** to restore the opening window.
 
 The [IBL preset](../proto.py) shows plain trial bands. **N** and **P** move between trial starts over **trials** and individual events over **licks**.
 
-To group the [behavior bouts](../examples/sleep_behavior.py) by action and color them by location, use separate fields.
+To label and filter the [behavior bouts](../examples/sleep_behavior.py) by action while coloring them by location, use separate fields.
 
 ```python
 from examples.sleep_behavior import session
 
 viewer = viz.show(session(), center=300, span=600)
-viewer.group_intervals("Sleep", "stage", separate=True)
+viewer.group_intervals("Sleep", "stage")
 viewer.group_intervals("Behavior", "action", separate=True)
 viewer.color_intervals("Behavior", "location", palette="Set2")
 ```
 
 | Call | Effect |
 | --- | --- |
-| `viewer.group_intervals("Behavior", "action")` | Combine actions on one row. Pass `None` as the field to remove grouping. |
+| `viewer.group_intervals("Behavior", "action")` | Show all actions in one row. Pass `separate=True` for one row per action or `None` as the field to clear the category. |
 | `viewer.color_intervals("Behavior", duration=True, palette="viridis")` | Color by length in seconds. Call `viewer.color_intervals("Behavior")` to return to category colors. |
 | `viewer.set_category_visible("Behavior", "Rest", False)` | Hide resting bouts. Call `viewer.show_categories("Behavior")` to restore all actions. |
 
@@ -311,7 +340,7 @@ if __name__ == "__main__":
 
 Any subset works, including a single `IntervalSet` or several cameras. Explicit `units` for trace names take precedence over an unambiguous `unit` or `units` field on a frame. Labels describe the stored values without converting them. The gallery uses raw counts for LFP and pixels for pose.
 
-Each figure starts with `theme="dark"` and `scales=False` unless specified. Assign `viewer.theme` or `viewer.scales` to change them live. Switching themes preserves the current graphics, video textures and clock.
+Each figure starts with `theme="dark"` and no guides unless specified. Assign `viewer.theme` or `viewer.guides` to change them live. Switching themes preserves the current graphics, video textures and clock.
 
 ## How views share time
 
@@ -372,11 +401,12 @@ Run `uv run --locked pytest -q -rs` for the full suite and the reasons for any s
 | Command after `uv run --locked pytest -q` | Coverage | Needs |
 |---|---|---|
 | `tests/test_adapters.py tests/test_scales.py tests/test_video.py` | Window selection, gaps, extrema, round scale-bar distances, duration labels, gain, frame selection, pose validation and decode scheduling | CPU only, synthetic inputs |
-| `tests/test_controls.py` | [Menu behavior](#controls), literal labels, panel layout, gain, colormaps and ranges, context-sensitive shortcuts, search and narrow windows | Offscreen WGPU adapter, synthetic inputs |
+| `tests/test_controls.py` | [Menu behavior](#controls), drag and drop, literal labels, panel layout, gain, colormaps and ranges, context-sensitive shortcuts, search and narrow windows | Offscreen WGPU adapter, synthetic inputs |
+| `tests/test_guides.py` | Boxed axes, shared and local amplitude bars, unit labels, Shift highlights, sorted IDs, sample times and gaps | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_sleep_behavior.py` | [Sleep and behavior](../examples/README.md#sleep-and-behavior) intervals, gaps, panel-specific navigation, filtering, labels and compact legends | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_viewer.py tests/test_layers.py tests/test_state_space.py tests/test_heatmap.py` | Clock, input, heatmap alignment and transparency, spatial cameras, paired trajectories, overlay placement and export, shared reads, row identity, scale bars, theme isolation, resizing, coalescing and shutdown | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_gallery.py -rs` | Real readers, camera alignment, trial bounds, DLC overlays, texture reuse, event counts and dense LFP | Offscreen WGPU adapter and [local recordings](../tests/data/README.md). Missing sessions skip individually. |
 
 The [offscreen fixture](../tests/conftest.py) selects the backend before fastplotlib loads and fails on errors that rendercanvas catches and logs. The [draw helper](../tests/_offscreen.py) waits for the requested center, span and pixel width. Use `viewer.figure.canvas.draw()` to inspect ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
 
-For a desktop check, run `uv run --locked examples/seismic_array.py`, zoom at the pointer and alternate **S**, **T** and **+** over the traces. Check that the amplitude bar follows the gain and the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from the **+** menu. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames with Shift. The offscreen suite cannot check native window focus, trackpad feel or display scaling.
+For a desktop check, run `uv run --locked examples/seismic_array.py`. Drag the traces above the image using the grip, then try **S**, **A**, **T** and **+**. Check that Shift brings the bar to the selected row, that gain updates its size, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from the **+** menu. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames with Shift. The offscreen suite cannot check native window focus, trackpad feel or display scaling.

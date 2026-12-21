@@ -63,7 +63,7 @@ def session():
 
 def demo():
     viewer = viz.show(session(), center=300, span=600, scales=True)
-    viewer.group_intervals("Sleep", "stage", separate=True)
+    viewer.group_intervals("Sleep", "stage")
     viewer.group_intervals("Behavior", "action", separate=True)
     viewer.color_intervals("Behavior", palette="tab10")
     return viewer

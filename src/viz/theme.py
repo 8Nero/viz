@@ -18,6 +18,7 @@ class Palette:
     bright: str  # the name of the view under the pointer, and scale bars
     muted: str
     accent: str  # the cursor and any state that differs from the default
+    layer_drop: str  # distinguish an overlay from an amber layout insertion
     error: str
     trace: str  # one trace
     comparisons: tuple  # additional lines on the same scale
@@ -38,6 +39,7 @@ PALETTES = {
         bright="#e6e9ee",
         muted="#6c7582",
         accent="#f0b24a",
+        layer_drop="#56ddbf",
         error="#ff9898",
         trace="#ababff",
         comparisons=("#56ddbf", "#ff928a", "#82c8ff", "#eab2fa", "#c5e98e"),
@@ -75,6 +77,7 @@ PALETTES = {
         bright="#12181f",
         muted="#7a8492",
         accent="#b86e00",
+        layer_drop="#007e69",
         error="#b12234",
         trace="#5b4fd6",
         comparisons=("#007e69", "#bd3537", "#00689c", "#ae3982", "#5b7614"),
@@ -132,8 +135,12 @@ _IMGUI = bytes(map(_decoded_alike, range(256)))
 
 
 def u32(color, alpha=1.0):
-    """Pack "#rrggbb" as the 0xAABBGGRR integer that ImGui draw lists take."""
-    red, green, blue = bytes.fromhex(color[1:]).translate(_IMGUI)
+    """Pack a hex color or a row from an RGBA table for ImGui draw lists."""
+    if isinstance(color, str):
+        rgb = bytes.fromhex(color[1:])
+    else:
+        rgb = np.rint(color[:3] * 255).astype(np.uint8).tobytes()
+    red, green, blue = rgb.translate(_IMGUI)
     return round(255 * alpha) << 24 | blue << 16 | green << 8 | red
 
 

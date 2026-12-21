@@ -23,6 +23,10 @@ def _gain_panels(viewer):
     return [p for p in viewer.time_panels if p.can_adjust_gain]
 
 
+def _has_axes(viewer):
+    return bool(viewer.time_panels or viewer.spatial_panels)
+
+
 def _can_jump(viewer):
     if len(viewer.intervals) == 1 and viewer.intervals[0].has_visible_categories:
         return True  # the lone interval set is a target even without its row
@@ -73,24 +77,19 @@ KEYS = [
         ["-", "+"],
         lambda viewer: bool(_gain_panels(viewer)),
     ),
-    Shortcut("S", "scales", "Show or hide the scale bars", ["s"]),
+    Shortcut(
+        "S", "scales", "Show or hide the scale bars", ["s"], lambda v: bool(v.time_panels)
+    ),
+    Shortcut("A", "axes", "Show or hide boxed axes", ["a"], _has_axes),
     Shortcut("T", "theme", "Switch dark and light themes", ["t"]),
     Shortcut("R", "reset", "Reset time and refit views", ["r"]),
     Shortcut("?", "help", "Show or hide this list", ["?"]),
-]
-MOUSE = [
-    ("Drag", "Pan the plots, or scrub the strip in the bar"),
-    ("Scroll", "Zoom around the pointer"),
-    ("Double-click", "Center a time plot, or type a time in the bar"),
-    ("Shift", "Inspect the data under the pointer"),
-    ("Divider", "Drag to resize adjacent views. Esc cancels"),
-    ("Corner", "Settings, maximize or restore, and hide"),
-    ("+", "Views, speed, loop, scales and theme"),
 ]
 SPEEDS = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0]
 FONT_SIZE = 14
 MIN_LEGEND_HEIGHT = 8 * FONT_SIZE
 ICON = 24, 22  # hit target of a bare glyph
+TOOLS_WIDTH = 4 * ICON[0] + 10
 SHORT_LIST = 12  # longer lists get a search field and a scrolling viewport
 HEADER = object()
 DURATION = object()  # a real metadata column can also be named "Duration"
@@ -119,6 +118,69 @@ def _choice(label, active):
     return imgui.menu_item(label, "", active)[0] and not active
 
 
+def _drop_option(viewer, source, target):
+    """A drop can also restore a hidden layer or pin automatic bands."""
+    kind, issue = viewer.layer_option(target, source)
+    existing = target.layers.get(source.name)
+    if existing is not None and existing.visible and source.track is not viewer._automatic:
+        issue = "Layer already present"
+    return existing, kind, issue
+
+
+def _can_drop_layer(viewer, source):
+    for target in viewer.time_panels:
+        if target is not source:
+            _, _, issue = _drop_option(viewer, source, target)
+            if not issue:
+                return True
+    return False
+
+
+def _grip_tip(viewer, view):
+    if view in viewer.tiles:
+        if not viewer.time_panels:
+            return "Drag sideways to reorder"
+        if len(viewer.tiles) == 1:
+            return "Drag above or below the time plots"
+        return "Drag sideways to reorder, or up or down to move the row"
+    if len(viewer.time_panels) == 1:
+        return "Drag above or below the spatial views"
+    if _can_drop_layer(viewer, view):
+        return "Drop at an edge to move, or in the middle to add a layer"
+    return "Drop at the top or bottom of a time plot to move this panel"
+
+
+def _pointer_help(viewer):
+    """Describe gestures that have a target in the visible layout."""
+    panels = viewer.time_panels
+    count = len(panels) + len(viewer.tiles)
+    yield "Drag", "Pan a plot or scrub the time strip" if count else "Scrub the time strip"
+    if count:
+        yield "Scroll", "Zoom around the pointer"
+    yield (
+        "Double-click",
+        "Center a time plot or type a time in the bar" if panels else "Type a time in the bar",
+    )
+    if count:
+        yield "Shift", "Inspect the data under the pointer"
+        if any(p.jump_targets for p in panels):
+            yield "Shift + band", "Shade its time span across all time plots"
+        if any(p.track.kind == "intervals" and p.jump_targets for p in panels):
+            yield "Right-click", "Fit an interval in its panel"
+        if count > 1:
+            yield "Divider", "Drag to resize adjacent views. Esc cancels"
+            yield "Grip", "Drag to move a panel. Esc cancels"
+            if any(_can_drop_layer(viewer, source) for source in panels):
+                yield "Grip to center", "Add a layer to a compatible plot"
+        yield (
+            "Corner",
+            "Settings, maximize or restore, and hide"
+            if count > 1 or viewer.maximized
+            else "Open settings or hide the panel",
+        )
+    yield "+", "Views, playback and display settings"
+
+
 def decimals(resolution):
     """Digits after the point that tell apart times a resolution in seconds from each other."""
     return min(6, max(0, math.ceil(-math.log10(resolution))))
@@ -140,6 +202,7 @@ class Controls(ImguiWindow):
         self._hovered = None  # view under the pointer
         self._outside = False  # ImGui keeps the last position after the pointer leaves
         self._drag = None
+        self._moving = None
         self._blocked = False
         self._camera = None  # name of the camera under the pointer
         self._row = None  # track and row under the pointer
@@ -279,6 +342,9 @@ class Controls(ImguiWindow):
     def _scales(self):
         self.viewer.scales = not self.viewer.scales
 
+    def _axes(self):
+        self.viewer.guides = "none" if self.viewer.guides == "axes" else "axes"
+
     def _theme(self):
         self.viewer.theme = "light" if self.viewer.theme == "dark" else "dark"
 
@@ -292,6 +358,7 @@ class Controls(ImguiWindow):
         self.viewer.reset()
 
     def _help(self):
+        self._moving = None
         self.help = not self.help
 
     def _pointed(self, *, events=False):
@@ -353,6 +420,9 @@ class Controls(ImguiWindow):
         """Claim divider presses before ImGui panning and spatial camera controls."""
         v = self.viewer
         kind = event["event_type"]
+        cancel = kind in ("pointer_leave", "resize") or event.get("key") == "Escape"
+        if cancel:
+            self._moving = None
         if kind == "pointer_down" and event["button"] == 1:
             key = self._divider(event["x"], event["y"])
             if key is not None:
@@ -366,7 +436,7 @@ class Controls(ImguiWindow):
         if key not in v.dividers:
             self._drag = None
             return
-        if kind in ("pointer_leave", "resize") or event.get("key") == "Escape":
+        if cancel:
             v._resize(key, bounds, ratios, 0)
             self._drag = None
             return
@@ -422,7 +492,6 @@ class Controls(ImguiWindow):
     def _plots(self):
         """Draw against the clock used for this frame, even if input seeks ahead."""
         viewer = self.viewer
-        center, span, offset = viewer.center, viewer.span, viewer.offset
         io = imgui.get_io()
         self._typing = io.want_text_input
         self._color_clicked = False
@@ -431,7 +500,9 @@ class Controls(ImguiWindow):
         self._camera = self._row = None
         # An open menu keeps the view it belongs to, wherever the pointer goes.
         popup = imgui.is_popup_open("", imgui.PopupFlags_.any_popup)
-        if self._outside and not popup:
+        if self._moving is not None:
+            self._hovered = self._moving
+        elif self._outside and not popup:
             self._hovered = None
         elif not popup:
             self._hovered = next(
@@ -443,55 +514,29 @@ class Controls(ImguiWindow):
                 None,
             )
         self._blocked = popup or io.want_capture_mouse
-        capture = self._blocked or self._drag is not None
+        capture = (
+            self.help
+            or self._blocked
+            or self._drag is not None
+            or self._moving is not None
+            or self._outside
+        )
+        hovered = None if capture else self._hovered
         for name, camera in viewer.cameras.items():
             if not camera.visible:
                 continue
             camera.subplot.controller.enabled = not capture
-            camera.overlay(camera is self._hovered)
-            if not capture and camera.subplot.viewport.is_inside(*io.mouse_pos):
+            camera.overlay(camera is hovered)
+            if camera is hovered:
                 self._camera = name
         for panel in viewer.spatial_panels:
             panel.subplot.controller.enabled = not capture
-            panel.state.overlay(panel is self._hovered, viewer.panel_waiting(panel))
-        panels = viewer.time_panels
-        pointer = None
-        host = time_bar_host(panels, viewer.scales)
-        for panel in panels:
-            lift = TIME_BAR if panel is host else 0
-            panel.overlay(offset, span, viewer.panel_waiting(panel), viewer.scales, lift)
-            viewport = panel.subplot.viewport
-            left, top, width, height = viewport.rect
-            if width <= 0 or height <= 0:
-                continue
-            pointed = not capture and viewport.is_inside(*io.mouse_pos)
-            fraction = (io.mouse_pos.x - left) / width
-            t = center + (fraction - 0.5) * span
-            row = min(
-                int((io.mouse_pos.y - top) / height * len(panel.labels)), len(panel.labels) - 1
+            panel.state.overlay(
+                panel is hovered,
+                viewer.panel_waiting(panel),
+                viewer.guides == "axes",
             )
-            if self._legend(panel, (t, row) if pointed else None) or not pointed:
-                continue
-            self._row = panel.track, row
-            if panel.track.kind == "intervals" and imgui.is_mouse_clicked(1):
-                hit = panel.interval_hit(t, io.mouse_pos.y)
-                if hit:
-                    self._band_target = hit
-                    self._band_clicked = True
-            if io.mouse_wheel:
-                self._scale(2 ** (-io.mouse_wheel / 4), fraction)
-            elif imgui.is_mouse_dragging(0) and io.mouse_delta.x:
-                # Crossing into a time plot during a spatial drag must not move time.
-                dx, dy = imgui.get_mouse_drag_delta(0)
-                if viewport.is_inside(io.mouse_pos.x - dx, io.mouse_pos.y - dy):
-                    viewer.seek(center - io.mouse_delta.x * span / width)
-            elif imgui.is_mouse_double_clicked(0):
-                viewer.seek(t)
-            elif io.key_shift:
-                pointer = io.mouse_pos.x
-                panel.inspect(t, self._row[1], io.mouse_pos.y)
-
-        timeline(panels, center, span, viewer.loop, host, pointer)
+        self._time_plots(hovered if hovered in viewer.time_panels else None)
         divider = self._drag[0] if self._drag else self._divider(*io.mouse_pos)
         if divider in viewer.dividers:
             self._draw_divider(divider)
@@ -501,6 +546,65 @@ class Controls(ImguiWindow):
             x = max(10, (io.display_size.x - size.x) / 2)
             front.add_rect_filled((x - 8, 26), (x + size.x + 8, 50), u32(self.colors.raised), 4)
             front.add_text((x, 31), u32(self.colors.error), viewer.error)
+
+    def _time_plots(self, hovered):
+        """Paint inspection beneath the legends, then handle gestures on the same window."""
+        viewer = self.viewer
+        panels = viewer.time_panels
+        if not panels:
+            return
+        io = imgui.get_io()
+        center, span = viewer.center, viewer.span
+        pointer = hit = sample = None
+        if hovered is not None:
+            viewport = hovered.subplot.viewport
+            left, top, width, height = viewport.rect
+            fraction = (io.mouse_pos.x - left) / max(1, width)
+            t = center + (fraction - 0.5) * span
+            rows = len(hovered.labels)
+            row = min(int((io.mouse_pos.y - top) * rows / max(1, height)), rows - 1)
+            sample = t, row
+            inspecting = io.key_shift and not io.mouse_wheel and not imgui.is_mouse_dragging(0)
+            right_click = hovered.track.kind == "intervals" and imgui.is_mouse_clicked(1)
+            if inspecting or right_click:
+                hit = hovered.interval_hit(t, io.mouse_pos.y)
+            if inspecting:
+                pointer = io.mouse_pos.x
+                if hit:
+                    layer, index = hit
+                    layer.shade_epoch(index, panels, center, span)
+                hovered.inspect(t, row, viewer.window, viewer._loaded, hit)
+
+        host = time_bar_host(panels, viewer.scales)
+        over_key = False
+        for panel in panels:
+            panel.overlay(
+                viewer.offset,
+                span,
+                viewer.panel_waiting(panel),
+                viewer.guides,
+                TIME_BAR if panel is host else 0,
+                row if panel is hovered and pointer is not None else None,
+            )
+            if self._legend(panel, sample if panel is hovered else None):
+                over_key = True
+        timeline(panels, center, span, viewer.loop, host, pointer, viewer.guides == "axes")
+
+        if hovered is None or over_key:
+            return
+        self._row = hovered.track, row
+        if right_click and hit:
+            self._band_target = hit
+            self._band_clicked = True
+        if io.mouse_wheel:
+            self._scale(2 ** (-io.mouse_wheel / 4), fraction)
+        elif imgui.is_mouse_dragging(0) and io.mouse_delta.x:
+            # Crossing into a time plot during a spatial drag must not move time.
+            dx, dy = imgui.get_mouse_drag_delta(0)
+            if viewport.is_inside(io.mouse_pos.x - dx, io.mouse_pos.y - dy):
+                viewer.seek(center - io.mouse_delta.x * span / width)
+        elif imgui.is_mouse_double_clicked(0):
+            viewer.seek(t)
 
     def _legend(self, panel, pointer):
         """Fit the visible swatches and names in the existing corner."""
@@ -517,7 +621,7 @@ class Controls(ImguiWindow):
             return
         left, top, width, height = panel.subplot.viewport.rect
         x, y = left + LABEL[0], top + LABEL[1]
-        right = left + width - (82 if hovered else 8)
+        right = left + width - (TOOLS_WIDTH if hovered else 8)
         if right <= x or height <= 0:
             return
         layers = [
@@ -600,7 +704,7 @@ class Controls(ImguiWindow):
         draw = imgui.get_background_draw_list()
         left, top, width, height = panel.subplot.viewport.rect
         x, y = left + LABEL[0], top + LABEL[1]
-        right = max(left, left + width - 82)
+        right = max(left, left + width - TOOLS_WIDTH)
         draw.push_clip_rect((left, top), (right, top + height))
         draw.add_text((x, y), u32(self.colors.bright), panel.name)
         x += imgui.calc_text_size(panel.name).x + 18
@@ -669,7 +773,7 @@ class Controls(ImguiWindow):
         text = f"{layer.name}  ·  {layer.label}"
         if mapping.limits is not None:
             lo, hi = mapping.limits
-            text += f"  ·  {lo:g} – {hi:g} {layer.panel.unit}".rstrip()
+            text += f"  ·  {lo:g} – {hi:g} {layer.panel.value_unit}"
         left = layer.panel.subplot.viewport.rect[0]
         return x, self._color_key(pointer, left, min(x, right), y, text)
 
@@ -726,13 +830,14 @@ class Controls(ImguiWindow):
         left, top, width, _ = view.subplot.viewport.rect
         flags = imgui.WindowFlags_
         imgui.set_next_window_pos((left + width - 4, top + 4), imgui.Cond_.always, (1, 0))
+        imgui.set_next_window_bg_alpha(0.85)
+        imgui.push_style_var(imgui.StyleVar_.window_rounding, 4)
         imgui.push_style_var(imgui.StyleVar_.window_padding, (0, 0))
         imgui.push_style_var(imgui.StyleVar_.item_spacing, (0, 0))
         imgui.begin(
             "##tools",
             None,
             flags.no_decoration
-            | flags.no_background
             | flags.always_auto_resize
             | flags.no_saved_settings
             | flags.no_move
@@ -749,6 +854,13 @@ class Controls(ImguiWindow):
             self._hovered = None
         else:
             v = self.viewer
+            if len(v.tiles) + len(v.time_panels) > 1:
+                self._icon(icons.ICON_FA_GRIP_VERTICAL, _grip_tip(v, view))
+                if imgui.is_item_activated():
+                    self._moving = view
+                if imgui.is_item_hovered():
+                    imgui.set_mouse_cursor(imgui.MouseCursor_.resize_all)
+                imgui.same_line()
             if self._icon(icons.ICON_FA_SLIDERS, "Panel settings") or self._settings_clicked:
                 imgui.open_popup("##adjust")
             self._adjust(view)
@@ -768,7 +880,119 @@ class Controls(ImguiWindow):
             self._hovered = None
         imgui.pop_id()
         imgui.end()
-        imgui.pop_style_var(2)
+        imgui.pop_style_var(3)
+        if self._moving is not None:
+            self._reorder(self._moving)
+
+    def _layer_drop(self, source, target, released):
+        """Use the same source and unit rules as Layers → Add layer."""
+        v = self.viewer
+        existing, kind, issue = _drop_option(v, source, target)
+        if released:
+            if not issue:
+                if existing is not None and not existing.visible:
+                    v.set_layer_visible(target.name, source.name, True)
+                else:
+                    v.add_layer(target.name, source=source.name, kind=kind)
+            return
+
+        left, top, width, height = target.subplot.viewport.rect
+        if issue:
+            imgui.set_mouse_cursor(imgui.MouseCursor_.not_allowed)
+            label = issue
+        elif existing is not None:
+            label = "Pin bands here" if existing.visible else "Show layer"
+        else:
+            label = "+ Add bands" if kind == "bands" else "+ Add trace"
+        if not issue and imgui.calc_text_size(label + "  ·  " + source.name).x + 20 < width:
+            label += "  ·  " + source.name
+        draw = imgui.get_foreground_draw_list()
+        color = self.colors.muted if issue else self.colors.layer_drop
+        low, high = (left + 2, top + 2), (left + width - 2, top + height - 2)
+        draw.push_clip_rect((left, top), (left + width, top + height))
+        if not issue:
+            draw.add_rect_filled(low, high, u32(color, 0.09))
+            draw.add_rect(low, high, u32(color), thickness=3)
+        size = imgui.calc_text_size(label)
+        x, y = left + (width - size.x) / 2, top + (height - size.y) / 2
+        draw.add_rect_filled(
+            (x - 9, y - 5), (x + size.x + 9, y + size.y + 5), u32(self.colors.raised), 4
+        )
+        draw.add_text((x, y), u32(self.colors.text if issue else color), label)
+        draw.pop_clip_rect()
+
+    def _reorder(self, view):
+        """The middle half accepts a layer. The edges insert the whole panel."""
+        v = self.viewer
+        released = imgui.is_mouse_released(0)
+        if not imgui.is_mouse_down(0):
+            self._moving = None
+        if not view.visible or v.maximized:
+            self._moving = None
+            return
+        if not released and not imgui.is_mouse_dragging(0):
+            return
+        x, y = imgui.get_io().mouse_pos
+        w, h = self._area()
+        if not (0 <= x < w and 0 <= y < h):
+            return
+        spatial = view in v.tiles
+        group = v.tiles if spatial else v.time_panels
+        if not spatial:
+            for target in group:
+                _, start, _, length = target.subplot.viewport.rect
+                if target is not view and start + length / 4 <= y < start + 3 * length / 4:
+                    self._layer_drop(view, target, released)
+                    return
+        left, top, width, height = view.subplot.viewport.rect
+        over_tiles = bool(v.tiles) and v.tile_bounds[0] <= y / h < v.tile_bounds[1]
+        move_row = (spatial or len(group) == 1) and spatial != over_tiles
+        ends = None
+        if move_row:
+            # Spatial views stay together when crossing the time plots.
+            edge = 2 if y < top else h - 2
+            ends = (0, edge), (w, edge)
+            left, width = 0, w
+        else:
+            axis = 0 if spatial else 1
+            pos = (x, y)[axis]
+            index = 0
+            for target in group:
+                rect = target.subplot.viewport.rect
+                start, length = rect[axis], rect[axis + 2]
+                if pos < start + length / 2:
+                    edge = start
+                    break
+                edge = start + length
+                index += target is not view
+            if index != group.index(view):
+                if spatial:
+                    ends = (edge, top), (edge, top + height)
+                else:
+                    ends = (0, edge), (w, edge)
+        if released:
+            if not ends:
+                return
+            if move_row:
+                v.spatial_below = not v.spatial_below
+                v._arrange()
+            else:
+                v._move(view, index)
+            return
+        imgui.set_mouse_cursor(imgui.MouseCursor_.resize_all)
+        draw = imgui.get_foreground_draw_list()
+        draw.add_rect_filled(
+            (left, top), (left + width, top + height), u32(self.colors.surface, 0.45)
+        )
+        if ends:
+            draw.add_line(*ends, u32(self.colors.accent), 3)
+        label = "Spatial row" if move_row and spatial and len(group) > 1 else view.name
+        size = imgui.calc_text_size(label)
+        x, y = max(8, min(w - size.x - 10, x + 14)), min(h - 24, y + 12)
+        draw.add_rect_filled(
+            (x - 7, y - 4), (x + size.x + 7, y + size.y + 4), u32(self.colors.raised, 0.9), 4
+        )
+        draw.add_text((x, y), u32(self.colors.bright), label)
 
     def _adjust(self, view):
         panel = view in self.viewer.panels
@@ -836,7 +1060,7 @@ class Controls(ImguiWindow):
         if len(group) > 1:
             for label, j in zip(labels, (i - 1, i + 1)):
                 if imgui.menu_item(label, "", False, 0 <= j < len(group))[0]:
-                    v._move(view, group[j])
+                    v._move(view, j)
         if tiles and v.time_panels:
             label = "Spatial views above" if v.spatial_below else "Spatial views below"
             if imgui.menu_item(label, "", False)[0]:
@@ -990,11 +1214,14 @@ class Controls(ImguiWindow):
         imgui.set_item_tooltip("Reset gain, unlock and fit visible samples")
         scale = panel.scale
         shared = not scale.independent
-        mode = "Shared" if shared else "Per row"
-        if imgui.begin_menu(
-            _label(f"Scale    {mode}" + ("   ·  Locked" if scale.locked else ""), "scale")
-        ):
-            if len(panel.labels) > 1 or not shared:
+        can_choose = len(panel.labels) > 1 or not shared
+        title = "Scale"
+        if can_choose:
+            title += "    Shared" if shared else "    Per row"
+        if scale.locked:
+            title += "   ·  Locked"
+        if imgui.begin_menu(_label(title, "scale")):
+            if can_choose:
                 if _choice("Shared", shared):
                     self.viewer.set_scale(panel.name)
                 if _choice("Per row", not shared):
@@ -1004,6 +1231,9 @@ class Controls(ImguiWindow):
                 self.viewer.set_scale(
                     panel.name, "shared" if shared else "independent", locked=not scale.locked
                 )
+            imgui.set_item_tooltip(
+                "Keep the current fit when larger peaks appear. Gain still works."
+            )
             if shared:
                 limits = (scale.center - scale.spacing / 2, scale.center + scale.spacing / 2)
                 if self._edit_limits("traces", limits, panel.unit):
@@ -1229,25 +1459,32 @@ class Controls(ImguiWindow):
             imgui.push_id(self._view_ids[layer.name])
             self._layer_row(layer)
             imgui.pop_id()
-        candidates = [
-            source for source in viewer.views.values() if source.name not in panel.layers
-        ]
-        if candidates and imgui.begin_menu("Add layer"):
-            for source in candidates:
+        candidates = []
+        for source in viewer.panels:
+            if source.name not in panel.layers:
                 kind, issue = viewer.layer_option(panel, source)
+                if not issue:
+                    candidates.append((source, kind))
+        if candidates and imgui.begin_menu("Add layer"):
+            for source, kind in candidates:
                 hint = "Bands" if kind == "bands" else "Trace · shared scale"
                 item = _label(source.name, "add", self._view_ids[source.name])
-                if imgui.menu_item(item, issue or hint, False, issue is None)[0]:
+                if imgui.menu_item(item, hint, False)[0]:
                     viewer.add_layer(panel.name, source=source.name)
             imgui.end_menu()
         for layer in panel.interval_layers:
             if layer is panel.primary or not layer.visible:
                 continue
             index = self._view_ids[layer.name]
-            title = _label(f"{layer.name} categories", "categories", index)
+            has_categories = layer.track.interval_fields or layer.track.groups
+            suffix = "categories" if has_categories else "colors"
+            title = _label(f"{layer.name} {suffix}", "categories", index)
             if imgui.begin_menu(title):
                 imgui.push_id(index)
-                self._interval_menu(layer)
+                if has_categories:
+                    self._interval_menu(layer)
+                else:
+                    self._interval_colors(layer, ())
                 imgui.pop_id()
                 imgui.end_menu()
         targets = panel.jump_targets
@@ -1456,10 +1693,22 @@ class Controls(ImguiWindow):
                     if imgui.menu_item(f"{speed:g}×", "", speed == viewer.speed)[0]:
                         self._set_speed(speed)
                 imgui.end_menu()
+            if _has_axes(viewer) and imgui.begin_menu("Guides"):
+                for label, mode, action in (
+                    ("None", "none", None),
+                    ("Scale bars", "bars", "scales"),
+                    ("Boxed axes", "axes", "axes"),
+                ):
+                    if mode == "bars" and not viewer.time_panels:
+                        continue
+                    if imgui.menu_item(
+                        label, self._hints.get(action, ""), viewer.guides == mode
+                    )[0]:
+                        viewer.guides = mode
+                imgui.end_menu()
             theme = "Light theme" if viewer.theme == "dark" else "Dark theme"
             for label, name, on in (
                 ("Loop", "loop", viewer.loop is not None),
-                ("Scales", "scales", viewer.scales),
                 (theme, "theme", False),
                 ("Reset view", "reset", False),
                 (None, None, None),
@@ -1579,10 +1828,7 @@ class Controls(ImguiWindow):
         imgui.push_style_var(imgui.StyleVar_.window_padding, (18, 14))
         imgui.begin("##keys", None, flags)
         keyboard = [(k.label, k.description) for k in KEYS if k.available(self.viewer)]
-        pointer = MOUSE
-        if any(p.track.kind == "intervals" for p in self.viewer.time_panels):
-            pointer = [*MOUSE, ("Right-click", "Fit an interval to the window")]
-        for heading, rows in (("Keyboard", keyboard), ("Pointer", pointer)):
+        for heading, rows in (("Keyboard", keyboard), ("Pointer", _pointer_help(self.viewer))):
             imgui.separator_text(heading)
             if imgui.begin_table(heading, 2):
                 imgui.table_setup_column("Input", imgui.TableColumnFlags_.width_fixed, 100)

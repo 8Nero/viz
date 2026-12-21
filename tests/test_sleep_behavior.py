@@ -19,7 +19,7 @@ def test_two_interval_sets_share_time_but_navigate_independently():
         sleep, behavior = v.time_panels
         assert not v.cameras and not v._decoders
         assert (v.start, v.center, v.stop, v.span) == (0, 300, 600, 600)
-        assert sleep.lanes == 3 and behavior.lanes == 4
+        assert sleep.lanes == 1 and behavior.lanes == 4
         assert "stage   REM" in sleep.describe(300, 0)
         assert "action   Rest" in behavior.describe(300, 0)
 
@@ -48,7 +48,7 @@ def test_two_interval_sets_share_time_but_navigate_independently():
         v.close()
 
 
-def test_category_and_layout_are_local(widgets):
+def test_category_and_filter_are_local_and_preserve_layout(widgets):
     v = sleep_behavior.demo()
     try:
         draw(v)
@@ -56,7 +56,6 @@ def test_category_and_layout_are_local(widgets):
         stages, actions = sleep.track.groups, behavior.track.groups
         sizes = [p.subplot.viewport.rect for p in v.time_panels]
         assert not v.cameras and not v._decoders
-        assert stages.separate and actions.separate
         assert stages.field == "stage" and actions.field == "action"
         loaded = behavior.bands
         sliders(v, widgets, "Color by", "Field", "location", y=500)
@@ -67,21 +66,19 @@ def test_category_and_layout_are_local(widgets):
         assert stages.field == "stage" and behavior.bands is loaded
         click(v, ((200, 100), (200, 100)))
         widgets.clear()
-        sliders(v, widgets, "View", y=100)
-        assert "Starts per minute" not in widgets and "Fit all intervals" not in widgets
-        menu(v, widgets, "Single row")
-        assert not stages.separate and actions.separate
-        assert sleep.lanes == 1 and behavior.lanes == 4
-        assert sizes == [p.subplot.viewport.rect for p in v.time_panels]
+        sliders(v, widgets, "View", "Rows by category", y=100)
+        assert sleep.lanes == 3 and behavior.lanes == 4
         sliders(v, widgets, "Filter", "REM    (3)", y=100)
+        assert sleep.lanes == 2 and behavior.lanes == 4
+        assert sizes == [p.subplot.viewport.rect for p in v.time_panels]
         assert len(stages.starts) == 10
         assert sleep.track.interval_at(300) is None
         assert actions.shown.all() and behavior.bands is loaded
         assert behavior.track.interval_at(300) == pytest.approx((264, 362 - 1e-6))
         menu(v, widgets, "Show all")
-        assert stages.shown.all()
-        sliders(v, widgets, "View", "Rows by category", y=100)
-        assert stages.separate and sleep.lanes == 3
+        assert stages.shown.all() and sleep.lanes == 3
+        sliders(v, widgets, "View", "Single row", y=100)
+        assert sleep.lanes == 1 and behavior.lanes == 4
         assert sleep.graphic.visible and (v.center, v.span) == (300, 600)
         sliders(v, widgets, "Category", "location", y=500)
         assert behavior.track.groups.names == ("Arena", "Nest", "Feeder")
@@ -161,10 +158,18 @@ def test_fit_uses_the_pointed_row_and_original_bounds(widgets):
         draw(v)
         assert "Category" in widgets
         menu(v, widgets, "Category labels")
-        # The cursor crosses Rest, but nothing occupies Explore at this time.
+        # There is a Rest bout, but no Explore bout at this time.
         right_click(v, width / 2, top + 0.20 * h)
         assert "Fit interval" not in widgets
-        right_click(v, width / 2, top + 0.78 * h)
+        rest = behavior.track.groups.code_for("Rest")
+        edges = behavior.primary.edges(rest)
+        geometry = behavior.graphic.positions.value.copy()
+        for mode in ("axes", "none", "bars"):
+            v.guides = mode
+            draw(v)
+            assert behavior.primary.edges(rest) == edges
+            np.testing.assert_array_equal(behavior.graphic.positions.value, geometry)
+        right_click(v, width / 2, top + np.mean(edges) * h)
         menu(v, widgets, "Fit interval")
         start, end = behavior.track.support[8]
         assert v.center == pytest.approx((start + end) / 2)

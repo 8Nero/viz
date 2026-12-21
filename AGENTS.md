@@ -48,5 +48,5 @@ Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard 
 ## Interface
 
 - Keep plots edge to edge with corner names, hover tools and one slim ImGui bar with a `+` menu. Hide a panel's scene and reflow the others. No Qt.
-- Leave axes, gutters, row labels, titles, built-in toolbars and hover boxes off. Scale bars are opt-in. Use neutral surfaces, amber for cursor and state, and `theme.u32` for ImGui colors.
+- Leave built-in axes, gutters, titles, toolbars and hover boxes off. Draw optional bars and boxed axes inside the plot without changing its geometry. Use neutral surfaces, amber for cursor and state, and `theme.u32` for ImGui colors.
 - Derive actions from the active representation. Use `controls.KEYS` for dispatch, tooltips, menus and `?`. Give widgets stable IDs independent of user text. Search by label and act on the original column position or category code.

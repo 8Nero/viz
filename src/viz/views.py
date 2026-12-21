@@ -7,8 +7,9 @@ from time import perf_counter
 import numpy as np
 from imgui_bundle import imgui
 
-from .scales import TraceScale, duration, nice_distance
+from .scales import TraceScale, duration, nice_distance, ticks
 from .theme import (
+    PALETTES,
     HeatmapColors,
     IntervalColors,
     RowColors,
@@ -96,8 +97,99 @@ def _centered(draw, rect, color, text):
 
 
 def _plate(draw, low, high, colors):
-    """Dim the data behind a scale bar and its label."""
+    """Keep small in-plot labels legible where they cross the data."""
     draw.add_rect_filled(low, high, u32(colors.surface, 0.8), 4)
+
+
+def _marker(draw, point, colors, radius=5):
+    draw.add_circle_filled(point, radius + 2, u32(colors.surface))
+    draw.add_circle_filled(point, radius, u32(colors.accent))
+
+
+def _line_distance(points, mouse):
+    """Squared distance to the closest displayed segment, including sparse lines."""
+    relative = points - mouse
+    delta = np.diff(points, axis=0)
+    norm = np.sum(delta * delta, axis=1)
+    along = -np.sum(relative[:-1] * delta, axis=1) / np.maximum(norm, 1e-20)
+    nearest = relative[:-1] + np.clip(along, 0, 1)[:, None] * delta
+    d2 = np.sum(nearest * nearest, axis=1)
+    # Singletons and samples either side of a gap may have no valid segment.
+    point_d2 = np.sum(relative * relative, axis=1)
+    return min(np.nanmin(d2, initial=np.inf), np.nanmin(point_d2, initial=np.inf))
+
+
+def _tick_label(draw, colors, text, x, y, align=0):
+    """Small, backed labels inside the viewport. Never change the camera or docks."""
+    size = imgui.calc_text_size(text)
+    x, y = round(x - align * size.x), round(y - size.y / 2)
+    # A highlighted trace can cross a one-letter channel ID.
+    draw.add_rect_filled(
+        (x - 3, y - 1), (x + size.x + 3, y + size.y + 1), u32(colors.surface), 3
+    )
+    draw.add_text((x, y), u32(colors.text), text)
+
+
+def _box(draw, panel, center, span, *, time=False, labels=True):
+    """Frame the existing plot and put inward ticks on its data axes."""
+    left, top, width, height = panel.subplot.viewport.rect
+    if width < 8 or height < 8:
+        return
+    right, bottom = left + width, top + height
+    colors = panel.colors
+    ink = u32(colors.muted)
+    draw.push_clip_rect((left, top), (right, bottom))
+    draw.add_rect((left, top), (right, bottom), ink)
+    suffix = " s" if time else ""
+    last = left + 4
+    for dx, label in ticks(center, span, width, 76):
+        x = left + dx
+        if not 3 <= dx <= width - 3:
+            continue
+        draw.add_line((x, bottom - 6), (x, bottom), ink)
+        text = label + suffix
+        half = imgui.calc_text_size(text).x / 2
+        if labels and height >= 48 and last < x - half and x + half < right - 4:
+            _tick_label(draw, colors, text, x, bottom - 15, 0.5)
+            last = x + half + 14
+
+    unit = ""
+    if not time:
+        low, high = panel.subplot.y_range
+        marks = ticks((low + high) / 2, high - low, height, 40)
+    elif panel.has_trace and len(panel.labels) == 1:
+        scale = panel.scale.row(panel.data_order[0])
+        marks = ticks(scale.center, scale.spacing, height, 40)
+        unit = panel.value_unit
+    elif panel.primary.enabled and (
+        panel.has_trace or panel.heatmap or panel.track.kind == "events"
+    ):
+        # Row offsets identify channels. Amplitudes may have independent fits.
+        row_height = height / len(panel.labels)
+        stride = max(1, math.ceil(32 / row_height))
+        marks = (
+            (
+                height - (i + 0.5) * row_height,
+                panel.track.column_names[panel.order[i]]
+                if panel.track.is_frame
+                else str(panel.labels[i]),
+            )
+            for i in range(0, len(panel.labels), stride)
+        )
+    else:
+        marks = ()
+    for dy, label in marks:
+        y = bottom - dy
+        if not 3 <= dy <= height - 3:
+            continue
+        draw.add_line((left, y), (left + 6, y), ink)
+        if unit:
+            label += f" {unit}"
+        if top + 33 < y < bottom - (32 if labels else 10) and (
+            imgui.calc_text_size(label).x < width / 4
+        ):
+            _tick_label(draw, colors, label, left + 9, y)
+    draw.pop_clip_rect()
 
 
 class View:
@@ -125,9 +217,14 @@ class View:
         self.subplot.scene.visible = self.subplot.frame.plane.visible = visible
 
     def title(self, draw, hovered):
-        left, top, _, _ = self.subplot.viewport.rect
+        left, top, width, height = self.subplot.viewport.rect
+        x, y = left + LABEL[0], top + LABEL[1]
+        size = imgui.calc_text_size(self.name)
         color = self.colors.bright if hovered else self.colors.muted
-        draw.add_text((left + LABEL[0], top + LABEL[1]), u32(color), self.name)
+        draw.push_clip_rect((left, top), (left + width, top + height))
+        _plate(draw, (x - 5, y - 3), (x + size.x + 5, y + size.y + 3), self.colors)
+        draw.add_text((x, y), u32(color), self.name)
+        draw.pop_clip_rect()
 
 
 class Layer:
@@ -238,6 +335,29 @@ class TraceLayer(Layer):
         ):
             self.recolor()
 
+    def screen_row(self, row, window):
+        """Project only this row of the displayed, already reduced line buffer."""
+        left, top, width, height = self.panel.subplot.viewport.rect
+        n = self.data.xy.shape[1]
+        start = row * (n + 1)
+        points = self.graphic.data.buffer.data[start : start + n, :2].astype(float)
+        points[:, 0] += self.data.window.center - window.center
+        points[:, 0] = left + width * (0.5 + points[:, 0] / window.span)
+        points[:, 1] = top + (0.5 - points[:, 1]) * (height / len(self.panel.labels))
+        return points
+
+    def highlight(self, draw, row, points):
+        table = self.panel.row_colors
+        ink = u32(self.color if table is None else table[self.panel.order[row]])
+        thickness = 3 if len(self.track.labels) > 1 else 6
+        valid = np.isfinite(points).all(axis=1)
+        edges = np.flatnonzero(np.diff(valid, prepend=False, append=False))
+        for start, stop in edges.reshape(-1, 2):
+            if stop - start == 1:
+                draw.add_circle_filled(tuple(points[start]), 3, ink)
+            else:
+                draw.add_polyline(points[start:stop].tolist(), ink, thickness, 0)
+
 
 class HeatmapLayer(Layer):
     """One reusable, nearest-sampled image on the panel's ordinary time camera."""
@@ -296,9 +416,7 @@ class HeatmapLayer(Layer):
             time = f"{low:.6f} – {high:.6f} s"
         else:
             time = f"{data.times[i]:.6f} s"
-        return (
-            f"{self.label}  ·  {time}  ·  {data.values[i, row]:.6g} {self.panel.unit}".strip()
-        )
+        return f"{self.label}  ·  {time}  ·  {data.values[i, row]:.6g} {self.panel.value_unit}"
 
 
 class EventLayer(Layer):
@@ -374,8 +492,9 @@ class BandLayer(Layer):
         if not self.enabled:
             return 0
         groups = self.track.groups
-        split = groups and groups.separate and self.panel.track.kind == "intervals"
-        return groups.n_visible if split else 1
+        if self.panel.track.kind == "intervals" and groups and groups.separate:
+            return groups.n_visible
+        return 1
 
     @property
     def strip(self):
@@ -402,20 +521,28 @@ class BandLayer(Layer):
         return colors[code % len(colors)]
 
     def edges(self, code):
-        """Shared geometry for the scene, labels, inspection and right clicks."""
+        """Fractional bounds from the panel top for both drawing and hit testing."""
         lane = self.lane
+        height = max(1, self.strip_height or 0)
+        if self.panel.track.kind != "intervals":
+            if not self.strip:
+                return 0, 1
+            step = min(5 / height, 0.1 / self.panel.lanes)
+            return 1 - (lane + 1) * step, 1 - lane * step
         groups = self.track.groups
         if groups and groups.separate:
             lane = lane + groups.positions[code]
-        height = max(1, self.strip_height or 0)
         header = min(0.42, 26 / height)
-        bottom = min(0.35, self.panel.band_lift / height)
         count = self.panel.lanes
         if count == 1:
-            return max(header, 0.30), min(1 - bottom, 0.85)
+            return max(header, 0.30), 0.85
         top = max(header, 0.14)
-        step = (1 - top - max(0.02, bottom)) / count
+        step = (0.98 - top) / count
         return top + step * (lane + 0.08), top + step * (lane + 0.94)
+
+    def edges_at(self, row):
+        groups = self.track.groups
+        return self.edges(groups.codes[row] if groups else None)
 
     def recolor(self):
         if self.data is not None:
@@ -454,20 +581,10 @@ class BandLayer(Layer):
     def plot(self):
         self.strip_height = self.panel.subplot.viewport.rect[3]
         bounds, codes, ink = self._paint()
+        top, bottom = self.edges(codes)
+        rows = len(self.panel.labels)
+        low, high = 0.5 - rows * bottom, 0.5 - rows * top
         strip = self.strip
-        if self.panel.track.kind == "intervals":
-            top, bottom = self.edges(codes)
-            low, high = 0.5 - bottom, 0.5 - top
-        elif strip:
-            # Five logical pixels per strip, kept clear of the time scale.
-            rows = len(self.panel.labels)
-            height = max(1, self.strip_height)
-            step = rows * min(5 / height, 0.1 / self.panel.lanes)
-            inset = min(0.40, self.panel.band_lift / height)
-            low = 0.5 - rows + rows * inset + self.lane * step
-            high = low + step
-        else:
-            low, high = 0.5 - len(self.panel.labels), 0.5
         self.graphic = _quads(self.panel.subplot, self.graphic, bounds, low, high, ink)
         if self.graphic is not None:
             blend = not strip and self.panel.track.kind != "intervals" and self.panel.lanes > 1
@@ -490,6 +607,20 @@ class BandLayer(Layer):
         ):
             return None
         return i
+
+    def shade_epoch(self, row, panels, center, span):
+        """Tint the pointed epoch across every visible time plot, including its own."""
+        start, stop = self.track.support[row]
+        a = max(0, 0.5 + (start - center) / span)
+        b = min(1, 0.5 + (stop - center) / span)
+        if b <= a:
+            return
+        draw = imgui.get_background_draw_list()
+        alpha = 0.10 if self.panel.colors is PALETTES["dark"] else 0.18
+        ink = u32(self.color_at(row), alpha)
+        for panel in panels:
+            left, top, width, height = panel.subplot.viewport.rect
+            draw.add_rect_filled((left + a * width, top), (left + b * width, top + height), ink)
 
     def draw_details(self, draw, rect, offset, span):
         bands = self.data
@@ -618,9 +749,12 @@ class StateSpace:
         t, a, b = self.data.current
         return f"{t:.6f} s\nX  ·  {x}   {a:.6g}\nY  ·  {y}   {b:.6g}"
 
-    def overlay(self, hovered, waiting):
+    def overlay(self, hovered, waiting, axes):
         draw = imgui.get_background_draw_list()
         area = self.subplot.viewport
+        if axes:
+            low, high = self.subplot.x_range
+            _box(draw, self.panel, (low + high) / 2, high - low)
         self.panel.title(draw, hovered)
         ink = u32(self.panel.colors.muted)
         if waiting > GRACE:
@@ -629,6 +763,13 @@ class StateSpace:
             _centered(draw, area.rect, ink, "No data in view")
         io = imgui.get_io()
         if hovered and io.key_shift and not io.want_capture_mouse:
+            if self.data is not None and self.data.current is not None:
+                _, x, y = self.data.current
+                point = self.subplot.map_world_to_screen((x, y, 0))
+                left, top, width, height = area.rect
+                draw.push_clip_rect((left, top), (left + width, top + height))
+                _marker(draw, point, self.panel.colors, 9)
+                draw.pop_clip_rect()
             imgui.set_tooltip(self.describe())
 
 
@@ -652,7 +793,6 @@ class Panel(View):
         self.unit = unit
         self.scale = TraceScale()
         self.layers = {}
-        self.band_lift = 0
         if track.kind == "intervals":
             self.interval_colors = IntervalColors()
         self.state = None
@@ -663,6 +803,11 @@ class Panel(View):
         subplot.camera.maintain_aspect = False
         subplot.y_range = (0.5 - len(self.labels), 0.5)
         self._original = self.place(track)
+
+    @property
+    def value_unit(self):
+        """Use a display fallback without making unknown units constrain overlays."""
+        return self.unit or "a.u."
 
     @property
     def primary(self):
@@ -912,13 +1057,11 @@ class Panel(View):
                 self._plot_traces(traces, refit=names != self._fitted)
                 self._fitted = names
 
-    def resize_bands(self, lift):
-        """Reserve room for the header and scale in logical pixels."""
+    def resize_bands(self):
+        """Keep strip heights and header clearance in logical pixels."""
         height = self.subplot.viewport.rect[3]
-        changed = self.band_lift != lift
-        self.band_lift = lift
         for layer in self.interval_layers:
-            if layer.data is not None and (changed or height != layer.strip_height):
+            if layer.data is not None and height != layer.strip_height:
                 layer.plot()
 
     def amplitude(self, direction):
@@ -945,65 +1088,88 @@ class Panel(View):
     def interval_hit(self, t, mouse_y):
         """Resolve the visible band under the pointer using original time bounds."""
         _, top, _, height = self.subplot.viewport.rect
-        for layer in self.interval_layers:
+        layers = self.interval_layers
+        if self.selected is not None:
+            layers = sorted(layers, key=lambda layer: layer.name != self.selected)
+        for layer in layers:
             if not layer.enabled or layer.data is None:
                 continue
             local = layer.active(t - layer.data.window.center)
             if local is None:
                 continue
             i = layer.data.first + local
-            groups = layer.track.groups
-            a, b = layer.edges(groups.codes[i] if groups else None)
+            a, b = layer.edges_at(i)
             if top + a * height <= mouse_y <= top + b * height:
                 return layer, i
         return None
 
-    def _amplitude_bar(self, draw, rect, lift):
-        """Draw a vertical scale bar for the shared range or the row under the pointer."""
+    def _amplitude_bar(self, draw, rect, lift, row=None):
+        """Keep the shared bar in the corner. Only Shift brings it to a channel."""
         left, top, width, height = rect
-        limit = min(80, 0.3 * height, height - 31 - lift)
-        if limit < 12:
+        count = len(self.labels)
+        if row is None and count > 1 and self.scale.independent:
+            return  # There is no common amplitude across independently fitted channels.
+        scale = self.scale.row(self.data_order[0 if row is None else row])
+        row_height = height / count
+        limit = min(80, 0.3 * height, max(24, 0.75 * row_height))
+        if row is None:
+            limit = min(limit, height - 31 - lift)
+        if limit < 12 or not scale._fitted:
             return
-        scale = self.scale
-        label = ""
-        if scale.independent:
-            mouse = imgui.get_io().mouse_pos
-            if not self.subplot.viewport.is_inside(*mouse):
-                return
-            row = min(len(self.labels) - 1, int((mouse.y - top) / height * len(self.labels)))
-            scale = scale.row(self.data_order[row])
-            label = f"{self.track.column_names[self.order[row]]}  ·  "
-        distance, length = scale.bar(height / len(self.labels), limit)
-        text = f"{label}{distance:g} {self.unit}".strip()
+        distance, length = scale.bar(row_height, limit)
+        text = f"{distance:g} {self.value_unit}"
         size = imgui.calc_text_size(text)
+        if size.x + 42 > width:
+            return
         x = math.floor(left + width - max(46, size.x + 26))
         y = top + height - 19 - lift
+        if row is not None:
+            mid = top + (row + 0.5) * row_height
+            y = min(top + height - 10, max(top + length + 10, mid + length / 2))
+            # Move sideways to clear the corner tools and time bar. Keep the
+            # vertical position tied to the channel, even at the bottom edge.
+            if y - length < top + 30:
+                x -= 100
+            elif lift and y > top + height - lift - 10:
+                x -= min(200, 0.15 * width) + 24
+            x = max(left + 10, x)
         _plate(draw, (x - 8, y - length - 6), (x + size.x + 16, y + 6), self.colors)
         ink = u32(self.colors.bright)
         draw.add_line((x, y - length), (x, y), ink, 1.5)
         draw.add_text((x + 8, y - (length + size.y) / 2), ink, text)
 
-    def describe(self, t, row):
-        """Describe every visible contributor at the pointer's session time."""
-        source = self.order[row]
-        row = self.data_order[row]
-        info = [self.track.describe(t, source) if self.primary.enabled else f"{t:.5f} s"]
-        for layer in self.time_layers:
-            if not layer.visible:
-                continue
+    def _samples(self, t, row):
+        return {
+            layer: sample
+            for layer in self._loaded_traces
+            if layer.graphic.visible
+            and (sample := layer.track.sample_at(layer.data, t, self.data_order[row]))
+            is not None
+        }
+
+    def describe(self, t, row, *, samples=None, focus=None, event=None):
+        """One time and value per trace, plus the original metadata and bands."""
+        if samples is None:
+            samples = self._samples(t, row)
+        info = []
+        if self.primary.enabled and self.primary not in samples:
+            cell = self.heatmap.describe(t, self.data_order[row]) if self.heatmap else None
+            info.append(
+                self.track.describe(t if event is None else event, self.order[row], cell)
+            )
+        for layer, (time, value) in samples.items():
+            source = self.order[row] if layer is self.primary else 0
+            reading = f"{time:.5f} s  ·  {value:.6g} {self.value_unit}"
+            text = layer.track.describe(time, source, reading)
+            if layer is focus and len(samples) > 1:
+                info.insert(0, f"• {text}")
+            else:
+                info.append(text)
+        if not info:
+            info.append(f"{t:.5f} s")
+        for layer in self.interval_layers:
             track = layer.track
-            if isinstance(layer, HeatmapLayer):
-                cell = layer.describe(t, row)
-                if cell:
-                    info.append(cell)
-            elif isinstance(layer, TraceLayer) and layer.data is not None:
-                sample = track.sample_at(layer.data, t, row)
-                if sample is not None:
-                    time, value = sample
-                    info.append(
-                        f"{layer.name}  ·  {time:.5f} s  ·  {value:.6g} {self.unit}".strip()
-                    )
-            elif layer is not self.primary and track.interval_at(t) is not None:
+            if layer.enabled and layer is not self.primary and track.interval_at(t) is not None:
                 details = track.describe(t, 0).split("\n", 1)[1]
                 info.append(f"{layer.name} {details}")
         return "\n".join(info)
@@ -1015,24 +1181,69 @@ class Panel(View):
             for layer in self.layers.values()
         )
 
-    def inspect(self, t, row, mouse_y):
-        if self.track.kind == "intervals":
-            hit = self.interval_hit(t, mouse_y)
-            if hit:
-                imgui.set_tooltip(hit[0].track.describe(t, 0))
-            return
-        info = self.describe(t, row)
-        if self.has_trace:
-            left, top, width, height = self.subplot.viewport.rect
-            dy = height / len(self.labels)
-            scale = self.scale.row(self.data_order[row])
-            value = scale.center + (row + 0.5 - (mouse_y - top) / dy) * scale.spacing
-            draw = imgui.get_background_draw_list()
-            draw.add_line((left, mouse_y), (left + width, mouse_y), u32(self.colors.muted, 0.5))
-            info += f"\ny = {value:.6g} {self.unit}"
-        imgui.set_tooltip(info)
+    def inspect(self, t, row, window, loaded, hit=None):
+        """Transient inspection graphics share the displayed window and row order."""
+        draw = imgui.get_background_draw_list()
+        left, top, width, height = self.subplot.viewport.rect
+        dy = height / len(self.labels)
+        mid = top + (row + 0.5) * dy
+        mouse = imgui.get_io().mouse_pos
+        ink = u32(self.colors.accent)
 
-    def overlay(self, offset, span, waiting, scales, lift):
+        def x(time):
+            return left + width * (0.5 + (time - window.center) / window.span)
+
+        draw.push_clip_rect((left, top), (left + width, top + height))
+        if self.track.kind == "intervals":
+            if hit:
+                layer, i = hit
+                a, b = layer.edges_at(i)
+                x0, x1 = map(x, layer.track.support[i])
+                draw.add_rect(
+                    (x0, top + a * height),
+                    (max(x0 + 2, x1), top + b * height),
+                    u32(self.colors.bright),
+                    thickness=2,
+                )
+                imgui.set_tooltip(layer.track.describe(t, 0))
+            draw.pop_clip_rect()
+            return
+        samples = self._samples(t, row)
+        focus = event = None
+        if samples:
+            lines = {layer: layer.screen_row(row, window) for layer in samples}
+            focus = next(iter(lines))
+            if len(lines) > 1:
+                focus = min(lines, key=lambda line: _line_distance(lines[line], tuple(mouse)))
+            if len(self.labels) > 1 or len(lines) > 1:
+                draw.add_rect_filled(
+                    (left, top), (left + width, top + height), u32(self.colors.surface, 0.32)
+                )
+            focus.highlight(draw, row, lines[focus])
+            time, value = samples[focus]
+            scale = self.scale.row(self.data_order[row])
+            _marker(draw, (x(time), scale.screen_y(value, mid, dy)), self.colors)
+        elif self.primary.enabled and (self.heatmap or self.track.kind == "events"):
+            y0, y1 = mid - dy / 2, mid + dy / 2
+            draw.add_rect_filled((left, y0), (left + width, y1), u32(self.colors.accent, 0.06))
+            if self.heatmap:
+                cell = self.heatmap.cell_at(t, self.data_order[row])
+                if cell is not None:
+                    x0, x1 = map(x, self.heatmap.data.bounds[cell])
+                    draw.add_rect((x0, y0), (max(x0 + 2, x1), y1), ink, thickness=2)
+            elif loaded and self.primary.data is not None:
+                bounds = (
+                    max(loaded.bounds[0], window.bounds[0]),
+                    min(loaded.bounds[1], window.bounds[1]),
+                )
+                event = self.track.event_at(t, self.order[row], bounds)
+                if event is not None:
+                    half = self.primary.tick / 2 + 3
+                    draw.add_line((x(event), mid - half), (x(event), mid + half), ink, 5)
+        draw.pop_clip_rect()
+        imgui.set_tooltip(self.describe(t, row, samples=samples, focus=focus, event=event))
+
+    def overlay(self, offset, span, waiting, guides, lift, inspected_row):
         # The ImGui background sits above the plots and below hover tooltips.
         draw = imgui.get_background_draw_list()
         rect = self.subplot.viewport.rect
@@ -1063,8 +1274,11 @@ class Panel(View):
             tick = min(24, max(3, round(TICK * height / len(self.labels))))
             if tick != self.primary.tick:
                 self.primary.tick = self.graphic.sizes = tick
-        if scales and self.has_trace:
-            self._amplitude_bar(draw, rect, lift)
+        if guides != "axes" and self.has_trace:
+            if len(self.labels) > 1 and inspected_row is not None:
+                self._amplitude_bar(draw, rect, lift, inspected_row)
+            elif guides == "bars":
+                self._amplitude_bar(draw, rect, lift)
 
 
 def time_bar_host(panels, scales):
@@ -1099,7 +1313,7 @@ def _rule(draw, top, bottom, x, color):
     draw.add_rect_filled((x, top), (x + 1, bottom), color)
 
 
-def timeline(panels, center, span, loop, host, pointer):
+def timeline(panels, center, span, loop, host, pointer, axes):
     """Align the cursor, loop, pointer and time scale across the visible time plots."""
     if not panels:
         return
@@ -1118,8 +1332,15 @@ def timeline(panels, center, span, loop, host, pointer):
         if pointer is not None:
             rule(math.floor(pointer), u32(colors.muted, 0.6))
         rule(mid, u32(colors.accent))
+        if axes:
+            _box(draw, panel, center, span, time=True, labels=panel is panels[-1])
     if host is not None:
-        _time_bar(draw, host.subplot.viewport.rect, span, colors)
+        left, top, width, height = host.subplot.viewport.rect
+        strips = [
+            layer.lane + 1 for layer in host.interval_layers if layer.enabled and layer.strip
+        ]
+        inset = max(strips, default=0) * min(5, 0.1 * height / host.lanes)
+        _time_bar(draw, (left, top, width, height - inset), span, colors)
 
 
 class Camera(View):
@@ -1226,6 +1447,6 @@ class Camera(View):
         if self.wanted is None or self.graphic is None:
             return
         io = imgui.get_io()
-        if io.key_shift and area.is_inside(*io.mouse_pos):
+        if hovered and io.key_shift:
             t = self.video.t[self.index]
             imgui.set_tooltip(f"{self.name}  ·  frame {self.index}  ·  {t:.5f} s")

@@ -6,6 +6,7 @@ from threading import Event
 import numpy as np
 import pynapple as nap
 import pytest
+from imgui_bundle import imgui
 
 import viz
 from tests._offscreen import (
@@ -408,6 +409,7 @@ def test_interval_categories_share_one_read_and_preserve_original_ids():
         colors = mesh.colors.value[:12].copy()
         np.testing.assert_array_equal(colors[0], colors[8])
         assert not np.array_equal(colors[0], colors[4])
+        assert mesh.positions.value[0, 1] == mesh.positions.value[4, 1]
         v.group_intervals("sleep", "state", separate=True)
         draw(v)
         assert sleep.lanes == 3 and sleep.bands is data
@@ -415,6 +417,7 @@ def test_interval_categories_share_one_read_and_preserve_original_ids():
         v.set_category_visible("sleep", "B", False)
         draw(v)
         assert sleep.lanes == 2 and sleep.graphic.indices.buffer.draw_range == (0, 2)
+        assert sleep.bands is data and sleep.graphic is mesh
         assert "state   B" not in signal.describe(5, 0)
         assert sleep.track.neighbor(1, True) == 8 and sleep.track.interval_at(5) is None
         assert "#2" in signal.describe(9, 0)
@@ -429,6 +432,64 @@ def test_interval_categories_share_one_read_and_preserve_original_ids():
         v.group_intervals("sleep", None)
         draw(v)
         assert sleep.track.groups is None and sleep.bands.codes is None
+    finally:
+        v.close()
+
+
+@pytest.mark.parametrize("field", ["label", "category"])
+def test_shift_hover_tints_one_epoch_across_all_time_plots(field, monkeypatch):
+    # The floating readout can cover the background pixels we want to compare.
+    monkeypatch.setattr(imgui, "set_tooltip", lambda text: None)
+    bouts = nap.IntervalSet([0, 3, 6], [2, 4, 8], metadata={field: ["A", "B", "A"]})
+    flat = nap.Tsd(t=np.arange(11), d=np.zeros(11))
+    v = viz.show({"first": flat, "bouts": bouts, "last": flat}, center=5, span=8)
+    try:
+        v.show("bouts")
+        draw(v)
+        first, panel, last = v.time_panels
+        assert panel.track.groups.names == ("A", "B") and panel.lanes == 1
+        reads = log_reads(v)
+        _, top, w, h = panel.subplot.viewport.rect
+        # Sample above the bands, clear of the legend and outline.
+        ys = [50, round(top + 25), round(last.subplot.viewport.rect[1] + 50)]
+        xs = [round(w * (t - 1) / 8) for t in (1.5, 2.5, 3.5, 7)]
+
+        def pixels(x=None, y=None):
+            # Sample beside the shared vertical Shift guide.
+            if x is not None:
+                point(v, x + 10, y)
+            return np.asarray(v.figure.canvas.draw())[ys, :, :3][:, xs]
+
+        middle = top + h / 2
+        plain = pixels(xs[1], middle)  # gap
+        np.testing.assert_array_equal(pixels(xs[0], middle), plain)
+        send(v, "key_down", key="Shift", modifiers=("Shift",))
+        a = pixels()  # starts offscreen
+        assert (a[:, 0, 1] > plain[:, 0, 1]).all()
+        assert (a[:, 0, 1] > a[:, 0, 0]).all()  # green Set2 swatch
+        np.testing.assert_array_equal(a[:, 1:], plain[:, 1:])
+        send(v, "key_up", key="Shift")
+        np.testing.assert_array_equal(pixels(), plain)
+        v.group_intervals("bouts", field, separate=True)
+        draw(v)
+        send(v, "key_down", key="Shift", modifiers=("Shift",))
+        y0, y1 = [top + h * np.mean(panel.primary.edges(code)) for code in (0, 1)]
+        np.testing.assert_array_equal(pixels(xs[1], y0), plain)
+        np.testing.assert_array_equal(pixels(xs[2], y0), plain)
+        b = pixels(xs[2], y1)
+        assert (b[:, 2, 0] > b[:, 2, 1]).all()  # orange Set2 swatch
+        np.testing.assert_array_equal(b[:, [0, 1, 3]], plain[:, [0, 1, 3]])
+        v.set_category_visible("bouts", "B", False)
+        np.testing.assert_array_equal(pixels(xs[2], middle), plain)
+
+        # The automatic overlay is a thin strip while the interval panel is open.
+        _, y, _, height = first.subplot.viewport.rect
+        np.testing.assert_array_equal(pixels(xs[0], y + height - 12), plain)
+        strip = pixels(xs[0], y + height - 3)
+        np.testing.assert_array_equal(strip, a)
+        send(v, "key_up", key="Shift")
+        np.testing.assert_array_equal(pixels(xs[0], y + height - 3), plain)
+        assert not reads
     finally:
         v.close()
 

@@ -62,6 +62,8 @@ uv run --locked examples/sleep_behavior.py
 
 At the opening cursor (300 s), the animal is in REM and resting in the nest. Point at **Sleep** and press **N** to reach NREM at 318 s. Move the pointer to **Behavior** and press **N** again. Rest continues until exploration starts at 362 s.
 
-![Sleep and behavior intervals grouped by stage and action over ten minutes.](../docs/images/sleep-behavior.png)
+**Sleep** shows every stage in one row. **Behavior** has one row per action. Hold **Shift** over the NREM epoch at 432 s to shade the same 79 seconds across both panels.
 
-Right-click the **Rest** bout at 300 s and choose **Fit interval** to see all 98 seconds. Press **R** to restore the ten-minute window. Click **Behavior** and try **View → Single row**, then **Color by → Field → location**. The [interval controls](../docs/viewer.md#interval-categories) let you keep the action labels while changing the colors.
+![The NREM epoch from 425 to 504 seconds is shaded across Sleep and all four Behavior rows.](../docs/images/sleep-behavior.png)
+
+Right-click the **Rest** bout at 300 s and choose **Fit interval** to see all 98 seconds. Press **R** to restore the ten-minute window. Click **Behavior** and try **View → Single row**, then **Color by → Field → location**. The [interval controls](../docs/viewer.md#interval-categories) let you keep the action labels and filter by action while coloring by location.

@@ -38,7 +38,7 @@ INPUT = "pointer_move", "pointer_down", "wheel", "key_down", "char", "resize"  #
 def _height(panel):
     """A row of intervals or one event train starts slim."""
     if panel.track.kind == "intervals":
-        # Split categories inside the panel. They never resize neighboring plots.
+        # Splitting categories never resizes neighboring plots.
         return 0.3 * len(panel.interval_layers)
     if panel.track.kind == "events" and len(panel.track.labels) == 1:
         return 0.5
@@ -97,7 +97,9 @@ def frame_step(videos, center, forward):
 class Viewer:
     """One shared clock in seconds. All graphics updates happen in the draw loop."""
 
-    def __init__(self, objects, *, center, span, theme="dark", scales=False, units=None):
+    def __init__(
+        self, objects, *, center, span, theme="dark", scales=False, units=None, guides=None
+    ):
         if not isinstance(objects, Mapping) or not objects:
             raise TypeError("Pass a nonempty mapping of names to Pynapple objects or videos")
         if len({str(k) for k in objects}) < len(objects):
@@ -115,6 +117,7 @@ class Viewer:
         }
         self._theme = theme
         self.palette = palette(theme)
+        self.guides = guides if guides is not None else ("bars" if scales else "none")
         filmed = [(v.t[0], v.t[-1]) for v in videos.values()]
         bounds = [t.bounds for t in self.tracks if t.bounds is not None] + filmed
         if not bounds:
@@ -178,11 +181,30 @@ class Viewer:
         self._decoders = {k: Decoder(v) for k, v in videos.items()}
         self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="viz")
         self.controls = Controls(self)
-        self.scales = bool(scales)  # a time scale and one amplitude scale per trace plot
         self.figure.canvas.add_event_handler(self._on_close, "close")
         self.figure.canvas.add_event_handler(self._on_input, *INPUT)
         self.figure.add_animations(self._animate)
         self.figure.show(autoscale=False, axes_visible=False)
+
+    @property
+    def guides(self):
+        """In-plot guides for this figure: 'none', 'bars' or 'axes'."""
+        return self._guides
+
+    @guides.setter
+    def guides(self, mode):
+        if mode not in ("none", "bars", "axes"):
+            raise ValueError("guides must be 'none', 'bars' or 'axes'")
+        self._guides = mode
+
+    @property
+    def scales(self):
+        """Whether scale bars are active. Kept for callers using the boolean API."""
+        return self.guides == "bars"
+
+    @scales.setter
+    def scales(self, visible):
+        self.guides = "bars" if visible else "none"
 
     @property
     def theme(self):
@@ -250,9 +272,16 @@ class Viewer:
         self._touched = perf_counter()
         self._arrange()
 
-    def _move(self, view, neighbor):
-        a, b = self._order.index(view), self._order.index(neighbor)
-        self._order[a], self._order[b] = neighbor, view
+    def _move(self, view, index):
+        """Insert at a visible group index, leaving hidden and other views in place."""
+        group = self.tiles if view in self.tiles else self.time_panels
+        if group.index(view) == index:
+            return
+        ordered = group.copy()
+        ordered.remove(view)
+        ordered.insert(index, view)
+        replacements = dict(zip(group, ordered))
+        self._order = [replacements.get(item, item) for item in self._order]
         self._relayout()
 
     def reset_layout(self):
@@ -315,7 +344,7 @@ class Viewer:
         return panel
 
     def layer_issue(self, panel, source, kind=None):
-        """Explanation for a disabled Add layer item, or None if compatible."""
+        """Return the reason a layer is incompatible, or None if it can be added."""
         return self.layer_option(panel, source, kind)[1]
 
     def layer_option(self, panel, source, kind=None):
@@ -428,7 +457,7 @@ class Viewer:
         dest.selected = layer.name
 
     def group_intervals(self, source, field=None, *, separate=False):
-        """Choose one category for labels, filters and optional rows across placements."""
+        """Choose one label per epoch, optionally displaying each category on its own row."""
         panel = self._panel(source, "intervals")
         track = panel.track
         current = track.groups.field if track.groups else None
@@ -462,7 +491,7 @@ class Viewer:
         """Filter one interval category across all placements and navigation."""
         groups = self._panel(source, "intervals").track.groups
         if groups is None:
-            raise ValueError("Group the interval set by a field first")
+            raise ValueError("Choose an interval category field first")
         self._set_category_visible(groups, groups.code_for(category), visible)
 
     def _set_category_visible(self, groups, code, visible):
@@ -790,8 +819,6 @@ class Viewer:
         )
 
     def _animate(self, figure):
-        from .views import TIME_BAR, time_bar_host
-
         if self._closed:
             return
         # Let a playback request complete before sampling the clock again. Seeks
@@ -807,11 +834,10 @@ class Viewer:
                     panel.refit()
         for camera in self.cameras.values():
             camera.sync(self.center)
-        host = time_bar_host(self.time_panels, self.scales)
         for panel in self.time_panels:
             panel.subplot.x_range = (self.offset - self.span / 2, self.offset + self.span / 2)
             if panel.interval_layers:
-                panel.resize_bands(TIME_BAR + 10 if panel is host else 0)
+                panel.resize_bands()
         # Draw less often while idle. The first frame after a rest is up to 50 ms late.
         busy = self.playing or self._pending is not None or perf_counter() - self._touched < 1
         fps = FPS if busy else IDLE_FPS
@@ -820,13 +846,21 @@ class Viewer:
             self.figure.canvas.set_update_mode("ondemand", max_fps=fps)
 
 
-def show(objects, *, center, span, theme="dark", scales=False, units=None):
+def show(objects, *, center, span, theme="dark", scales=False, units=None, guides=None):
     """Show named Pynapple objects and videos. Times are in seconds.
 
-    Choose a dark or light theme. Set scales=True for the time and amplitude
-    scale bars. Optional units map trace names to labels without rescaling data.
+    Choose a dark or light theme. Guides ('none', 'bars' or 'axes') override
+    scales=True, the shorthand for bars. Units label traces without rescaling data.
     """
-    return Viewer(objects, center=center, span=span, theme=theme, scales=scales, units=units)
+    return Viewer(
+        objects,
+        center=center,
+        span=span,
+        theme=theme,
+        scales=scales,
+        units=units,
+        guides=guides,
+    )
 
 
 def run():

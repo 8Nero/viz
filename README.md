@@ -45,11 +45,12 @@ Press **Space** to play, drag to pan, scroll to zoom and hold **Shift** to inspe
 
 | Task | Control |
 |---|---|
-| [Arrange panels](docs/viewer.md#panel-layout) | Drag dividers to resize. Use **Layout** to reorder, **×** to hide and **+** to restore. |
+| [Arrange panels](docs/viewer.md#panel-layout) | Drag the six-dot grip to an amber edge to reorder. Drag dividers to resize. Use **×** to hide and **+** to restore. |
 | [Compare channels](docs/viewer.md#image) | Choose **View → Image** for a time-by-channel grid or **Traces** for individual signals. |
 | [Follow a path](docs/viewer.md#trajectory) | Choose **View → Trajectory** and select the X and Y columns. |
-| [Adjust scales and colors](docs/viewer.md#scale-row-order-and-color) | Use **Scale** for shared or per-row fits, **Color by** for colormaps and **S** for scale bars. |
-| [Overlay data](docs/viewer.md#layers-on-a-shared-timeline) | Open **Layers** to add a trace or shade several plots with the same intervals. |
-| [Inspect intervals](docs/viewer.md#interval-categories) | Choose **Category** to label bands. Right-click a band to fit it. |
+| [Read values](docs/viewer.md#reading-scales) | Press **S** for scale bars or **A** for boxed axes. Hold **Shift** to highlight a channel and read its sample. |
+| [Adjust scales and colors](docs/viewer.md#scale-row-order-and-color) | Use **Scale** for shared or per-row fits and **Color by** for colormaps. |
+| [Overlay data](docs/viewer.md#layers-on-a-shared-timeline) | Drag the grip to a teal panel center to add a layer, or use **Layers**. |
+| [Inspect intervals](docs/viewer.md#interval-categories) | Choose **Category** to label bands. Shift-hover a band to shade its time span across plots. Right-click to fit it. |
 
 Run `uv run --locked pytest -q -rs` for all checks. The [test guide](docs/viewer.md#testing) lists CPU-only tests and offscreen GUI checks.

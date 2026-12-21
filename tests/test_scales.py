@@ -4,7 +4,29 @@ import math
 
 import pytest
 
-from viz.scales import TraceScale, duration, nice_distance
+from viz.scales import TraceScale, duration, nice_distance, ticks
+
+
+def test_ticks_stay_on_session_time_at_high_zoom():
+    center = 40000.0
+    pairs = list(ticks(center, 0.001, 1000, 76))
+    assert (500, "40000.0000") in pairs
+    assert len({label for _, label in pairs}) == len(pairs)
+    for x, label in pairs:
+        assert float(label) - center == pytest.approx((x - 500) * 1e-6, abs=1e-10)
+    shifted = {s: x for x, s in ticks(center + 0.00002, 0.001, 1000, 76)}
+    assert shifted["40000.0000"] == pytest.approx(480)
+    assert not list(ticks(0, 1, 40, 76))
+
+
+def test_y_ticks_use_data_values_at_the_drawn_positions():
+    scale = TraceScale.fixed(90, 110)
+    for gain in (0.5, 1, 4):
+        scale.gain = gain
+        marks = list(ticks(scale.center, scale.spacing, 240, 40))
+        assert len(marks) >= 4
+        for offset, label in marks:
+            assert scale.screen_y(float(label), 120, 240) == pytest.approx(240 - offset)
 
 
 @pytest.mark.parametrize(

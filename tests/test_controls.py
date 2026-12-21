@@ -21,6 +21,130 @@ def search(viewer, widgets, query):
     draw(viewer)
 
 
+def move_panel(viewer, widgets, view, x, y, *, cancel=False):
+    left, top, width, height = view.subplot.viewport.rect
+    point(viewer, left + width / 2, top + height / 2)
+    a, b = widgets[icons.ICON_FA_GRIP_VERTICAL]
+    start = {"x": (a.x + b.x) / 2, "y": (a.y + b.y) / 2}
+    point(viewer, **start)
+    send(viewer, "pointer_down", **start, button=1, buttons=(1,))
+    assert viewer.controls._moving is view
+    order = viewer._order.copy()
+    send(viewer, "pointer_move", x=x, y=y, button=0, buttons=(1,))
+    assert viewer._order == order
+    if cancel:
+        send(viewer, "key_down", key="Escape")
+        send(viewer, "key_up", key="Escape")
+    send(viewer, "pointer_up", x=x, y=y, button=1, buttons=())
+    draw(viewer)
+    assert viewer.controls._moving is None
+
+
+def test_grip_inserts_without_seeking_or_moving_hidden_panels(widgets):
+    objects = {name: nap.Tsd(t=[0, 1, 2], d=[1, 2, 1]) for name in "abcd"}
+    objects["epochs"] = nap.IntervalSet(0.25, 1.5)
+    v = viz.show(objects, center=1, span=2)
+    try:
+        v.hide("b")
+        draw(v)
+        a, b, c, d, epochs = v.panels
+        window, reads = v.window, log_reads(v)
+        move_panel(v, widgets, a, 200, 735, cancel=True)
+        assert v.time_panels == [a, c, d]
+        move_panel(v, widgets, a, 200, 735)
+        assert v.time_panels == [c, d, a] and v._order[1] is b
+        assert c.shade.visible and a.shade is None and not epochs.visible
+        move_panel(v, widgets, a, 250, 40)
+        assert v.time_panels == [a, c, d] and a.shade.visible
+        assert v.window == window and not reads
+    finally:
+        v.close()
+
+
+def test_grip_center_adds_one_layer_and_keeps_both_panels(widgets):
+    a = nap.Tsd(t=[0, 1, 2], d=[1, 2, 1])
+    b = nap.Tsd(t=[0, 1, 2], d=[0, 1, 3])
+    v = viz.show({"a": a, "b": b}, center=1, span=2, units={"a": "V"})
+    try:
+        draw(v)
+        source, dest = v.time_panels
+        window, reads = v.window, log_reads(v)
+        move_panel(v, widgets, source, 500, 580, cancel=True)
+        assert "a" not in dest.layers
+        move_panel(v, widgets, source, 500, 580)
+        layer = dest.layers["a"]
+        assert layer.data is source.primary.data and dest.unit == "V"
+        move_panel(v, widgets, source, 500, 580)
+        assert dest.layers["a"] is layer
+        v.set_layer_visible("b", "a", False)
+        move_panel(v, widgets, source, 500, 580)
+        assert layer.enabled and v.time_panels == [source, dest]
+        assert v.window == window and not reads
+    finally:
+        v.close()
+
+
+def test_center_drop_checks_units_and_pins_automatic_bands(widgets):
+    data = {
+        "a": nap.Tsd(t=[0, 2], d=[2, 3]),
+        "b": nap.Tsd(t=[0, 2], d=[4, 6]),
+        "trials": nap.IntervalSet(0.2, 1.3),
+    }
+    v = viz.show(data, center=1, span=2, units={"a": "V", "b": "Hz"})
+    try:
+        v.show("trials")
+        draw(v)
+        a, b, trials = v.time_panels
+        _, y, _, h = b.subplot.viewport.rect
+        move_panel(v, widgets, a, 300, y + 0.6 * h)
+        assert "a" not in b.layers and v.time_panels == [a, b, trials]
+        move_panel(v, widgets, trials, 300, y + 0.5 * h)
+        assert "trials" not in a.layers and not b.layers["trials"].automatic
+        assert trials.visible and b.layers["trials"].data is trials.primary.data
+    finally:
+        v.close()
+
+
+def test_single_trace_menu_only_offers_usable_controls(widgets):
+    trace = nap.Tsd(t=[0, 1, 2], d=[0, 1, 2])
+    objects = {"voltage": trace, "rate": trace, "trials": nap.IntervalSet(0.2, 0.8)}
+    v = viz.show(objects, center=1, span=2, units={"voltage": "V", "rate": "Hz"})
+    try:
+        draw(v)
+        sliders(v, widgets, "Layers")
+        assert "Scale" in widgets and "Scale    Shared" not in widgets
+        assert "Add layer" not in widgets  # rate is incompatible and trials already present
+        assert "trials categories" not in widgets
+        menu(v, widgets, "trials colors", "Field", "Duration")
+        assert v.views["trials"].interval_colors.limits == pytest.approx((0.6, 0.6))
+    finally:
+        v.close()
+
+
+def test_grip_reorders_tiles_and_moves_the_row_as_one(widgets):
+    frame = nap.TsdFrame(t=[0, 1, 2], d=[[1, 100], [2, 102], [3, 101]])
+    v = viz.show(dict.fromkeys("abc", frame), center=1, span=2)
+    try:
+        a, b, c = v.panels
+        for p in (a, b):
+            v.set_state_space(p.name, 0, 1)
+        draw(v)
+        position = a.subplot.camera.local.position.copy()
+        window, reads = v.window, log_reads(v)
+        move_panel(v, widgets, a, 1200, 110)
+        assert v.tiles == [b, a]
+        move_panel(v, widgets, a, 420, 730)
+        assert v.spatial_below and c.subplot.frame.rect[1] == 0 and v.tiles == [b, a]
+        move_panel(v, widgets, b, 500, 20)
+        assert not v.spatial_below and v.tiles == [b, a]
+        move_panel(v, widgets, c, 200, 30)
+        assert v.spatial_below and c.subplot.frame.rect[1] == 0
+        np.testing.assert_allclose(a.subplot.camera.local.position, position)
+        assert v.window == window and not reads
+    finally:
+        v.close()
+
+
 def test_resize_reorder_and_maximize_keep_time_and_hidden_views(widgets):
     objects = {
         "a": nap.Tsd(t=[0, 1, 2], d=[1, 2, 1]),
@@ -63,6 +187,31 @@ def test_resize_reorder_and_maximize_keep_time_and_hidden_views(widgets):
         assert v.time_panels == [a, b] and a.shade.visible and not trials.visible
         assert b.subplot.frame.rect[1] == pytest.approx(original)
         assert v.window == window and a.primary.data is loaded and not reads
+    finally:
+        v.close()
+
+
+@pytest.mark.parametrize("mode", ["shared", "independent"])
+def test_lock_holds_fit_across_large_peaks_but_allows_gain(mode):
+    data = nap.TsdFrame(t=[0, 1, 2, 3], d=[[1, 0], [2, 4], [100, 400], [200, 800]])
+    v = viz.show({"signal": data}, center=0.5, span=1)
+    try:
+        v.set_scale("signal", mode, locked=True)
+        draw(v)
+        panel = v.panels[0]
+
+        def ranges():
+            return [(panel.scale.row(i).center, panel.scale.row(i).span) for i in (0, 1)]
+
+        opening = ranges()
+        spacing = panel.scale.row(0).spacing
+        v.seek(2.5)
+        draw(v)
+        assert ranges() == opening
+        panel.amplitude(1)
+        assert ranges() == opening and panel.scale.row(0).spacing == spacing / 2
+        v.set_scale("signal", mode, locked=False)
+        assert all(after[1] > before[1] for after, before in zip(ranges(), opening))
     finally:
         v.close()
 
@@ -286,10 +435,12 @@ def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypa
         gain = "Adjust amplitude over a trace"
         jump = "Previous or next interval or event"
         assert shortcuts() & {frame, gain, jump} == {jump}
+        assert "Drag to move a panel. Esc cancels" not in shortcuts()
         v.show("East")
         v.show("Compass")
         v.hide("Pulses")
         assert shortcuts() & {frame, gain, jump} == {frame}
+        assert "Drag to move a panel. Esc cancels" in shortcuts()
         v.set_traces("Compass")
         assert shortcuts() & {frame, gain, jump} == {frame, gain}
         v.set_layer_visible("Compass", "Compass", False)
