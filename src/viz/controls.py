@@ -16,6 +16,7 @@ from fastplotlib.ui import ImguiWindow
 
 from . import theme
 from .probe_window import ProbeWindow, drag_total
+from .scales import visible_time
 from .theme import u32
 from .views import LABEL, PLATE, TIME_BAR, time_bar_host, timeline
 
@@ -1822,6 +1823,8 @@ class Controls(ImguiWindow):
             self._toggle()
         imgui.same_line(0, 4)
         self._time()
+        imgui.same_line()
+        self._span()
         # Anything but the default shows in the accent. Click it to go back.
         accent = self.colors.accent_text
         if viewer.speed != 1:
@@ -1835,9 +1838,12 @@ class Controls(ImguiWindow):
             if self._icon(icons.ICON_FA_REPEAT, tip, accent):
                 self._loop()
         imgui.same_line(0, 12)
-        width = imgui.get_content_region_avail().x - 9
+        width = imgui.get_content_region_avail().x - 9 - ICON[0]
         if width >= 40:
             self._overview(width)
+            imgui.same_line(0, 9)
+        if self._icon("?###help", self._tips["help"], self.colors.hint):
+            self._help()
         imgui.end()
         imgui.pop_style_var()
 
@@ -1953,6 +1959,17 @@ class Controls(ImguiWindow):
             self._editing = self._focus = True
         elif imgui.is_item_active() and io.mouse_delta.x:
             viewer.seek(viewer.center + io.mouse_delta.x * viewer.span / viewer.pixels)
+
+    def _span(self):
+        """Show the visible time in a fixed width, so the strip never moves."""
+        left, top = imgui.get_cursor_screen_pos()
+        imgui.dummy((imgui.calc_text_size("00.0 min").x + 12, ICON[1]))
+        imgui.set_item_tooltip("Visible time")
+        imgui.get_window_draw_list().add_text(
+            (left + 6, top + (ICON[1] - FONT_SIZE) / 2),
+            u32(self.colors.hint),
+            visible_time(self.viewer.span),
+        )
 
     def _overview(self, width):
         """Draw the whole recording as a rail: its gaps, the loop, the window and the cursor."""

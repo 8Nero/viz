@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from viz.scales import TraceScale, duration, nice_distance, number, ticks
+from viz.scales import TraceScale, duration, nice_distance, number, ticks, visible_time
 
 
 def test_ticks_stay_on_session_time_at_high_zoom():
@@ -45,6 +45,23 @@ def test_time_bar_rounds_down_and_labels_the_distance(limit, distance, label):
     rounded = nice_distance(limit)
     assert rounded == pytest.approx(distance)
     assert duration(rounded) == label
+
+
+@pytest.mark.parametrize(
+    "span, text",
+    [
+        (0.25, "250 ms"),
+        (0.99961, "1 s"),
+        (10, "10 s"),
+        (13.3333, "13.3 s"),
+        (120, "2 min"),
+        (5400, "90 min"),
+        (42_400, "11.8 h"),
+        (5e6, "1390 h"),
+    ],
+)
+def test_visible_time_takes_three_digits(span, text):
+    assert visible_time(span) == text
 
 
 @pytest.mark.parametrize(

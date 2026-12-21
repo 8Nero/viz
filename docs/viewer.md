@@ -27,7 +27,7 @@ Each panel shows its name at the top left. The bottom bar holds the **+** menu, 
 
 Press **T** to switch between the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes.
 
-- **Time.** The amber line at the center of the plots is the cursor. The bar shows its time in seconds. Drag the time to scrub. Double-click it to type an exact value, then press Enter. The digits shown follow the zoom.
+- **Time.** The amber line at the center of the plots is the cursor. The bar shows its time in seconds. Drag the time to scrub. Double-click it to type an exact value, then press Enter. The digits shown follow the zoom. The grey text beside it is the visible time.
 - **Strip.** The rail spans the whole recording and breaks where nothing was recorded. The grey thumb is the visible window and the amber tick is the cursor. Click or drag to move there.
 - **Plots.** Drag a time plot to pan, scroll to zoom around the pointer and double-click to recenter. Dragging or scrolling over video or a [trajectory](#trajectory) moves only that spatial camera.
 - **Corner tools.** Click the panel name or hover and click the sliders to open settings. With multiple panels you can [drag the grip](#panel-layout) or maximize a panel. Videos offer **Fit camera** and optional [pose controls](#video-pose-overlays).
@@ -36,7 +36,7 @@ Press **T** to switch between the [dark](images/viewer-dark.png) and [light](ima
 - **+ menu.** Click a name to hide or restore a panel. Shown views have a check mark, and hidden ones are dimmed. Hover for the Python type. The same menu controls playback speed, looping, [guides](#reading-scales), theme and reset.
 - **Search.** Lists of more than 12 columns, axis choices or interval categories have a search field. Type any part of a label, in either case. Searching only narrows the list. Checkboxes still act on the original items, and **Show all** restores the full selection even during a search.
 
-A speed other than 1× and an active loop appear in the bar in amber. Click either one to clear it. Press **?** to see the available shortcuts. Frame stepping appears with visible cameras, gain with visible traces, and jumps with an event or interval target.
+A speed other than 1× and an active loop appear in the bar in amber. Click either one to clear it. Press **?**, or click it at the right end of the bar, to see the available shortcuts. Frame stepping appears with visible cameras, gain with visible traces, and jumps with an event or interval target.
 
 | Key | Action |
 |---|---|

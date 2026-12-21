@@ -58,6 +58,15 @@ def duration(seconds):
     return f"{seconds / 1e-6:g} µs"
 
 
+def visible_time(span):
+    """Three digits for the bar, in minutes from 2 min and in hours from 2 h."""
+    span = float(f"{span:.3g}")
+    for unit, size in (("h", 3600), ("min", 60)):
+        if span >= 2 * size:
+            return f"{float(f'{span / size:.3g}'):g} {unit}"  # 1390 h, not 1.39e+03 h
+    return duration(span)
+
+
 @dataclass
 class TraceScale:
     """The raw value at a row's midpoint and the range one row represents."""

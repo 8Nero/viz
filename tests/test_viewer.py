@@ -227,6 +227,29 @@ def test_bar_scrubs_and_takes_exact_times(widgets):
         viewer.close()
 
 
+def test_bar_shows_the_visible_time_beside_a_steady_strip_and_opens_the_key_list(widgets):
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
+    try:
+
+        def visible_time():
+            draw(viewer)
+            left, strip = (widgets[name] for name in ("##drag_Time", "##overview"))
+            x, y = int(left[1].x), int(left[0].y)
+            image = np.asarray(viewer.figure.canvas.draw())[y : y + 22, x : int(strip[0].x) - 6]
+            return image.copy(), tuple(strip[0])
+
+        ten, strip = visible_time()
+        viewer.seek(100, span=0.25)
+        quarter, moved = visible_time()
+        assert np.ptp(ten[..., 0]) > 50 and (ten != quarter).any()
+        assert moved == strip
+        for shown in (True, False):
+            click(viewer, widgets["?"])
+            assert viewer.controls.help is shown
+    finally:
+        viewer.close()
+
+
 def test_drag_pans_by_its_whole_distance_from_the_plot_where_it_began():
     frame = nap.TsdFrame(t=[0, 100], d=[[0, 0], [1, 1]])
     trace = nap.Tsd(t=[0, 100], d=[0, 1])
