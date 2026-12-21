@@ -60,6 +60,20 @@ def test_switching_preserves_time_trace_settings_and_band_placement(features):
         v.close()
 
 
+def test_hiding_the_maximized_automatic_row_restores_the_layout(features):
+    v = viz.show({"path": features, "epochs": nap.IntervalSet(1, 8)}, center=3.5, span=4)
+    try:
+        v.set_state_space("path", "first", "second")
+        v.maximize("epochs")
+        draw(v)
+        assert not v.views["path"].visible
+        v.set_traces("path")  # the row was only there because no time plot was left
+        draw(v)
+        assert v.maximized is None and v.views["path"].visible
+    finally:
+        v.close()
+
+
 def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
     now = 0.0
     monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)

@@ -67,6 +67,10 @@ def test_playback_repeats_a_loop(monkeypatch):
         now += 5
         draw(viewer)
         assert viewer.center == 10 and not viewer.playing
+        viewer.play()  # from the end, start over with the loop
+        now += 1
+        draw(viewer)
+        assert viewer.center == 5
     finally:
         viewer.close()
 

@@ -357,6 +357,8 @@ class Viewer:
             # Keep the set accessible when the last time axis becomes a spatial view.
             row = self.views[self._automatic.name]
             row.shown = all(p is row or p.state is not None for p in self.panels)
+            if self.maximized is row and not row.shown:
+                self.maximized = None
         self._move_automatic(first)
 
     def _move_automatic(self, destination):
@@ -820,12 +822,13 @@ class Viewer:
         return frame_step(videos, self.center, forward)
 
     def play(self, speed=1.0):
-        """Play forward at a multiple of real time, restarting at the end."""
+        """Play at a multiple of real time. At the end, restart from the loop or the start."""
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError("Playback speed must be positive and finite")
         if self.start == self.stop:
             return
-        self.seek(self.start if self.center == self.stop else self.center)
+        first = self.loop[0] if self.loop else self.start
+        self.seek(first if self.center == self.stop else self.center)
         self.speed = speed
         self._anchor = perf_counter(), self.center
 
