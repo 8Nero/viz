@@ -1,44 +1,52 @@
-# AGENTS.md
+# Working on viz
 
-`viz` shows Pynapple objects and video on one timeline. Build on `fastplotlib.Figure` with `fastplotlib[imgui]`.
+`viz` displays Pynapple data and timestamped video on one timeline in a `fastplotlib.Figure` with `fastplotlib[imgui]`. Keep this file short. Document the public API, controls and [data flow](docs/viewer.md#how-views-share-time) in the [viewer guide](docs/viewer.md).
 
-## Principles
+## Run and test
 
-- **Minimal GUI.** Keep the data visible. Plots fill the figure, with each view's name in its corner and no axes, gutters or row labels. Use one slim ImGui bar with a `+` menu, corner tools on the view under the pointer and keyboard shortcuts. One key table feeds the key handler, the tooltips, the menu and the `?` overlay. Titles, subplot toolbars and fastplotlib's hover boxes are off. Scale bars are off by default. Use neutral surfaces, one amber accent for the cursor and state, and color only on data. No Qt.
-- **Modular architecture.** The viewer owns time and layout. Adapters select data by time. Views update fastplotlib graphics. Keep Pynapple, decoding and GUI code separate so each can be tested independently.
-- **Interactivity.** Pan, zoom, scrub and play must stay responsive. Reuse graphics, read only what the view needs and keep slow I/O, decoding and expensive reductions off the render thread.
-
-See the [viewer guide](docs/viewer.md) for the API, diagram and caching decisions.
-
-## Implementation rules
-
-- Keep one center and positive span in float64 seconds. Use one `fig.add_animations` callback and elapsed `time.perf_counter()` for playback. Reset the playback anchor on seeks and speed changes. Drag and type times as float64, because ImGui's drag and slider widgets hold float32.
-- Link horizontal pan and zoom across time plots. Ignore camera updates caused by the clock itself. Keep y ranges and image cameras independent. Subtract a nearby origin before casting x to float32. Use the same origin for the cursor and overlays.
-- Respect timestamps and `time_support`. Show gaps and empty windows. Preserve every event, duplicate time and unit ID. For dense traces, keep each pixel bin's extrema in time order, including the last partial bin. Fix the bins to session time so that panning never moves an edge.
-- Start with direct slices. Add a bounded cache when profiling shows repeated reads or reductions are expensive. Let `asyncvideo` buffer video. Coalesce requests and keep one decode in flight per camera. Draw every finished result at its own times, even after a newer seek, so continuous input never starves the display. Mark a view as loading only after it has trailed the cursor for 0.4 s. Report errors and release readers on close. Only the render thread changes graphics. Lower the canvas rate when nothing moves.
-- Hide a view by hiding its scene and laying out the rest. Read only the visible plots. Pack ImGui colors with `theme.u32`, which matches them to pygfx on the sRGB target. Close through `Viewer.quit` from a draw, because closing inside a frame destroys its surface.
-
-## Status and next steps
-
-The editable package lives in [src/viz](src/viz). Keep Pynapple reads in `adapters.py`, video I/O in `video.py`, the clock and layout in `viewer.py`, graphics in `views.py`, scale-bar and gain math in `scales.py`, ImGui controls in `controls.py` and colors in `theme.py`. Import imgui-bundle before fastplotlib so macOS uses one GLFW library. Guard desktop entry points with `if __name__ == "__main__"` for spawned readers.
-
-[proto04.py](proto04.py) opens one [gallery recording](tests/data/README.md) with scales enabled. The viewer supports `Tsd`, `TsdFrame`, `Ts`, `TsGroup`, `IntervalSet` and `viz.Video`. S toggles scale bars, T changes theme and −/+ adjust trace amplitude. × hides a panel and the `+` menu brings it back.
-
-Use [layers](docs/viewer.md#layers-on-a-shared-timeline) for shared-scale traces and interval bands. Keep original source IDs separate from row order, colors and category visibility. For [2D state space](docs/viewer.md#2d-state-space), pair original `TsdFrame` columns before any reduction. Keep spatial cameras independent of time. Share window results and explicitly selected reference epochs, with graphics per placement. The next [planned representation](docs/views-and-layers.md) is a time-by-channel heatmap.
+From the repository root, use Python 3.12+ and uv.
 
 ```sh
 uv sync --locked
-uv run --locked pytest -q
-uv run --locked proto04.py ibl             # 3 cameras, licks and trials
-uv run --locked proto04.py head_direction  # video, units and Isomap
-uv run --locked proto04.py dlc             # video and pose coordinates
-uv run --locked proto04.py lfp             # 16 channels at 1,250 Hz
+uv run --locked pytest -q -rs
+uv run --locked examples/lorenz.py
 ```
 
-Gallery tests skip missing recordings. For offscreen rendering, set `RENDERCANVAS_FORCE_OFFSCREEN=1` before importing fastplotlib. Draw until the window loads. `fig.canvas.draw()` includes ImGui and `fig.export_numpy()` captures the graphics alone.
+Use synthetic data for [examples](examples/README.md) and regression tests. Gallery tests skip missing [recordings](tests/data/README.md) individually. Keep presets in [proto.py](proto.py) and loaders in [tests/data/gallery.py](tests/data/gallery.py). Run a prepared session with `uv run --locked proto.py ibl`.
 
-`proto03.py` still opens the original examples without video. Keep `proto01.py` for scale bars. Importing `proto02.py` runs a large benchmark. Defer `TsdTensor` until its display semantics are clear.
+For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)`](tests/_offscreen.py) to wait for the requested window. In standalone checks, set `RENDERCANVAS_FORCE_OFFSCREEN=1` before importing fastplotlib. `figure.canvas.draw()` includes ImGui. `figure.export_numpy()` captures scene graphics alone. See [testing](docs/viewer.md#testing) for CPU-only and desktop checks.
 
-The [Rerun review](docs/rerun_to_viz.md) gave the overview strip, the keys, the loop and the fixed bins. Open items include the achieved playback rate, Backspace for the previous view and eviction and prefetch once a cache exists.
+## Where changes belong
 
-Keep this guide short and update it as milestones land.
+| Module in [src/viz](src/viz) | Responsibility |
+| --- | --- |
+| `viewer.py` | Shared clock, layout, layer placement and worker scheduling |
+| `adapters.py` | Pynapple slices, metadata, sample selection and reductions |
+| `video.py` | Frame lookup, decoding and reader lifetime |
+| `views.py` | Persistent graphics, cameras and overlays |
+| `scales.py` | Scale bars, trace fits and gain math |
+| `controls.py` | ImGui widgets, pointer gestures and shortcuts |
+| `theme.py` | Palettes and color conversion |
+
+Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard desktop entry points with `if __name__ == "__main__"` because video readers spawn processes.
+
+## Time and data
+
+- Keep timestamps, center and positive span in float64 seconds. Apply drags in Python and type times with `input_double`. Use one `figure.add_animations` callback and elapsed `perf_counter()` time. Reset the playback anchor on seeks and speed changes.
+- Link horizontal pan and zoom across time plots. Ignore camera changes driven by the clock. Keep y ranges and spatial cameras independent. Subtract the loaded window center before casting time coordinates to float32. Align the cursor and overlays to the same origin.
+- Respect `time_support`, gaps and empty windows. Preserve every event, duplicate timestamp, silent unit and original ID through sorting, coloring, filtering and navigation.
+- Anchor pixel bins to session time and include partial bins. Keep dense trace extrema in time order. Share column selections between traces and heatmaps. Leave missing mean or RMS cells transparent.
+- Pair original columns before any reduction for 2D state space. Defer `TsdTensor` support until its display semantics are defined.
+
+## Reads and rendering
+
+- Slice only what visible layers need. Share matching window results and reference epochs. Reuse graphics per placement. Profile before adding a bounded cache.
+- Snapshot read settings for the worker. Keep I/O, decoding and expensive reductions there. Let `asyncvideo` buffer frames and keep one decode in flight per camera.
+- Coalesce seeks but present each completed result at its own time so continuous scrubbing keeps updating the display. Apply results only to placements that still match.
+- Update graphics only on the render thread. Wait 0.4 s before marking a view as loading. Throttle idle draws, surface read errors and release readers on close. Call `Viewer.quit()` from draw callbacks so the surface survives the frame.
+
+## Interface
+
+- Keep plots edge to edge with corner names, hover tools and one slim ImGui bar with a `+` menu. Hide a panel's scene and reflow the others. No Qt.
+- Leave axes, gutters, row labels, titles, built-in toolbars and hover boxes off. Scale bars are opt-in. Use neutral surfaces, amber for cursor and state, and `theme.u32` for ImGui colors.
+- Derive actions from the active representation. Use `controls.KEYS` for dispatch, tooltips, menus and `?`. Give widgets stable IDs independent of user text. Search by label and act on the original column position or category code.

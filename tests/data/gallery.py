@@ -35,7 +35,22 @@ def lfp():
 def dlc():
     folder = ROOT / "dlc"
     pose = nap.load_file(folder / "skeleton.npz")
-    return {"skeleton": pose, "video": Video(folder / "seekable.mp4", pose.t)}
+    # Keep the traces y-up. The original DLC image has its origin at the top left.
+    pixels = pose.copy()
+    y = pixels.columns.str.endswith("_y")
+    pixels[:, y] = 480 - pixels.d[:, y]
+    video = Video(
+        folder / "seekable.mp4",
+        pose.t,
+        pose=pixels,
+        connections=[
+            ("snout", "leftear"),
+            ("snout", "rightear"),
+            ("leftear", "tailbase"),
+            ("rightear", "tailbase"),
+        ],
+    )
+    return {"skeleton": pose, "video": video}
 
 
 def ibl(*, videos_only=False):
@@ -50,5 +65,7 @@ def ibl(*, videos_only=False):
     }
     if not videos_only:
         inputs["licks"] = nap.Ts(t=np.load(folder / "licks.times.npy"))
-        inputs["trials"] = nap.load_file(folder / "trials.npz")
+        # Older prepared files also contain trial metadata. Read only the bounds.
+        with np.load(folder / "trials.npz") as trials:
+            inputs["trials"] = nap.IntervalSet(start=trials["start"], end=trials["end"])
     return inputs

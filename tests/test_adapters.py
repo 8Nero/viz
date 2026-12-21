@@ -132,7 +132,7 @@ def test_state_space_trail_current_only_and_original_labels():
         StateReader(track, "u", "v", reference=True)
 
 
-def test_state_space_slices_only_the_requested_rows_and_columns():
+def logged_values(rows, columns):
     reads = []
 
     class LoggedArray(np.ndarray):
@@ -140,7 +140,11 @@ def test_state_space_slices_only_the_requested_rows_and_columns():
             reads.append(key)
             return super().__getitem__(key)
 
-    values = np.arange(7000).reshape(-1, 7).view(LoggedArray)
+    return np.arange(rows * columns).reshape(rows, columns).view(LoggedArray), reads
+
+
+def test_state_space_slices_only_the_requested_rows_and_columns():
+    values, reads = logged_values(1000, 7)
     frame = nap.TsdFrame(t=np.arange(len(values)), d=values, load_array=False)
     track = Track("data", frame)
     window = Window(834.5, 5, 2)
@@ -205,6 +209,11 @@ def test_dense_bins_ignore_nonfinite_extrema_and_inspect_original_samples():
     assert track.sample_at(result, 0.19, 0) == (0.2, 5)
     assert track.sample_at(result, 0.5, 0) is None
 
+    native = track.read(Window(0.15, 0.3, 100))
+    assert (native.low, native.high) == (1, 8)
+    empty = track.read(Window(0.4, 0.1, 100))
+    assert empty.low > empty.high
+
 
 def test_steps_land_on_recorded_times():
     times = np.array([1.0, 2.0, 2.0, 5.0])
@@ -231,15 +240,6 @@ def test_overview_merges_supports_and_reduces_them_to_columns():
     assert runs(np.empty((0, 2)), 0, 10, 10).shape == (0, 2)
 
 
-def test_visible_range_excludes_nonfinite_values_and_empty_windows():
-    signal = nap.Tsd(t=[0, 1, 2, 3, 4], d=[np.nan, 99, 101, np.inf, -40])
-    track = Track("signal", signal)
-    data = track.read(Window(1.5, 3, 100))
-    assert (data.low, data.high) == (99, 101)
-    empty = track.read(Window(0.5, 0.25, 100))
-    assert empty.low > empty.high
-
-
 def test_subpixel_coverage_stays_separate_by_category():
     starts = np.arange(1000) / 100
     intervals = nap.IntervalSet(
@@ -252,6 +252,102 @@ def test_subpixel_coverage_stays_separate_by_category():
     data = track.read(Window(5, 10, 10))
     np.testing.assert_array_equal(data.paint, [[-5, 5], [-5, 5]])
     np.testing.assert_array_equal(data.paint_codes, [0, 1])
-    track.groups.show(track.support[:, 0], 1, False)
+    # A second field can still give different colors to adjacent pixels in a run.
+    np.testing.assert_array_equal(data.samples, np.r_[0:1000:100, 1:1000:100])
+    track.groups.set_visible(track.groups.code_for(1), False)
     assert track.interval_at(0.011) is None
     assert track.neighbor(0, True) == 0.02
+
+
+def test_native_cells_clip_to_support_and_read_only_selected_columns():
+    values, reads = logged_values(7, 4)
+    start = 1e6
+    frame = nap.TsdFrame(
+        t=start + np.array([0, 1, 2, 5, 6, 7, 8]),
+        d=values,
+        columns=[40, 11, 3, 25],
+        time_support=nap.IntervalSet([start, start + 5], [start + 2, start + 8]),
+        load_array=False,
+    )
+    track = Track("measurements", frame)
+    reader = track.frame_reader((1, 3), "mean")
+    assert not reads
+    data = reader.read(Window(start + 3.5, 5, 100))
+    assert reads == [(slice(1, 5), [1, 3])]
+    np.testing.assert_array_equal(data.times - start, [1, 2, 5, 6])
+    np.testing.assert_array_equal(data.values, [[5, 7], [9, 11], [13, 15], [17, 19]])
+    assert data.cell_at(start + 1.49, 1) == 0
+    assert data.cell_at(start + 1.51, 1) == 1
+    assert data.cell_at(start + 2.01, 0) is None
+    assert data.cell_at(start + 4.99, 0) is None
+    # Even a window between adjacent timestamps can intersect a sample cell.
+    data = reader.read(Window(start + 6.25, 0.1, 10))
+    assert reads[-1] == (slice(4, 5), [1, 3])
+    assert data.cell_at(start + 6.25, 0) == 0 and data.times[0] == start + 6
+
+
+def test_heatmap_bins_are_fixed_finite_and_include_partial_edges(monkeypatch):
+    monkeypatch.setattr("viz.adapters._BLOCK_VALUES", 4)  # split a bin between blocks
+    frame = nap.TsdFrame(
+        t=[0, 0.1, 0.15, 0.5, 0.5, 0.8, 1, 1.05, 1.6],
+        d=[
+            [99, 9],
+            [0, np.inf],
+            [np.nan, np.nan],
+            [-3, 1],
+            [3, 2],
+            [np.inf, 3],
+            [4, -np.inf],
+            [6, 5],
+            [9, 9],
+        ],
+    )
+    track = Track("data", frame)
+    reader = track.frame_reader(None, "mean")
+    data = reader.read(Window(0.6, 1, 2))
+    assert data.times is None
+    np.testing.assert_allclose(data.values, [[0, np.nan], [0, 2], [5, 5]])
+    np.testing.assert_array_equal(data.valid, [[True, False], [True, True], [True, True]])
+    assert data.cell_at(0.12, 1) is None and data.cell_at(0.12, 0) == 0
+    np.testing.assert_allclose(data.bounds, [[0.1, 0.5], [0.5, 1], [1, 1.1]])
+    panned = reader.read(Window(0.7, 1, 2))
+    np.testing.assert_array_equal(panned.bounds[1], data.bounds[1])
+    np.testing.assert_array_equal(panned.values[1], data.values[1])
+    rms = track.frame_reader(None, "rms").read(Window(0.6, 1, 2))
+    np.testing.assert_allclose(
+        rms.values, [[0, np.nan], [3, np.sqrt(14 / 3)], [np.sqrt(26), 5]]
+    )
+    assert np.isinf(frame.d[1, 1])
+    assert reader.read(Window(0.5, 1, 2)).values[-1, 0] == 4
+
+
+def test_irregular_heatmap_leaves_unobserved_bins_empty():
+    frame = nap.TsdFrame(t=[0, 0.15, 0.3, 0.32, 0.44, 0.9], d=[[1], [0], [2], [4], [2], [3]])
+    reader = Track("a", frame).frame_reader(None, "mean")
+    data = reader.read(Window(0.5, 1, 10))
+    np.testing.assert_array_equal(np.flatnonzero(data.valid[:, 0]), [0, 1, 3, 4, 9])
+    assert data.cell_at(0.15, 0) == 1
+    assert data.cell_at(0.3, 0) == 3 and data.values[3, 0] == 3
+    assert data.cell_at(0.53, 0) is None
+    empty = reader.read(Window(5, 1, 10))
+    assert not empty.valid.any() and empty.limits is None
+
+
+def test_frame_selection_preserves_mixed_labels_and_rejects_ambiguous_ones():
+    frame = nap.TsdFrame(t=[0, 1], d=np.arange(8).reshape(2, 4), columns=[5, "x", "x", "5"])
+    track = Track("mixed", frame)
+    assert track.column_indices(None) == (0, 1, 2, 3)
+    assert track.column_indices(["5", 5]) == (3, 0)
+    with pytest.raises(ValueError, match="unambiguous"):
+        track.column_indices(["x"])
+    a = track.frame_reader((3, 0), "mean")
+    b = track.frame_reader((0, 3), "mean")
+    assert a.read_key == b.read_key
+    np.testing.assert_array_equal(a.read(Window(0.5, 1, 50)).values, [[0, 3], [4, 7]])
+
+
+def test_heatmap_pixel_ties_keep_regular_samples():
+    t = 1e6 + np.arange(1001) / 1000
+    frame = nap.TsdFrame(t=t, d=np.arange(len(t))[:, None])
+    data = Track("a", frame).frame_reader(None, "mean").read(Window(1e6 + 0.5, 1, 1000))
+    np.testing.assert_array_equal(data.pixels[:-1], np.arange(1, 1001))

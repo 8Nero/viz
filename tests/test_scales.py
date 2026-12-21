@@ -8,19 +8,20 @@ from viz.scales import TraceScale, duration, nice_distance
 
 
 @pytest.mark.parametrize(
-    "limit, expected", [(0.00075, 0.0005), (0.2, 0.2), (1.9, 1), (20, 20), (6100, 5000)]
+    "limit, distance, label",
+    [
+        (0.00075, 0.0005, "500 µs"),
+        (0.001, 0.001, "1 ms"),
+        (0.2, 0.2, "200 ms"),
+        (0.6, 0.5, "500 ms"),
+        (1.9, 1, "1 s"),
+        (6100, 5000, "5000 s"),
+    ],
 )
-def test_bar_uses_round_distances(limit, expected):
-    assert nice_distance(limit) == pytest.approx(expected)
-
-
-@pytest.mark.parametrize(
-    "seconds, expected",
-    [(0.0001, "100 µs"), (0.0005, "500 µs"), (0.001, "1 ms"), (0.5, "500 ms"), (1, "1 s")]
-    + [(nice_distance(0.6), "500 ms"), (20, "20 s"), (5000, "5000 s")],
-)
-def test_time_bar_names_a_round_duration(seconds, expected):
-    assert duration(seconds) == expected
+def test_time_bar_rounds_down_and_labels_the_distance(limit, distance, label):
+    rounded = nice_distance(limit)
+    assert rounded == pytest.approx(distance)
+    assert duration(rounded) == label
 
 
 def test_single_trace_centers_on_its_values_and_keeps_limits_across_gaps():

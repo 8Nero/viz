@@ -6,12 +6,22 @@ Explore Pynapple signals, events, intervals and timestamped videos together in o
 
 ```sh
 uv sync --locked
-uv run --locked proto04.py ibl
+uv run --locked examples/lorenz.py
 ```
 
-The sync installs [src/viz](src/viz) in editable mode. [Prepare the gallery data](tests/data/README.md) first if the recordings are missing. Other session choices are `head_direction`, `dlc` and `lfp`.
+The sync installs [viz](src/viz) in editable mode. The [example walkthroughs](examples/README.md) use synthetic data and include screenshots.
 
-For a small example without downloads, run this Python script in the synced environment.
+| Run with `uv run --locked` | Explore |
+|---|---|
+| [examples/lorenz.py](examples/lorenz.py) | Two projections of one trajectory, independent trace scales and interval loops |
+| [examples/seismic_array.py](examples/seismic_array.py) | Wave arrivals and missing samples in a heatmap and selected traces |
+| [examples/spectrogram.py](examples/spectrogram.py) | Crossing tones in a waveform and a time-aligned spectrogram |
+| [examples/detectors.py](examples/detectors.py) | Event rasters sorted by angle and measured versus expected photon rates |
+| [examples/sleep_behavior.py](examples/sleep_behavior.py) | Ten minutes of sleep stages and behavior intervals on a shared clock |
+
+For real data, [prepare a gallery session](tests/data/README.md#restore-the-data) and run `uv run --locked proto.py ibl`. Substitute `dlc` for [pose overlays](docs/viewer.md#video-pose-overlays), `head_direction` for video with spikes and a trajectory, or `lfp` for electrode traces.
+
+## Open a viewer from Python
 
 ```python
 import pynapple as nap
@@ -29,10 +39,17 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-Use Space to play, drag to pan, scroll to zoom and hold Shift to inspect. Point at a view and click **×** to hide it, and use the **+** menu in the bar to bring it back. Press **S** for scale bars, **T** for the [light](docs/images/viewer-light.png) or [dark](docs/images/viewer-dark.png) theme and **?** for all shortcuts. The gallery opens with scales visible. See the [viewer guide](docs/viewer.md) for the controls, video input and synchronization.
+## Explore a recording
 
-Open a panel's corner settings to add another trace, shade several plots with the same trials, fit rows independently or sort and color them by metadata. The [layers example](docs/viewer.md#layers-on-a-shared-timeline) runs without gallery files.
+Press **Space** to play, drag to pan, scroll to zoom and hold **Shift** to inspect. **R** restores the opening time window and refits the views. Press **?** for shortcuts or see the [viewer guide](docs/viewer.md).
 
-To follow two columns of a `TsdFrame` as a trajectory, choose **Representation → 2D state space** in its corner settings. The [state-space example](docs/viewer.md#2d-state-space) shows two projections and their traces on one clock. Try `uv run --locked proto04.py head_direction` to see the trajectory alongside video and spikes.
+| Task | Control |
+|---|---|
+| [Arrange panels](docs/viewer.md#panel-layout) | Drag dividers to resize. Use **Layout** to reorder, **×** to hide and **+** to restore. |
+| [Compare channels](docs/viewer.md#image) | Choose **View → Image** for a time-by-channel grid or **Traces** for individual signals. |
+| [Follow a path](docs/viewer.md#trajectory) | Choose **View → Trajectory** and select the X and Y columns. |
+| [Adjust scales and colors](docs/viewer.md#scale-row-order-and-color) | Use **Scale** for shared or per-row fits, **Color by** for colormaps and **S** for scale bars. |
+| [Overlay data](docs/viewer.md#layers-on-a-shared-timeline) | Open **Layers** to add a trace or shade several plots with the same intervals. |
+| [Inspect intervals](docs/viewer.md#interval-categories) | Choose **Category** to label bands. Right-click a band to fit it. |
 
-Run `uv run --locked pytest -q` for all checks. The [test guide](docs/viewer.md#testing) explains how to run the numerical tests without a GPU and how to check the GUI without gallery files.
+Run `uv run --locked pytest -q -rs` for all checks. The [test guide](docs/viewer.md#testing) lists CPU-only tests and offscreen GUI checks.

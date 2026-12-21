@@ -4,11 +4,27 @@ import logging
 import math
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
 from threading import Event
 from time import perf_counter
 
-from .adapters import StateReader, Track, Window, neighbor, runs, union
-from .theme import check_color, palette
+from .adapters import (
+    Categories,
+    StateReader,
+    Track,
+    Window,
+    neighbor,
+    runs,
+    union,
+)
+from .theme import (
+    CYCLIC,
+    HeatmapColors,
+    IntervalColors,
+    check_color,
+    palette,
+    row_palette,
+)
 from .video import Decoder, Video
 
 logger = logging.getLogger(__name__)
@@ -19,31 +35,25 @@ IDLE_FPS = 20.0  # once the clock, the loader and the user have rested for a sec
 INPUT = "pointer_move", "pointer_down", "wheel", "key_down", "char", "resize"  # end a rest
 
 
-def _layout(n_spatial, tracks, lanes=None):
-    """Spatial views share the top row. Time plots span the figure below them."""
-    top = 0
-    rects = []
-    if n_spatial:
-        top = 1 if not tracks else (0.46 if len(tracks) > 1 else 0.56)
-        rects = [(i / n_spatial, 0, 1 / n_spatial, top) for i in range(n_spatial)]
-    # Traces and rasters share the height. A row of intervals or one event train is slim.
-    weights = []
-    for track in tracks:
-        if track.kind == "intervals":
-            weights.append(0.3 * (lanes or {}).get(track, 1))
-        else:
-            weights.append(0.5 if _lone_train(track) else 1.0)
-    scale = (1 - top) / sum(weights) if tracks else 0
-    for i, weight in enumerate(weights):
-        # fastplotlib rejects even a one-ulp overshoot of the bottom edge.
-        height = 1 - top if i == len(weights) - 1 else scale * weight
-        rects.append((0, top, 1, height))
-        top += height
-    return rects
+def _height(panel):
+    """A row of intervals or one event train starts slim."""
+    if panel.track.kind == "intervals":
+        # Split categories inside the panel. They never resize neighboring plots.
+        return 0.3 * len(panel.interval_layers)
+    if panel.track.kind == "events" and len(panel.track.labels) == 1:
+        return 0.5
+    return 1.0
 
 
-def _lone_train(track):
-    return track.kind == "events" and len(track.labels) == 1
+def _spans(weights, ratios):
+    """Allocate fractional lengths. The final edge must be exactly one."""
+    sizes = {item: weight * ratios.get(item, 1) for item, weight in weights.items()}
+    total = sum(sizes.values())
+    start = 0
+    for i, (item, size) in enumerate(sizes.items()):
+        end = 1 if i == len(sizes) - 1 else start + size / total
+        yield item, start, end
+        start = end
 
 
 def _read(requests, decoders, indices, window, cancelled, wait):
@@ -139,7 +149,8 @@ class Viewer:
         # isort: split
         import fastplotlib as fpl
 
-        self.figure = fpl.Figure(rects=_layout(len(videos), self.tracks), size=(1280, 800))
+        # Allocate the subplots first. The initial layout depends on their active layers.
+        self.figure = fpl.Figure(rects=[(0, 0, 1, 1)] * len(objects), size=(1280, 800))
         self.figure.canvas.set_title("viz  |  " + "  /  ".join(map(str, objects)))
         self.figure.remove_imgui_right_click()
         subplots = iter(self.figure)
@@ -158,6 +169,10 @@ class Viewer:
             self.views[track.name].primary.slot = slot
         self._automatic = self.intervals[0] if len(self.intervals) == 1 else None
         self._auto_row = True
+        self.maximized = None
+        self._order = list(self.views.values())
+        self._ratios = {}, {}  # width and height multipliers follow their view
+        self.spatial_below = False
         self._place_automatic()
         self._arrange()
         self._decoders = {k: Decoder(v) for k, v in videos.items()}
@@ -182,37 +197,101 @@ class Viewer:
             view.set_theme(self.palette)
         self.controls.set_theme(self.palette)
 
-    @property
-    def time_panels(self):
-        """Only these visible panels share the horizontal time axis."""
-        return [p for p in self.panels if p.visible and p.state is None]
-
-    @property
-    def spatial_panels(self):
-        """Visible state spaces beside the video cameras."""
-        return [p for p in self.panels if p.visible and p.state is not None]
-
     def _arrange(self):
-        """Share the figure among the visible views."""
-        spatial = [camera for camera in self.cameras.values() if camera.visible]
-        spatial.extend(self.spatial_panels)
-        panels = self.time_panels
-        lanes = {p.track: p.lanes for p in panels if p.track.kind == "intervals"}
-        rects = _layout(len(spatial), [panel.track for panel in panels], lanes)
-        for i, (view, rect) in enumerate(zip((*spatial, *panels), rects)):
-            frame = view.subplot.frame
-            frame.spacing["sides"] = int(i < len(spatial) - 1)
-            frame.rect = rect
+        """Keep time plots full width and cameras and trajectories in a single row."""
+        from .views import Panel
+
+        self.tiles, self.time_panels, self.spatial_panels = [], [], []
+        for view in self._order:
+            visible = view.shown and self.maximized in (None, view)
+            if visible != view.visible:
+                view.set_visible(visible)
+            if not visible:
+                continue
+            if isinstance(view, Panel):
+                if view.state is None:
+                    self.time_panels.append(view)
+                    continue
+                self.spatial_panels.append(view)
+            self.tiles.append(view)
+
+        heights = {panel: _height(panel) for panel in self.time_panels}
+        if self.tiles:
+            # None denotes the entire spatial row, above or below the time plots.
+            share = 0.46 if len(heights) > 1 else 0.56
+            spatial = {None: sum(heights.values()) * share / (1 - share) or 1}
+            heights = heights | spatial if self.spatial_below else spatial | heights
+        self.dividers = {}
+        for panel, y, bottom in self._split(1, heights):
+            if panel is not None:
+                frame = panel.subplot.frame
+                frame.spacing["sides"] = 0
+                frame.rect = (0, y, 1, bottom - y)
+                continue
+            self.tile_bounds = y, bottom
+            for tile, x, right in self._split(0, dict.fromkeys(self.tiles, 1)):
+                frame = tile.subplot.frame
+                frame.spacing["sides"] = int(tile is not self.tiles[-1])
+                frame.rect = (x, y, right - x, bottom - y)
+
+    def _split(self, axis, weights):
+        spans = list(_spans(weights, self._ratios[axis]))
+        for (a, start, pos), (b, _, end) in pairwise(spans):
+            self.dividers[axis, a, b] = start, pos, end
+        return spans
+
+    def _resize(self, divider, bounds, ratios, delta):
+        """Scale just the adjacent pair relative to the start of a drag."""
+        axis, a, b = divider
+        start, pos, end = bounds
+        sizes = self._ratios[axis]
+        sizes[a] = ratios.get(a, 1) * (1 + delta / (pos - start))
+        sizes[b] = ratios.get(b, 1) * (1 - delta / (end - pos))
+        self._touched = perf_counter()
+        self._arrange()
+
+    def _move(self, view, neighbor):
+        a, b = self._order.index(view), self._order.index(neighbor)
+        self._order[a], self._order[b] = neighbor, view
+        self._relayout()
+
+    def reset_layout(self):
+        """Restore the default sizes and order, keeping hidden views and the clock."""
+        self._order = list(self.views.values())
+        self._ratios = {}, {}
+        self.spatial_below = False
+        self.maximized = None
+        self._relayout()
+
+    def maximize(self, name=None):
+        """Fill the figure with one visible view, or restore the layout with None."""
+        view = self.views[str(name)] if name is not None else None
+        if view is not None and not view.shown:
+            raise ValueError("Show the view before maximizing it")
+        self.maximized = view
+        self._arrange()
+        self._present()
 
     def _place_automatic(self):
         """Until explicitly placed, a lone set follows the first visible data plot."""
         if self._automatic is None:
             return
-        first = next((p for p in self.time_panels if p.track is not self._automatic), None)
+        # Maximizing a view must not move the bands to a different plot.
+        first = next(
+            (
+                p
+                for p in self._order
+                if p in self.panels
+                and p.shown
+                and p.state is None
+                and p.track is not self._automatic
+            ),
+            None,
+        )
         if self._auto_row:
             # Keep the set accessible when the last time axis becomes a spatial view.
             row = self.views[self._automatic.name]
-            row.set_visible(all(p is row or p.state is not None for p in self.panels))
+            row.shown = all(p is row or p.state is not None for p in self.panels)
         self._move_automatic(first)
 
     def _move_automatic(self, destination):
@@ -222,7 +301,8 @@ class Viewer:
                 continue
             if panel is destination:
                 if track.name not in panel.layers:
-                    panel.place(track)
+                    layer = panel.place(track, owner=self.views[track.name])
+                    layer.automatic = True
             elif track.name in panel.layers:
                 panel.detach(track.name)
 
@@ -235,40 +315,50 @@ class Viewer:
         return panel
 
     def layer_issue(self, panel, source, kind=None):
-        """Explanation for a disabled Add layer item, also used by the Python API."""
+        """Explanation for a disabled Add layer item, or None if compatible."""
+        return self.layer_option(panel, source, kind)[1]
+
+    def layer_option(self, panel, source, kind=None):
+        """Resolve the placement kind or explain why the source cannot be placed."""
         if panel not in self.panels or panel.state is not None:
-            return "Choose a time panel"
+            return None, "Choose a time panel"
         if source not in self.panels:
-            return "Video needs its own panel"
+            return None, "Video needs its own panel"
         track = source.track
         if track.kind == "intervals":
             if kind not in (None, "bands"):
-                return "Interval sets use kind='bands'"
-            return None
+                return None, "Interval sets use kind='bands'"
+            return "bands", None
         if kind == "bands":
-            return "Only interval sets can be placed as bands"
+            return None, "Only interval sets can be placed as bands"
         if kind not in (None, "trace") or track.kind != "trace":
-            return "Choose a single trace or interval bands"
-        if len(track.labels) != 1 or panel.track.kind != "trace" or len(panel.labels) != 1:
-            return "Both panels must contain a single trace"
+            return None, "Choose a single trace or interval bands"
+        if panel.heatmap:
+            return None, "Image view accepts interval bands"
+        if (
+            len(track.labels) != 1
+            or panel.track.kind != "trace"
+            or len(panel.track.labels) != 1
+        ):
+            return None, "Both panels must contain a single trace"
         unit = self._units.get(track.name)
         if panel.unit and unit and panel.unit != unit:
-            return f"Incompatible units ({panel.unit} and {unit}). Use separate panels"
-        return None
+            return None, f"Incompatible units ({panel.unit} and {unit}). Use separate panels"
+        return "trace", None
 
     def add_layer(self, panel, *, source, kind=None, color=None):
         """Place a single trace or interval bands on an existing time panel once."""
         dest, src = self.views[str(panel)], self.views[str(source)]
-        issue = self.layer_issue(dest, src, kind)
+        kind, issue = self.layer_option(dest, src, kind)
         if issue:
             raise ValueError(issue)
         check_color(color)
         track = src.track
         if track is self._automatic and src is not dest:
             self._move_automatic(dest)
-            self._automatic = None
+            self._pin(dest.layers[track.name])
         if track.name not in dest.layers:
-            if track.kind == "intervals":
+            if kind == "bands":
                 slot = self.intervals.index(track)
             else:
                 used = {
@@ -276,12 +366,22 @@ class Viewer:
                 }
                 slot = next(i for i in range(1, len(used) + 1) if i not in used)
                 dest.unit = dest.unit or self._units.get(track.name, "")
-            dest.place(track, slot)
+            dest.place(track, slot, owner=src)
         if color is not None:
             self.set_layer_color(panel, source, color)
-        if dest.track.kind == "intervals":
+        self._layers_changed(dest)
+
+    def _layers_changed(self, panel):
+        """Only a dedicated interval panel changes height with its layer count."""
+        if panel.track.kind == "intervals":
             self._arrange()
         self._present()
+
+    def _pin(self, layer):
+        """An explicit edit ends automatic placement of the lone interval overlay."""
+        if layer.track is self._automatic and layer is not layer.panel.primary:
+            layer.automatic = False
+            self._automatic = None
 
     def remove_layer(self, panel, source):
         """Remove an overlay without affecting the source or any other placement."""
@@ -289,26 +389,20 @@ class Viewer:
         layer = dest.layers[str(source)]
         if layer is dest.primary:
             raise ValueError("Hide the primary layer or its panel instead")
-        if layer.track is self._automatic:
-            self._automatic = None
+        self._pin(layer)
         dest.detach(layer.name)
         dest.unit = next(
             (self._units[name] for name in dest.layers if self._units.get(name)), ""
         )
-        if dest.track.kind == "intervals":
-            self._arrange()
-        self._present()
+        self._layers_changed(dest)
 
     def set_layer_visible(self, panel, source, visible):
         """Toggle one contributor, including a trace panel's own line."""
         dest = self._panel(panel)
         layer = dest.layers[str(source)]
-        if layer.track is self._automatic and layer is not dest.primary:
-            self._automatic = None
+        self._pin(layer)
         layer.visible = bool(visible)
-        if dest.track.kind == "intervals":
-            self._arrange()
-        self._present()
+        self._layers_changed(dest)
 
     def set_layer_color(self, panel, source, color):
         """Set one line or band's #rrggbb color. None restores the theme color."""
@@ -317,10 +411,11 @@ class Viewer:
         layer = dest.layers[str(source)]
         if layer.track.kind == "events":
             raise ValueError("Event colors belong to individual rows")
+        if layer is dest.heatmap:
+            raise ValueError("Use set_heatmap to choose a value palette")
         if dest.primary is layer and dest.mapping:
-            dest.color_by(None, "categorical", None)
-        if layer.track is self._automatic and layer is not dest.primary:
-            self._automatic = None
+            dest.color_by(None)
+        self._pin(layer)
         layer.custom_color = color
         layer.recolor()
 
@@ -328,28 +423,50 @@ class Viewer:
         """Set the interval layer for loop and jump commands over a time panel."""
         dest = self._panel(panel)
         layer = dest.layers[str(source)]
-        if layer.track.kind != "intervals" or not layer.enabled:
+        if layer.track not in dest.jump_targets:
             raise ValueError("Choose a visible interval layer")
         dest.selected = layer.name
 
     def group_intervals(self, source, field=None, *, separate=False):
-        """Color an interval set by metadata everywhere. Optionally split its row."""
-        track = self._panel(source, "intervals").track
+        """Choose one category for labels, filters and optional rows across placements."""
+        panel = self._panel(source, "intervals")
+        track = panel.track
         current = track.groups.field if track.groups else None
         if current != field:
             track.group_intervals(field)
+            mapping = panel.interval_colors
+            if mapping.categories and mapping.categories.field == field:
+                panel.interval_colors = IntervalColors(mapping.palette)
         if track.groups:
             track.groups.separate = bool(separate)
-        self._arrange()
         self._present()
+
+    def color_intervals(self, source, field=None, *, duration=False, palette=None):
+        """Color all placements by a metadata field, duration or the current category."""
+        panel = self._panel(source, "intervals")
+        track = panel.track
+        if duration and field is not None:
+            raise ValueError("Choose either an interval field or duration")
+        categories = None
+        if field is not None and (track.groups is None or field != track.groups.field):
+            categories = Categories(track.source, field)
+        lengths = track.source.end - track.source.start if duration else None
+        panel.interval_colors = IntervalColors(
+            palette, categories=categories, durations=lengths
+        )
+        for dest in self.time_panels:
+            if panel.name in dest.layers:
+                dest.layers[panel.name].recolor()
 
     def set_category_visible(self, source, category, visible):
         """Filter one interval category across all placements and navigation."""
-        track = self._panel(source, "intervals").track
-        if track.groups is None:
+        groups = self._panel(source, "intervals").track.groups
+        if groups is None:
             raise ValueError("Group the interval set by a field first")
-        track.groups.show(track.support[:, 0], category, visible)
-        self._arrange()
+        self._set_category_visible(groups, groups.code_for(category), visible)
+
+    def _set_category_visible(self, groups, code, visible):
+        groups.set_visible(code, visible)
         self._present()
 
     def show_categories(self, source):
@@ -372,28 +489,67 @@ class Viewer:
     def set_traces(self, panel):
         """Return to the time axis with the original trace settings and layers."""
         dest = self._panel(panel, "trace", spatial=True)
-        if dest.state is not None:
-            dest.set_state(None)
+        if dest.state or dest.heatmap:
+            dest.set_traces()
             self._relayout()
+
+    def set_columns(self, panel, columns=None):
+        """Select TsdFrame columns by original label for Traces and Image. None restores all."""
+        dest = self._panel(panel, "trace")
+        self._select_columns(dest, dest.track.column_indices(columns))
+
+    def _select_columns(self, panel, indices):
+        """The menu already knows source positions, including for duplicate labels."""
+        panel.set_columns(indices)
+        self._present()
+
+    def set_heatmap(
+        self, panel, *, statistic="mean", columns=None, palette="auto", limits=None
+    ):
+        """Show a TsdFrame as time by channel, retaining the panel's selection and bands.
+
+        Choose 'mean' or 'rms' and optionally supply column labels, a palette or
+        fixed (low, high) color limits. Otherwise fit the first finite window.
+        """
+        dest = self._panel(panel, spatial=True)
+        if statistic not in ("mean", "rms"):
+            raise ValueError("Image statistic must be 'mean' or 'rms'")
+        indices = dest.columns if columns is None else dest.track.column_indices(columns)
+        reader = dest.track.frame_reader(indices, statistic)
+        dest.set_heatmap(reader, HeatmapColors(palette, limits))
+        dest.set_columns(indices)
+        self._relayout()
 
     def set_scale(self, panel, mode="shared", *, locked=False, limits=None):
         """Use a shared range, independent stack fits or a fixed (low, high) range."""
-        self._panel(panel, "trace").set_scale(mode, locked, limits)
+        dest = self._panel(panel, "trace")
+        if dest.heatmap:
+            raise ValueError("Use set_heatmap to choose color limits")
+        dest.set_scale(mode, locked, limits)
 
     def refit(self, panel):
-        """Fit the spatial camera or reset the scale of the visible traces."""
+        """Fit the spatial camera, trace amplitude or image colors to the visible data."""
         self._panel(panel, "trace", spatial=True).refit()
 
     def sort_by(self, panel, field, *, descending=False):
         """Order the rows by metadata, or restore source order with field=None."""
         self._panel(panel, "trace", "events").sort_by(field, descending)
 
-    def color_by(self, panel, field, *, mode="categorical", limits=None):
-        """Color rows by categorical, linear or cyclic metadata. None restores defaults."""
-        self._panel(panel, "trace", "events").color_by(field, mode, limits)
+    def color_by(self, panel, field, *, palette=None, mode=None, limits=None):
+        """Color rows by metadata, or restore defaults with field=None.
+
+        A palette determines how to map values. Cyclic palettes default to one
+        turn in radians. Mode-only calls keep the original data-range behavior.
+        """
+        dest = self._panel(panel, "trace", "events")
+        if dest.heatmap:
+            raise ValueError("Image colors apply to values across all rows")
+        if palette in CYCLIC and limits is None:
+            limits = (0, math.tau)
+        dest.color_by(field, row_palette(mode, palette), limits)
 
     def _present(self, refresh=True):
-        # Drop results for representations that changed, including late completions.
+        # Drop results for views that changed, including late completions.
         configured = {key for p in self.panels for key in p.readers(enabled_only=False)}
         for key in self._results.keys() - configured:
             del self._results[key]
@@ -411,9 +567,10 @@ class Viewer:
         view = self.views[str(name)]
         if self._automatic and view.name == self._automatic.name:
             self._auto_row = False
-        if view.visible == visible:
+        if view.shown == visible and self.maximized is None:
             return
-        view.set_visible(visible)
+        self.maximized = None
+        view.shown = visible
         self._relayout()
 
     def hide(self, name):
@@ -572,8 +729,8 @@ class Viewer:
         superseded = self._cancelled.is_set()
         try:
             data, frames = completed.result()
-            for name, (index, pixels) in frames.items():
-                self.cameras[name].update(index, pixels)
+            for name, frame in frames.items():
+                self.cameras[name].update(*frame)
             if self._loaded != self._target:
                 self._results = {k: v for k, v in self._results.items() if k.fixed}
             self._results.update(data)
@@ -633,6 +790,8 @@ class Viewer:
         )
 
     def _animate(self, figure):
+        from .views import TIME_BAR, time_bar_host
+
         if self._closed:
             return
         # Let a playback request complete before sampling the clock again. Seeks
@@ -648,8 +807,11 @@ class Viewer:
                     panel.refit()
         for camera in self.cameras.values():
             camera.sync(self.center)
+        host = time_bar_host(self.time_panels, self.scales)
         for panel in self.time_panels:
             panel.subplot.x_range = (self.offset - self.span / 2, self.offset + self.span / 2)
+            if panel.interval_layers:
+                panel.resize_bands(TIME_BAR + 10 if panel is host else 0)
         # Draw less often while idle. The first frame after a rest is up to 50 ms late.
         busy = self.playing or self._pending is not None or perf_counter() - self._touched < 1
         fps = FPS if busy else IDLE_FPS

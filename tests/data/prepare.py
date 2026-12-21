@@ -17,13 +17,8 @@ def fetch(path, source):
     path.parent.mkdir(exist_ok=True)
     local = path if path.exists() else path.with_name(path.name + ".part")
     if local != path and (not local.exists() or local.stat().st_size < source["bytes"]):
-        subprocess.run(
-            [
-                "curl", "--fail", "--location", "--retry", "3", "--continue-at", "-",
-                "--output", str(local), source["url"],
-            ],
-            check=True,
-        )
+        curl = ["curl", "--fail", "--location", "--retry", "3", "--continue-at", "-"]
+        subprocess.run([*curl, "--output", str(local), source["url"]], check=True)
     with local.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     if digest != source["sha256"]:
@@ -47,32 +42,23 @@ def prepare_video(path):
     """Preserve decoded frames and add frequent keyframes for accurate random access."""
     if path.suffix == ".avi":
         # The head-direction AVI lacks reliable presentation timestamps.
-        options = [
-            "-vf", "setpts=N/(25*TB)", "-g", "25", "-preset", "ultrafast",
-            "-color_range", "pc", "-pix_fmt", "yuvj420p",
-        ]
+        options = ["-vf", "setpts=N/(25*TB)", "-g", "25", "-preset", "ultrafast"]
+        options.extend(["-color_range", "pc", "-pix_fmt", "yuvj420p"])
     else:
         # The original DLC video decodes sequentially but some seeks are corrupt.
         options = ["-g", "30", "-preset", "fast"]
     output = path.with_name("seekable.mp4")
     temporary = output.with_suffix(".part.mp4")
-    subprocess.run(
-        [
-            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-y",
-            "-i", str(path), "-c:v", "libx264", "-crf", "0", *options,
-            "-movflags", "+faststart", str(temporary),
-        ],
-        check=True,
-    )
+    ffmpeg = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-y", "-i", str(path)]
+    codec = ["-c:v", "libx264", "-crf", "0", *options]
+    subprocess.run([*ffmpeg, *codec, "-movflags", "+faststart", str(temporary)], check=True)
     temporary.replace(output)
 
 
 def prepare_trials(path):
-    table = pd.read_parquet(path)
     # The separate intervals_bpod file uses the behavior controller's clock.
-    start = table.pop("intervals_0").to_numpy()
-    end = table.pop("intervals_1").to_numpy()
-    trials = nap.IntervalSet(start=start, end=end, metadata=table)
+    table = pd.read_parquet(path, columns=["intervals_0", "intervals_1"])
+    trials = nap.IntervalSet(start=table["intervals_0"], end=table["intervals_1"])
     trials.save(path.with_name("trials.npz"))
 
 

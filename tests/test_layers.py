@@ -8,7 +8,15 @@ import pynapple as nap
 import pytest
 
 import viz
-from tests._offscreen import draw
+from tests._offscreen import (
+    drag,
+    draw,
+    log_reads,
+    menu,
+    point,
+    send,
+    sliders,
+)
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -25,16 +33,8 @@ def comparison():
         "trials": nap.IntervalSet([0, 7], [6, 9], metadata={"choice": ["left", "right"]}),
     }
     viewer = viz.show(objects, center=4, span=8, units={"raw": "mV"})
-    reads = []
-    for track in viewer.tracks:
-
-        def logged(window, read=track.read, name=track.name):
-            reads.append(name)
-            return read(window)
-
-        track.read = logged
     try:
-        yield viewer, reads
+        yield viewer, log_reads(viewer)
     finally:
         viewer.close()
 
@@ -129,42 +129,23 @@ def test_explicit_destination_replaces_default_and_removal_detaches(comparison):
         v.remove_layer("raw", "raw")
 
 
-def test_claiming_automatic_bands_is_idempotent_and_pins_destination(comparison):
+def test_claiming_automatic_bands_is_idempotent_and_pins_destination(comparison, widgets):
     v, reads = comparison
     draw(v)
     raw, filtered, _, _ = v.panels
     mesh = raw.shade
     reads.clear()
+    sliders(v, widgets, "Layers", "Pin here")
+    v.hide("raw")  # also dismiss the open corner popup
+    widgets.clear()
+    draw(v)
+    assert "Layers" not in widgets and "trials" not in filtered.layers
+    menu(v, widgets, "###menu", "raw")
     v.add_layer("raw", source="trials", kind="bands")
     draw(v)
-    assert raw.shade is mesh and len(raw.layers) == 2
-    v.hide("raw")
-    draw(v)
-    assert "trials" not in filtered.layers and not reads
-
-
-def test_moving_bands_does_not_accumulate_scene_objects(comparison):
-    v, reads = comparison
-    draw(v)
-
-    def sizes():
-        return [
-            (
-                len(p.subplot.scene.children),
-                len(p.subplot.camera.children),
-                len(p.subplot.graphics),
-            )
-            for p in v.panels
-        ]
-
-    initial = sizes()
-    reads.clear()
-    for _ in range(3):
-        v.hide("raw")
-        draw(v)
-        v.show("raw")
-        draw(v)
-    assert sizes() == initial and not reads
+    assert raw.visible and raw.shade is mesh and len(raw.layers) == 2 and not reads
+    v.add_layer("licks", source="trials")
+    assert raw.shade is mesh
 
 
 def test_seek_uses_current_placements_and_keeps_the_completed_origin(comparison):
@@ -208,7 +189,7 @@ def test_seek_uses_current_placements_and_keeps_the_completed_origin(comparison)
         release.set()
 
 
-def test_overlapping_sets_and_interval_navigation():
+def test_overlapping_sets_and_interval_navigation(widgets):
     a = nap.IntervalSet([0, 6], [4, 9], metadata={"stage": ["REM", "wake"]})
     b = nap.IntervalSet([1, 7], [3, 10], metadata={"choice": ["left", "right"]})
     v = viz.show(
@@ -222,16 +203,23 @@ def test_overlapping_sets_and_interval_navigation():
         draw(v)
         info = panel.describe(2, 0)
         assert "stage   REM" in info and "choice   left" in info
-        v.controls._row = panel.track, 0
-        v.select_interval("signal", "trials")
-        v.controls._loop()
+        sliders(v, widgets, "Layers", "Jump and loop", "trials")
+        point(v)
+        send(v, "key_down", key="l")
         assert v.loop == (1, 3)
-        v.controls._jump(1)
+        send(v, "key_down", key="n")
         assert v.center == 7
         v.set_layer_visible("signal", "trials", False)
         assert "choice" not in panel.describe(2, 0)
-        v.controls._jump(-1)
+        send(v, "key_down", key="p")
         assert v.center == 6
+        v.set_layer_visible("signal", "trials", True)
+        v.group_intervals("sleep", "stage")
+        for stage in ("REM", "wake"):
+            v.set_category_visible("sleep", stage, False)
+        widgets.clear()
+        sliders(v, widgets, "Layers")
+        assert "Jump and loop" not in widgets and "sleep categories" in widgets
     finally:
         v.close()
 
@@ -299,7 +287,7 @@ def test_export_contains_both_lines_and_aligned_bands_in_each_theme():
         v.close()
 
 
-def test_independent_fits_sort_and_color_stay_in_source_coordinates():
+def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
     frame = nap.TsdFrame(
         t=[0, 1, 2, 3, 4],
         d=[[100, 20, 0], [104, 30, 1], [102, 40, 2], [500, 30, 4], [502, 50, 5]],
@@ -312,10 +300,10 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates():
         panel = v.panels[0]
         graphic = panel.graphic
         loaded = v._loaded
-        v.set_scale("pose", "independent")
-        v.sort_by("pose", "group")
-        v.color_by("pose", "group")
-        draw(v)
+        sliders(v, widgets, "Scale    Shared", "Per row")
+        sliders(v, widgets, "Sort by", "group")
+        sliders(v, widgets, "Color by", "Field", "group", "Colormap", "viz")
+        assert panel.scale.independent and panel.mapping.field == "group"
         assert v._loaded is loaded and panel.graphic is graphic
         assert list(panel.labels) == ["x", "y", "z"]
         assert "channel   7" in panel.describe(1, 0) and "30" in panel.describe(1, 0)
@@ -349,7 +337,9 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates():
         v.close()
 
 
-def test_metadata_sort_missing_last_and_original_event_identity():
+def test_metadata_sort_missing_last_and_original_event_identity(widgets):
+    from imgui_bundle import icons_fontawesome_6 as icons
+
     group = nap.TsGroup(
         {
             4: nap.Ts(t=[0, 2, 2, 4]),
@@ -378,11 +368,15 @@ def test_metadata_sort_missing_last_and_original_event_identity():
         assert list(panel.labels) == [7, 31, 9, 4]
         np.testing.assert_array_equal(graphic.edge_colors.value[:4], colors)
         assert v._loaded is loaded and graphic is panel.graphic
-        v.controls._row = panel.track, 0
-        v.controls._jump(1)
+        point(v)
+        menu(v, widgets, icons.ICON_FA_SLIDERS, "Color by", "Colormap", "phase")
+        assert panel.mapping.limits == (0, 2 * np.pi)
+        drag(v, 100, 300)
+        point(v)
+        send(v, "key_down", key="n")
         assert v.center == 3
-        v.controls._row = panel.track, 3
-        v.controls._jump(-1)
+        point(v, y=700)
+        send(v, "key_down", key="p")
         assert v.center == 2
         v.theme = "light"
         draw(v)
@@ -473,6 +467,48 @@ def test_interval_field_change_during_read_cannot_relabel_old_codes():
         assert panel.lanes == 2 and len(v._results) == 1
     finally:
         release.set()
+        v.close()
+
+
+def test_interval_color_is_independent_of_window_filter_and_placement():
+    t = np.arange(4) * 2
+    epochs = nap.IntervalSet(
+        t,
+        t + [1, 1.5, 0.25, 1],
+        metadata={
+            "stage": ["A", "A", "B", "A"],
+            "place": ["X", "Y", "Y", "X"],
+        },
+    )
+    v = viz.show({"epochs": epochs, "other": nap.IntervalSet(1, 4)}, center=4.5, span=6)
+    try:
+        v.group_intervals("epochs", "stage", separate=True)
+        v.add_layer("other", source="epochs")
+        draw(v)
+        panel, other = v.panels
+        bands = panel.bands
+        reads = log_reads(v)
+        v.color_intervals("epochs", "place", palette="tab10")
+        draw(v)
+        np.testing.assert_array_equal(bands.ids, [1, 2, 3])
+        colors = panel.graphic.colors.value[:12:4].copy()
+        np.testing.assert_array_equal(colors[0], colors[1])
+        assert not np.array_equal(colors[0], colors[2])
+        v.set_category_visible("epochs", "B", False)
+        draw(v)
+        np.testing.assert_array_equal(panel.graphic.colors.value[:8:4], colors[[0, 2]])
+        v.color_intervals("epochs", duration=True, palette="plasma")
+        draw(v)
+        assert panel.interval_colors.limits == (0.25, 1.5)
+        assert other.layers["epochs"].color_at(3) == panel.primary.color_at(0)
+        assert panel.primary.color_at(1) != panel.primary.color_at(3)
+        assert panel.bands is bands is other.layers["epochs"].data
+        assert not reads
+        v.color_intervals("epochs")
+        assert panel.primary.color_at(1) == panel.primary.color_at(3)
+        with pytest.raises(ValueError, match="duration"):
+            v.color_intervals("epochs", "stage", duration=True)
+    finally:
         v.close()
 
 

@@ -4,6 +4,7 @@ from concurrent.futures import Future
 from threading import Event
 
 import numpy as np
+import pynapple as nap
 import pytest
 
 from viz import Video
@@ -42,7 +43,26 @@ def test_steps_across_cameras(tmp_path):
     assert frame_step([slow], 1.7, False) == 0
 
 
-def test_decoder_finishes_a_frame_before_starting_the_latest(monkeypatch, tmp_path):
+def test_pose_requires_frame_alignment_and_named_pairs(tmp_path):
+    path = tmp_path / "movie.mp4"
+    path.touch()
+    pose = nap.TsdFrame(t=[1, 2], d=[[0, 1], [2, 3]], columns=["eye_x", "eye_y"])
+    with pytest.raises(TypeError, match="TsdFrame"):
+        Video(path, pose.t, pose=pose.d)
+    for times in ([1], [1, 2.01]):
+        with pytest.raises(ValueError, match="timestamps"):
+            Video(path, times, pose=pose)
+    for columns in (["x", "y"], ["a_x", "b_y"], ["eye_x", "eye_x"]):
+        with pytest.raises(ValueError, match="column"):
+            Video(path, pose.t, pose=nap.TsdFrame(t=pose.t, d=pose.d, columns=columns))
+    with pytest.raises(ValueError, match="require"):
+        Video(path, pose.t, connections=[("eye", "nose")])
+    for edge in [("eye", "nose"), ("eye", "eye"), ("eye",)]:
+        with pytest.raises(ValueError, match="pose parts|pair"):
+            Video(path, pose.t, pose=pose, connections=[edge])
+
+
+def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypatch, tmp_path):
     futures = {}
 
     class Reader:
@@ -59,13 +79,20 @@ def test_decoder_finishes_a_frame_before_starting_the_latest(monkeypatch, tmp_pa
     monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: Reader())
     path = tmp_path / "camera.mp4"
     path.touch()
-    decoder = Decoder(Video(path, t=np.arange(5.0)))
+    times = np.arange(5.0)
+    pose = nap.TsdFrame(
+        t=times, d=np.column_stack([times / 5, times / 4]), columns=["eye_x", "eye_y"]
+    )
+    decoder = Decoder(Video(path, t=times, pose=pose))
     idle = Event()
     decoder.want(1)
     decoder.want(3)  # a newer cursor position must not supersede frame 1
     assert list(futures) == [1]
     assert decoder.take(idle, wait=False) is None
     futures[1].set_result(np.zeros((1, 2, 2, 3), dtype=np.uint8))
-    index, pixels = decoder.take(idle, wait=False)
+    index, pixels, overlay = decoder.take(idle, wait=False)
     assert index == 1 and pixels.shape == (2, 2, 3)
+    points, lines = overlay
+    np.testing.assert_allclose(points, [[0.2, 0.25]])
+    assert not len(lines)
     assert list(futures) == [1, 3]  # the latest position starts as soon as 1 is taken

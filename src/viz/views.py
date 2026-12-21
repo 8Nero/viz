@@ -8,11 +8,18 @@ import numpy as np
 from imgui_bundle import imgui
 
 from .scales import TraceScale, duration, nice_distance
-from .theme import RowColors, mesh_colors, rgba, u32
+from .theme import (
+    HeatmapColors,
+    IntervalColors,
+    RowColors,
+    mesh_colors,
+    rgba,
+    row_mode,
+    u32,
+)
 
 GRACE = 0.4  # seconds a view may trail the cursor before it is marked, as in Rerun
 LABEL = 10, 7  # where a view's name starts, from its top-left corner
-BAND = 0.42, 0.86  # an interval row's band, as fractions of the row from its top
 TICK = 0.85  # height of an event tick, as a fraction of its row
 TIME_BAR = 34  # room the time scale takes above the bottom of the last plot
 
@@ -21,6 +28,9 @@ def configure(subplot):
     subplot.toolbar = False
     # fastplotlib's own hover box reports vertices relative to the window, not session time.
     subplot.tooltip.enabled = False
+    # Zero-width docks can still receive pointer moves on a dragged divider.
+    for dock in subplot.docks.values():
+        dock.tooltip.enabled = False
     subplot.title = ""
     subplot.title.font_size = 1
     subplot.frame.resize_handle.visible = False
@@ -97,9 +107,13 @@ class View:
         configure(subplot)
         self.subplot = subplot
         self.name = str(name)
-        self.type_name = type_name  # of the source, as listed in the menu
-        self.visible = True
+        self.type_name = type_name  # the source type stays fixed across view changes
+        self.shown = self.visible = True  # requested and effective visibility during maximize
         self.set_theme(colors)
+
+    @property
+    def view_type(self):
+        return self.type_name
 
     def set_theme(self, colors):
         self.colors = colors
@@ -122,6 +136,7 @@ class Layer:
     def __init__(self, panel, track, slot=0):
         self.panel = panel
         self.track = track
+        self.reader = track
         self.name = track.name
         self.slot = slot
         self.visible = True
@@ -132,8 +147,7 @@ class Layer:
 
     @property
     def enabled(self):
-        groups = self.track.groups
-        return self.visible and (groups is None or groups.shown.any())
+        return self.visible and self.track.has_visible_categories
 
     def clear(self):
         self.data = None
@@ -180,6 +194,10 @@ class TraceLayer(Layer):
             return colors.comparisons[(self.slot - 1) % len(colors.comparisons)]
         return colors.trace if len(self.track.labels) == 1 else colors.stack
 
+    def clear(self):
+        super().clear()
+        self._colored = None
+
     def recolor(self):
         # A stack is one contiguous line buffer, including its row separators.
         table = self.panel.row_colors
@@ -199,7 +217,7 @@ class TraceLayer(Layer):
                 graphic.colors = self.color
             else:
                 count = graphic.data.buffer.draw_range[1]
-                rows = graphic.colors.buffer.data[:count].reshape(len(table), -1, 4)
+                rows = graphic.colors.buffer.data[:count].reshape(len(self.panel.order), -1, 4)
                 rows[:] = table[self.panel.order, None]
                 graphic.colors.buffer.update_range(0, count)
 
@@ -208,7 +226,7 @@ class TraceLayer(Layer):
             self.graphic.visible = self.samples.visible = False
             return
         # One NaN separator per row lets a single line draw the whole stack.
-        xy = scale.project(self.data.xy, self.panel.order)
+        xy = scale.project(self.data.xy, self.panel.data_order)
         _upload(self.graphic, xy.reshape(-1, 2))
         if self.data.xy.shape[1] <= max(1, self.panel.subplot.viewport.rect[2] / 22):
             _upload(self.samples, xy[:, :-1].reshape(-1, 2))
@@ -219,6 +237,68 @@ class TraceLayer(Layer):
             self.samples.visible,
         ):
             self.recolor()
+
+
+class HeatmapLayer(Layer):
+    """One reusable, nearest-sampled image on the panel's ordinary time camera."""
+
+    color = None  # the legend uses a gradient instead of a layer swatch
+
+    @property
+    def statistic(self):
+        return self.reader.statistic
+
+    @property
+    def label(self):
+        return "RMS" if self.statistic == "rms" else "Mean"
+
+    def refit(self):
+        self.mapping = HeatmapColors(self.mapping.palette)
+        self.recolor()
+
+    def recolor(self):
+        if self.data is not None:
+            self.plot()
+
+    def plot(self):
+        data = self.data
+        if data.limits is None:
+            if self.graphic is not None:
+                self.graphic.visible = False
+            return
+        self.mapping.fit(data.limits)
+        image = self.mapping.image(data, self.panel.data_order)
+        if self.graphic is None:
+            from fastplotlib.graphics import ImageGraphic
+
+            self.graphic = ImageGraphic(image, vmin=0, vmax=255, interpolation="nearest")
+            self.panel.subplot.insert_graphic(self.graphic, center=False)
+        else:
+            self.graphic.data = image
+        # pygfx places pixel centers at integer coordinates. Row zero is on top.
+        transform = self.graphic.world_object.local
+        transform.scale = (data.window.pixel, -1, 1)
+        transform.x = data.origin
+        self.graphic.visible = True
+
+    def cell_at(self, t, row):
+        if self.data is None or (len(self.track.support) and self.track._epoch(t) is None):
+            return None
+        return self.data.cell_at(t, row)
+
+    def describe(self, t, row):
+        i = self.cell_at(t, row)
+        if i is None:
+            return None
+        data = self.data
+        if data.times is None:
+            low, high = data.bounds[i]
+            time = f"{low:.6f} – {high:.6f} s"
+        else:
+            time = f"{data.times[i]:.6f} s"
+        return (
+            f"{self.label}  ·  {time}  ·  {data.values[i, row]:.6g} {self.panel.unit}".strip()
+        )
 
 
 class EventLayer(Layer):
@@ -269,9 +349,16 @@ class EventLayer(Layer):
 
 
 class BandLayer(Layer):
-    """The same selection can fill a panel or form a numbered interval row."""
+    """One interval placement. Its source panel owns the shared color settings."""
 
     lane = 0
+    strip_height = None
+    show_labels = True
+    automatic = False
+
+    def __init__(self, panel, track, slot, owner):
+        super().__init__(panel, track, slot)
+        self.owner = owner
 
     @property
     def color(self):
@@ -288,45 +375,106 @@ class BandLayer(Layer):
             return 0
         groups = self.track.groups
         split = groups and groups.separate and self.panel.track.kind == "intervals"
-        return int(groups.shown.sum()) if split else 1
+        return groups.n_visible if split else 1
 
-    def category_color(self, code):
-        palette = (self.panel.colors.interval, *self.panel.colors.bands)
-        return palette[(self.slot + code) % len(palette)]
+    @property
+    def strip(self):
+        return self.panel.heatmap is not None or (
+            self.automatic and self.owner.visible and self.owner.primary.visible
+        )
 
-    def edges(self, codes):
-        """Top and bottom fractions within a dedicated interval panel."""
+    @property
+    def swatches(self):
+        mapping = self.owner.interval_colors
+        if mapping.indices is None and self.track.groups is None:
+            return (self.color,)
+        return mapping.swatches(self.panel.colors)
+
+    def color_at(self, row):
+        mapping = self.owner.interval_colors
+        if mapping.indices is not None:
+            code = mapping.indices[row]
+        elif self.track.groups:
+            code = self.track.groups.codes[row]
+        else:
+            return self.color
+        colors = self.swatches
+        return colors[code % len(colors)]
+
+    def edges(self, code):
+        """Shared geometry for the scene, labels, inspection and right clicks."""
         lane = self.lane
         groups = self.track.groups
         if groups and groups.separate:
-            lane = lane + groups.positions[codes]
-        return (lane + BAND[0]) / self.panel.lanes, (lane + BAND[1]) / self.panel.lanes
+            lane = lane + groups.positions[code]
+        height = max(1, self.strip_height or 0)
+        header = min(0.42, 26 / height)
+        bottom = min(0.35, self.panel.band_lift / height)
+        count = self.panel.lanes
+        if count == 1:
+            return max(header, 0.30), min(1 - bottom, 0.85)
+        top = max(header, 0.14)
+        step = (1 - top - max(0.02, bottom)) / count
+        return top + step * (lane + 0.08), top + step * (lane + 0.94)
 
     def recolor(self):
         if self.data is not None:
             self.plot()
 
-    def plot(self):
-        bounds = self.data.paint
-        codes = self.data.paint_codes
+    def _paint(self):
+        bands = self.data
         groups = self.track.groups
-        colors = self.panel.colors
+        mapping = self.owner.interval_colors
+        if mapping.indices is None:
+            bounds, codes = bands.paint, bands.paint_codes
+            indices = codes
+        else:
+            # Keep colors indexed by original row, even with a clipped first interval.
+            bounds, codes = bands.bounds, bands.codes
+            indices = mapping.indices[bands.first : bands.first + len(bounds)]
+            if bands.samples is not None:
+                rows = bands.samples
+                bounds, indices = bounds[rows], indices[rows]
+                if codes is not None:
+                    codes = codes[rows]
+                bounds[:, 1] = np.minimum(
+                    bands.window.span / 2,
+                    np.maximum(bounds[:, 1], bounds[:, 0] + bands.window.pixel),
+                )
         if groups:
             shown = groups.shown[codes]
-            bounds, codes = bounds[shown], codes[shown]
-            palette = mesh_colors((colors.interval, *colors.bands))
-            ink = palette[(self.slot + codes) % len(palette)]
+            bounds, codes, indices = bounds[shown], codes[shown], indices[shown]
+        if indices is None:
+            table = mesh_colors([self.color])
         else:
-            ink = mesh_colors([self.color])
+            table = mapping.fills(self.panel.colors, strip=self.strip)
+            table = table[indices % len(table)]
+        return bounds, codes, table
+
+    def plot(self):
+        self.strip_height = self.panel.subplot.viewport.rect[3]
+        bounds, codes, ink = self._paint()
+        strip = self.strip
         if self.panel.track.kind == "intervals":
             top, bottom = self.edges(codes)
             low, high = 0.5 - bottom, 0.5 - top
+        elif strip:
+            # Five logical pixels per strip, kept clear of the time scale.
+            rows = len(self.panel.labels)
+            height = max(1, self.strip_height)
+            step = rows * min(5 / height, 0.1 / self.panel.lanes)
+            inset = min(0.40, self.panel.band_lift / height)
+            low = 0.5 - rows + rows * inset + self.lane * step
+            high = low + step
         else:
             low, high = 0.5 - len(self.panel.labels), 0.5
         self.graphic = _quads(self.panel.subplot, self.graphic, bounds, low, high, ink)
         if self.graphic is not None:
-            blend = self.panel.track.kind != "intervals" and self.panel.lanes > 1
-            material = self.graphic.world_object.material
+            blend = not strip and self.panel.track.kind != "intervals" and self.panel.lanes > 1
+            mesh = self.graphic.world_object
+            mesh.render_order = 1 if strip else -1
+            material = mesh.material
+            material.depth_test = not strip
             opacity = 0.72 if blend else 1.0
             if material.opacity != opacity:
                 material.opacity = opacity
@@ -342,6 +490,37 @@ class BandLayer(Layer):
         ):
             return None
         return i
+
+    def draw_details(self, draw, rect, offset, span):
+        bands = self.data
+        if bands is None:
+            return
+        left, top, width, height = rect
+        mid, scale = left + width / 2, width / span
+        active = self.active(offset)
+        candidates = bands.labels
+        if active is not None and active not in candidates:
+            candidates = (*candidates, active)
+        ink = u32(self.panel.colors.bright)
+        for i in candidates:
+            code = None if bands.codes is None else bands.codes[i]
+            if code is not None and not self.track.groups.shown[code]:
+                continue
+            x0, x1 = mid + (bands.bounds[i] - offset) * scale
+            if x1 < left or x0 > left + width:
+                continue
+            y0, y1 = (top + edge * height for edge in self.edges(code))
+            row = bands.first + i
+            if x1 - x0 >= 2 and y1 - y0 > 4:
+                draw.add_rect_filled((x0, y0), (x1, y0 + 3), u32(self.color_at(row)))
+            if i == active:
+                draw.add_rect((x0, y0), (max(x1, x0 + 1), y1), u32(self.panel.colors.accent))
+            a, b = max(left, x0), min(left + width, x1)
+            if code is not None and self.show_labels and b - a >= 16 and y1 - y0 >= 14:
+                text = self.track.groups.names[code]
+                size = imgui.calc_text_size(text)
+                if b - a >= size.x + 16 and y1 - y0 >= size.y + 7:
+                    draw.add_text((a + 8, (y0 + 3 + y1 - size.y) / 2), ink, text)
 
 
 class StateSpace:
@@ -419,21 +598,23 @@ class StateSpace:
         high = np.maximum.reduce([b[1] for b in bounds], dtype=float)
         x, y = (low + high) / 2
         width, height = (high - low) * 1.16
-        self.subplot.camera.set_state(
-            {
-                "x": x,
-                "y": y,
-                "width": width or height or 1,
-                "height": height or width or 1,
-                "zoom": 1,
-            }
-        )
+        # Cancel any remaining pan/zoom motion before applying the fit.
+        with self.subplot.controller.pause():
+            self.subplot.camera.set_state(
+                {
+                    "x": x,
+                    "y": y,
+                    "width": width or height or 1,
+                    "height": height or width or 1,
+                    "zoom": 1,
+                }
+            )
         self._fit_pending = False
 
     def describe(self):
-        x, y = self.reader.columns
+        x, y = (self.reader.track.column_names[i] for i in self.reader.indices)
         if self.data is None or self.data.current is None:
-            return f"{x} × {y}  ·  No current state"
+            return f"{x} × {y}  ·  No current point"
         t, a, b = self.data.current
         return f"{t:.6f} s\nX  ·  {x}   {a:.6g}\nY  ·  {y}   {b:.6g}"
 
@@ -452,20 +633,28 @@ class StateSpace:
 
 
 class Panel(View):
-    """A time panel can temporarily display a pair of its columns in space."""
+    """Keep source identities and placements when changing views."""
 
     def __init__(self, subplot, track, colors, unit):
         self.track = track
         self.labels = track.labels
         self.order = track.row_order(None)
+        self.columns = track.column_indices(None) if track.is_frame else None
+        self.column_set = frozenset(self.columns or ())
+        self.data_order = self.order
         self.positions = self.order
         self.sort_field = None
         self.descending = False
         self.mapping = None
+        self._palettes = {}
+        self._ranges = {}
         self.row_colors = None
         self.unit = unit
         self.scale = TraceScale()
         self.layers = {}
+        self.band_lift = 0
+        if track.kind == "intervals":
+            self.interval_colors = IntervalColors()
         self.state = None
         self.selected = None
         self._fitted = ()
@@ -473,15 +662,38 @@ class Panel(View):
         subplot.controller.enabled = False
         subplot.camera.maintain_aspect = False
         subplot.y_range = (0.5 - len(self.labels), 0.5)
-        self.primary = self.place(track)
+        self._original = self.place(track)
 
-    def place(self, track, slot=0):
+    @property
+    def primary(self):
+        return self.layers[self.name]
+
+    @property
+    def view_type(self):
+        if self.state is not None:
+            return "Trajectory"
+        if self.heatmap is not None:
+            return "Image"
+        return "Traces" if self.track.kind == "trace" else self.track.kind.capitalize()
+
+    @property
+    def can_adjust_gain(self):
+        """A visible line accepts gain even while its first window is loading."""
+        return self.state is None and any(
+            isinstance(layer, TraceLayer) and layer.enabled for layer in self.time_layers
+        )
+
+    @property
+    def heatmap(self):
+        return self.primary if isinstance(self.primary, HeatmapLayer) else None
+
+    def place(self, track, slot=0, *, owner=None):
         if track.kind == "events":
             layer = EventLayer(self, track)
         elif track.kind == "trace":
             layer = TraceLayer(self, track, slot)
         else:
-            layer = BandLayer(self, track, slot)
+            layer = BandLayer(self, track, slot, owner or self)
         self.layers[track.name] = layer
         return layer
 
@@ -489,6 +701,14 @@ class Panel(View):
         self.layers.pop(name).remove()
         if self.selected == name:
             self.selected = None
+
+    @property
+    def time_layers(self):
+        """Comparison lines wait for the single-trace view to return."""
+        layers = self.layers.values()
+        if self.heatmap is None:
+            return tuple(layers)
+        return tuple(layer for layer in layers if not isinstance(layer, TraceLayer))
 
     @property
     def graphic(self):
@@ -499,36 +719,32 @@ class Panel(View):
         return self.primary.data if self.track.kind == "intervals" else None
 
     @property
+    def interval_layers(self):
+        """Keep filtered layers available so their categories can be restored."""
+        return tuple(layer for layer in self.layers.values() if isinstance(layer, BandLayer))
+
+    @property
     def shade(self):
         """First interval mesh behind the data, if present."""
         return next(
-            (
-                layer.graphic
-                for layer in self.layers.values()
-                if layer is not self.primary and isinstance(layer, BandLayer)
-            ),
-            None,
+            (layer.graphic for layer in self.interval_layers if layer is not self.primary), None
         )
+
+    @property
+    def jump_targets(self):
+        return [layer.track for layer in self.interval_layers if layer.enabled]
 
     @property
     def interval(self):
         """Selected visible interval track, defaulting to the first one."""
-        active = [
-            layer
-            for layer in self.layers.values()
-            if layer.enabled and isinstance(layer, BandLayer)
-        ]
-        if active:
-            selected = self.layers.get(self.selected)
-            return (selected if selected in active else active[0]).track
-        return None
+        targets = self.jump_targets
+        if not targets:
+            return None
+        return next((track for track in targets if track.name == self.selected), targets[0])
 
     @property
     def lanes(self):
-        return max(
-            1,
-            sum(layer.lanes for layer in self.layers.values() if isinstance(layer, BandLayer)),
-        )
+        return max(1, sum(layer.lanes for layer in self.interval_layers))
 
     def set_theme(self, colors):
         super().set_theme(colors)
@@ -537,62 +753,119 @@ class Panel(View):
         if self.mapping is not None:
             self.row_colors = self.mapping.table(colors)
         for layer in self.layers.values():
-            layer.recolor()
+            if layer is not self.heatmap:
+                layer.recolor()
 
     def set_visible(self, visible):
         super().set_visible(visible)
         self.subplot.controller.enabled = visible and self.state is not None
 
     def set_state(self, reader, *, equal_aspect=True):
-        if reader is None:
-            self.state.remove()
-            self.state = None
-            return
         if self.state is None:
+            self.set_traces()
             for layer in self.layers.values():
                 layer.clear()
             self.state = StateSpace(self)
             self.subplot.controller.enabled = self.visible
         self.state.configure(reader, equal_aspect)
 
+    def set_traces(self):
+        if self.state is not None:
+            self.state.remove()
+            self.state = None
+        if self.heatmap is not None:
+            self.heatmap.remove()
+            self._original.visible = self.heatmap.visible
+            self.layers[self.name] = self._original
+
+    def set_heatmap(self, reader, mapping):
+        if self.heatmap is None:
+            self.set_traces()
+            for layer in self.layers.values():
+                if isinstance(layer, TraceLayer):
+                    layer.clear()
+            heat = HeatmapLayer(self, self.track)
+            heat.visible = self.primary.visible
+            self.layers[self.name] = heat
+        else:
+            self.heatmap.clear()
+        self.heatmap.reader = reader
+        self.heatmap.mapping = mapping
+
+    def set_columns(self, columns):
+        if columns == self.columns:
+            return
+        self.columns = columns
+        self.column_set = frozenset(columns)
+        reader = self.track.frame_reader(columns)
+        if reader.read_key != self._original.reader.read_key:
+            self._original.reader = reader
+            if self.heatmap is not None:
+                self.heatmap.reader = self.track.frame_reader(columns, self.heatmap.statistic)
+            self.primary.clear()
+            self.scale = TraceScale(independent=self.scale.independent)
+            self.subplot.y_range = (0.5 - len(columns), 0.5)
+        self.sort_by(self.sort_field, self.descending)
+
     def readers(self, *, enabled_only=True):
-        """The active representation determines which sources to schedule."""
+        """The active view determines which sources to schedule."""
         if self.state is not None:
             return self.state.reader.readers()
         return {
-            layer.track.read_key: layer.track.read
-            for layer in self.layers.values()
+            layer.reader.read_key: layer.reader.read
+            for layer in self.time_layers
             if not enabled_only or layer.enabled
         }
 
     def refit(self):
-        if self.state is not None:
-            self.state.refit()
+        view = self.state or self.heatmap
+        if view is not None:
+            view.refit()
         else:
             self.amplitude(0)
 
     def sort_by(self, field, descending):
-        self.order = self.track.row_order(field, descending)
-        self.positions = self.order.argsort()
+        self.order = self.track.row_order(field, descending, self.columns)
+        # Readers return selected columns in source order. Metadata and labels
+        # still use the original positions, even for a reordered subset.
+        self.data_order = self.order
+        if len(self.order) < len(self.track.labels):
+            self.data_order = np.searchsorted(np.sort(self.columns), self.order)
+        if self.track.kind == "events":
+            self.positions = self.order.argsort()
         self.labels = np.asarray(self.track.labels)[self.order]
         self.sort_field, self.descending = field, descending
         if self.primary.data is not None:
-            if self.track.kind == "events":
+            if self.track.kind == "events" or self.heatmap:
                 self.primary.plot()
             else:
                 self.primary.plot(self.scale, reordered=True)
 
-    def color_by(self, field, mode, limits):
+    def row_palette(self, field):
+        default = "viridis" if field in self.track.numeric_fields else "viz"
+        return self._palettes.get(field, default)
+
+    def row_limits(self, field, palette):
+        # An angular period and clipped linear limits are independent settings.
+        return self._ranges.get((field, row_mode(palette)))
+
+    def color_by(self, field, palette=None, limits=None):
         if field is None:
             self.mapping = self.row_colors = None
         else:
-            values = self.track.color_values(field, mode == "categorical")
-            self.mapping = RowColors(field, values, mode, limits)
-            self.row_colors = self.mapping.table(self.colors)
+            values = self.track.color_values(field, row_mode(palette) == "categorical")
+            mapping = RowColors(field, values, palette, limits)
+            self.row_colors = mapping.table(self.colors)
+            self.mapping = mapping
+            self._palettes[field] = palette
+            self._ranges[field, mapping.mode] = (
+                mapping.limits if mapping.fixed or mapping.mode == "cyclic" else None
+            )
         self.primary.recolor()
 
     def set_scale(self, mode, locked, limits):
-        if mode == "independent" and len(self.labels) > 1 and limits is None:
+        # An isolated column can retain and lock the stack's independent fit.
+        if mode == "independent" and len(self.track.labels) > 1 and limits is None:
             independent = True
         elif mode == "shared":
             independent = False
@@ -604,7 +877,7 @@ class Panel(View):
             if independent != self.scale.independent:
                 self.scale = TraceScale(independent=independent)
             self.scale.locked = locked
-        self._plot_traces(refit=False)
+        self._plot_traces(self._loaded_traces)
 
     def present(self, results, refresh=False):
         """Resolve live placements against one window, including after a late read."""
@@ -613,11 +886,13 @@ class Panel(View):
             return
         changed = False
         lane = 0
-        for layer in self.layers.values():
+        for layer in self.time_layers:
             if refresh and isinstance(layer, BandLayer):
                 layer.lane = lane
                 lane += layer.lanes
-            data = results.get(layer.track.read_key) if self.visible and layer.enabled else None
+            data = (
+                results.get(layer.reader.read_key) if self.visible and layer.enabled else None
+            )
             if data is layer.data:
                 if refresh and isinstance(layer, BandLayer) and data is not None:
                     layer.plot()
@@ -629,16 +904,22 @@ class Panel(View):
                 if not isinstance(layer, TraceLayer):
                     layer.plot()
             changed |= isinstance(layer, TraceLayer)
-        if self.visible and self.track.kind == "trace":
+        if self.visible and self.track.kind == "trace" and self.heatmap is None:
             # Changing contributors refits the union, while panning only expands it.
-            names = tuple(
-                name
-                for name, layer in self.layers.items()
-                if isinstance(layer, TraceLayer) and layer.data is not None
-            )
+            traces = self._loaded_traces
+            names = tuple(layer.name for layer in traces)
             if changed or names != self._fitted:
-                self._plot_traces(refit=names != self._fitted)
+                self._plot_traces(traces, refit=names != self._fitted)
                 self._fitted = names
+
+    def resize_bands(self, lift):
+        """Reserve room for the header and scale in logical pixels."""
+        height = self.subplot.viewport.rect[3]
+        changed = self.band_lift != lift
+        self.band_lift = lift
+        for layer in self.interval_layers:
+            if layer.data is not None and (changed or height != layer.strip_height):
+                layer.plot()
 
     def amplitude(self, direction):
         """Adjust this panel from the displayed samples without another read."""
@@ -646,55 +927,39 @@ class Panel(View):
             self.scale.gain = min(32, max(1 / 32, self.scale.gain * 2**direction))
         else:
             self.scale = TraceScale(independent=self.scale.independent)
-        self._plot_traces(refit=not direction)
+        self._plot_traces(self._loaded_traces, refit=not direction)
 
-    def _plot_traces(self, refit):
-        layers = [
+    @property
+    def _loaded_traces(self):
+        return [
             layer
             for layer in self.layers.values()
             if isinstance(layer, TraceLayer) and layer.data is not None
         ]
+
+    def _plot_traces(self, layers, *, refit=False):
         self.scale.fit([layer.data for layer in layers], len(self.labels) > 1, refit=refit)
         for layer in layers:
             layer.plot(self.scale)
 
-    def _draw_bands(self, draw, rect, offset, span):
-        """Only the active intervals and wide label candidates need an ImGui pass."""
-        left, top, width, height = rect
-        mid = left + width / 2
-        factor = width / span
-        ink = u32(self.colors.interval_label)
-        draw.push_clip_rect((left, top), (left + width, top + height))
-        for layer in self.layers.values():
-            bands = layer.data
-            if bands is None:
+    def interval_hit(self, t, mouse_y):
+        """Resolve the visible band under the pointer using original time bounds."""
+        _, top, _, height = self.subplot.viewport.rect
+        for layer in self.interval_layers:
+            if not layer.enabled or layer.data is None:
                 continue
-            active = layer.active(offset)
-            candidates = bands.labels
-            if active is not None and active not in candidates:
-                candidates = (*candidates, active)
-            for i in candidates:
-                code = None if bands.codes is None else bands.codes[i]
-                if code is not None and not layer.track.groups.shown[code]:
-                    continue
-                x0, x1 = mid + (bands.bounds[i] - offset) * factor
-                if x1 < left or x0 > left + width:
-                    continue
-                y0, y1 = (top + edge * height for edge in layer.edges(code))
-                if i == active:
-                    draw.add_rect_filled(
-                        (x0, y0), (max(x1, x0 + 1), y1), u32(self.colors.interval_active, 0.65)
-                    )
-                    if x1 - x0 < 24:
-                        continue
-                text = f"#{bands.ids[i]}"
-                size = imgui.calc_text_size(text)
-                if x1 - x0 > size.x + 16 and size.y < y1 - y0:
-                    draw.add_text((x0 + 8, (y0 + y1 - size.y) / 2), ink, text)
-        draw.pop_clip_rect()
+            local = layer.active(t - layer.data.window.center)
+            if local is None:
+                continue
+            i = layer.data.first + local
+            groups = layer.track.groups
+            a, b = layer.edges(groups.codes[i] if groups else None)
+            if top + a * height <= mouse_y <= top + b * height:
+                return layer, i
+        return None
 
     def _amplitude_bar(self, draw, rect, lift):
-        """A vertical bar of a round amplitude near the right edge, as in proto01."""
+        """Draw a vertical scale bar for the shared range or the row under the pointer."""
         left, top, width, height = rect
         limit = min(80, 0.3 * height, height - 31 - lift)
         if limit < 12:
@@ -706,8 +971,8 @@ class Panel(View):
             if not self.subplot.viewport.is_inside(*mouse):
                 return
             row = min(len(self.labels) - 1, int((mouse.y - top) / height * len(self.labels)))
-            scale = scale.row(self.order[row])
-            label = f"{self.labels[row]}  ·  "
+            scale = scale.row(self.data_order[row])
+            label = f"{self.track.column_names[self.order[row]]}  ·  "
         distance, length = scale.bar(height / len(self.labels), limit)
         text = f"{label}{distance:g} {self.unit}".strip()
         size = imgui.calc_text_size(text)
@@ -720,13 +985,18 @@ class Panel(View):
 
     def describe(self, t, row):
         """Describe every visible contributor at the pointer's session time."""
-        row = self.order[row]
-        info = [self.track.describe(t, row) if self.primary.enabled else f"{t:.5f} s"]
-        for layer in self.layers.values():
+        source = self.order[row]
+        row = self.data_order[row]
+        info = [self.track.describe(t, source) if self.primary.enabled else f"{t:.5f} s"]
+        for layer in self.time_layers:
             if not layer.visible:
                 continue
             track = layer.track
-            if isinstance(layer, TraceLayer) and layer.data is not None:
+            if isinstance(layer, HeatmapLayer):
+                cell = layer.describe(t, row)
+                if cell:
+                    info.append(cell)
+            elif isinstance(layer, TraceLayer) and layer.data is not None:
                 sample = track.sample_at(layer.data, t, row)
                 if sample is not None:
                     time, value = sample
@@ -746,11 +1016,16 @@ class Panel(View):
         )
 
     def inspect(self, t, row, mouse_y):
+        if self.track.kind == "intervals":
+            hit = self.interval_hit(t, mouse_y)
+            if hit:
+                imgui.set_tooltip(hit[0].track.describe(t, 0))
+            return
         info = self.describe(t, row)
         if self.has_trace:
             left, top, width, height = self.subplot.viewport.rect
             dy = height / len(self.labels)
-            scale = self.scale.row(self.order[row])
+            scale = self.scale.row(self.data_order[row])
             value = scale.center + (row + 0.5 - (mouse_y - top) / dy) * scale.spacing
             draw = imgui.get_background_draw_list()
             draw.add_line((left, mouse_y), (left + width, mouse_y), u32(self.colors.muted, 0.5))
@@ -765,7 +1040,11 @@ class Panel(View):
         if width <= 0 or height <= 0:
             return
         if self.track.kind == "intervals":
-            self._draw_bands(draw, rect, offset, span)
+            left, top, _, _ = rect
+            draw.push_clip_rect((left, top), (left + width, top + height))
+            for layer in self.interval_layers:
+                layer.draw_details(draw, rect, offset, span)
+            draw.pop_clip_rect()
         muted = u32(self.colors.muted)
         if waiting > GRACE:
             _centered(draw, rect, muted, "Loading…")
@@ -788,16 +1067,18 @@ class Panel(View):
             self._amplitude_bar(draw, rect, lift)
 
 
-def time_bar_fits(rect):
-    _, _, width, height = rect
-    return min(200, 0.15 * width) >= 24 and height >= 44
+def time_bar_host(panels, scales):
+    """Use the lowest data plot, falling back to the last interval panel."""
+    if not scales or not panels:
+        return None
+    host = next((p for p in reversed(panels) if p.track.kind != "intervals"), panels[-1])
+    _, _, width, height = host.subplot.viewport.rect
+    return host if 0.15 * width >= 24 and height >= 44 else None
 
 
 def _time_bar(draw, rect, span, colors):
     """A horizontal bar of a round duration in the bottom-right corner."""
     left, top, width, height = rect
-    if not time_bar_fits(rect):
-        return
     limit = min(200, 0.15 * width)
     seconds = nice_distance(span * limit / width)
     length = seconds / span * width
@@ -818,13 +1099,7 @@ def _rule(draw, top, bottom, x, color):
     draw.add_rect_filled((x, top), (x + 1, bottom), color)
 
 
-def time_bar_host(panels):
-    """The lowest plot of traces or events, else the lowest plot."""
-    data = [panel for panel in panels if panel.track.kind != "intervals"]
-    return (data or panels)[-1]
-
-
-def timeline(panels, center, span, loop, scales, pointer):
+def timeline(panels, center, span, loop, host, pointer):
     """Align the cursor, loop, pointer and time scale across the visible time plots."""
     if not panels:
         return
@@ -843,20 +1118,41 @@ def timeline(panels, center, span, loop, scales, pointer):
         if pointer is not None:
             rule(math.floor(pointer), u32(colors.muted, 0.6))
         rule(mid, u32(colors.accent))
-    if scales:
-        _time_bar(draw, time_bar_host(panels).subplot.viewport.rect, span, colors)
+    if host is not None:
+        _time_bar(draw, host.subplot.viewport.rect, span, colors)
 
 
 class Camera(View):
     """One image with independent pan and zoom. Keep only its last texture."""
 
     def __init__(self, subplot, name, video, colors):
+        self.points = self.connections = None
+        self.show_points = self.show_connections = True
+        if video.pose is not None:
+            initial = np.zeros((2, 2), dtype=np.float32)
+            self.points = subplot.add_scatter(initial, sizes=9, edge_width=1.5)
+            if video.connections:
+                self.connections = subplot.add_line(initial, thickness=2)
+            for order, graphic in enumerate((self.connections, self.points), start=1):
+                if graphic is not None:
+                    graphic.world_object.render_order = order
+                    graphic.world_object.material.depth_test = False
+                    graphic.world_object.material.aa = True
+                    graphic.visible = False
         super().__init__(subplot, name, "Video", colors)
         self.video = video
         self.graphic = None
         self.index = None
         self.wanted = None
         self.caught_up = perf_counter()
+
+    def set_theme(self, colors):
+        super().set_theme(colors)
+        if self.points is not None:
+            self.points.colors = colors.accent
+            self.points.edge_colors = colors.surface
+        if self.connections is not None:
+            self.connections.colors = colors.comparisons[0]
 
     def set_visible(self, visible):
         super().set_visible(visible)
@@ -867,9 +1163,10 @@ class Camera(View):
 
     def reset(self):
         if self.graphic is not None and self.graphic.visible:
-            self.subplot.auto_scale(maintain_aspect=True, zoom=1.0)
+            with self.subplot.controller.pause():
+                self.subplot.auto_scale(maintain_aspect=True, zoom=1.0)
 
-    def update(self, index, pixels):
+    def update(self, index, pixels, pose):
         if self.graphic is not None:
             self.graphic.data = pixels
         else:
@@ -884,18 +1181,34 @@ class Camera(View):
                 )
             # Images arrive after Figure.show(), which normally flips the y-axis.
             self.subplot.camera.local.scale_y = -1
-            self.subplot.auto_scale(maintain_aspect=True, zoom=1.0)
+            self.reset()
+        if pose is not None:
+            points, lines = pose
+            _upload(self.points, points)
+            if self.connections is not None:
+                _upload(self.connections, lines)
         self.index = index
 
     def sync(self, center):
         self.wanted = self.video.index_at(center)
         if self.wanted in (None, self.index):
             self.caught_up = perf_counter()
-        if self.graphic is not None:
-            # Keep the previous frame while the next decodes. Hide only outside coverage.
-            visible = self.wanted is not None
-            if visible != self.graphic.visible:
-                self.graphic.visible = visible
+        if self.graphic is None:
+            return
+        # Keep the previous frame and its pose together while the next decodes.
+        visible = self.wanted is not None
+        if visible != self.graphic.visible:
+            self.graphic.visible = visible
+        if self.points is None:
+            return
+        for graphic, enabled in (
+            (self.points, self.show_points),
+            (self.connections, self.show_connections),
+        ):
+            if graphic is not None:
+                show = visible and enabled and graphic.data.buffer.draw_range[1] > 0
+                if show != graphic.visible:
+                    graphic.visible = show
 
     def overlay(self, hovered):
         area = self.subplot.viewport

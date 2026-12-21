@@ -5,8 +5,8 @@ import math
 import numpy as np
 import pytest
 
-import proto04
-from tests._offscreen import draw
+import proto
+from tests._offscreen import drag, draw, log_reads, menu, right_click, sliders
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.usefixtures("offscreen")
 @pytest.fixture
 def session(request):
     try:
-        viewer = proto04.demo(request.param)
+        viewer = proto.demo(request.param)
     except FileNotFoundError as exc:
         pytest.skip(f"Prepare {request.param} in tests/data to run this check ({exc})")
     try:
@@ -27,30 +27,58 @@ def session(request):
 
 
 @pytest.mark.parametrize("session", ["ibl"], indirect=True)
-def test_ibl_three_cameras_and_trial_clock(session):
+def test_ibl_camera_layout_keeps_frames_and_licks(session, widgets):
+    left, body, right = session.cameras.values()
+    events = session.views["licks"]
+    frames, licks = session.frame_indices, events.primary.data
+    before = left.subplot.camera.get_state()
+    window, reads = session.window, log_reads(session)
+    edge, width = body.subplot.frame.rect[0], right.subplot.frame.rect[2]
+    drag(session, 100, edge, edge + 80)
+    assert not any(dock.tooltip.visible for dock in body.subplot.docks.values())
+    assert left.subplot.frame.rect[2] == pytest.approx(edge + 80)
+    assert right.subplot.frame.rect[2] == pytest.approx(width)
+    np.testing.assert_allclose(left.subplot.camera.get_state()["position"], before["position"])
+    sliders(session, widgets, "Layout", "Move right", x=150)
+    assert body.subplot.frame.rect[0] == 0
+    assert left.subplot.frame.rect[2] == pytest.approx(edge + 80)
+    sliders(session, widgets, "Layout", "Spatial views below", x=150)
+    assert events.subplot.frame.rect[1] == 0
+    assert session.frame_indices == frames and events.primary.data is licks
+    assert events.shade.visible and session.window == window and not reads
+
+
+@pytest.mark.parametrize("session", ["ibl"], indirect=True)
+def test_ibl_three_cameras_and_trial_clock(session, widgets):
     events, trials = session.panels
     assert events.graphic.data.buffer.draw_range == (0, 177)
+    assert trials.visible and events.layers["trials"].strip
+    session.hide("trials")
+    draw(session)
+    assert not events.layers["trials"].strip
     assert events.shade.indices.buffer.draw_range == (0, 4) and not trials.visible
     session.show("trials")
     draw(session)
     np.testing.assert_array_equal(trials.bands.ids, [0, 1, 2, 3])
-    bands = trials.bands
-    assert trials.track.groups.field == "choice"
-    session.group_intervals("trials", "choice", separate=True)
-    draw(session)
-    assert trials.lanes == 3 and trials.bands is bands
-    session.group_intervals("trials", "choice")
-    draw(session)
-    assert trials.lanes == 1 and trials.bands is bands
-    cue = trials.track.source.metadata["goCue_times"].iloc[0]
-    session.seek(cue)
+    assert trials.lanes == 1 and trials.track.groups is None
+    epochs = trials.track.source
+    assert len(epochs) == 569 and not len(epochs.metadata_columns)
+    session.seek(epochs.start[0])
     session.figure.canvas.draw()
-    # The previous frames stay visible, marked as trailing, until the cue's frames arrive.
+    # The previous frames stay visible until the first trial's frames arrive.
     assert session.frame_indices == {"left": None, "body": None, "right": None}
     assert all(cam.graphic.visible for cam in session.cameras.values())
     draw(session)
-    assert session.frame_indices == {"left": 499, "body": 247, "right": 1249}
-    assert "goCue_times" in trials.track.describe(cue, 0)
+    assert session.frame_indices == {"left": 456, "body": 226, "right": 1141}
+    assert "#0" in trials.track.describe(session.center, 0)
+
+    # Fit the first trial and check the three recording clocks at its midpoint.
+    _, top, width, height = trials.subplot.viewport.rect
+    right_click(session, width * 0.55, top + height * 0.55)
+    menu(session, widgets, "Fit interval")
+    assert session.center == pytest.approx(epochs.values[0].mean())
+    assert session.frame_indices == {"left": 538, "body": 267, "right": 1346}
+    assert trials.bands is events.layers["trials"].data
 
     session.seek(19, span=0.4)
     draw(session)
@@ -93,7 +121,7 @@ def test_head_direction_video_ends_early(session):
 
 
 @pytest.mark.parametrize("session", ["dlc"], indirect=True)
-def test_dlc_reuses_texture(session):
+def test_dlc_reuses_texture_and_pose_graphics(session, widgets):
     panel = session.panels[0]
     assert panel.scale.independent
     # An offset coordinate should use most of its row at the opening fit.
@@ -101,12 +129,31 @@ def test_dlc_reuses_texture(session):
     y = panel.graphic.data.value[:count, 1].reshape(len(panel.labels), -1)
     snout = y[list(panel.labels).index("snout_y")]
     assert 0.85 < np.nanmax(snout) - np.nanmin(snout) < 1
-    original = session.cameras["video"].graphic
+    camera = session.cameras["video"]
+    original, points, lines = camera.graphic, camera.points, camera.connections
     assert session.frame_indices == {"video": 150}
+    assert points.visible and lines.visible
+    assert lines.data.buffer.draw_range == (0, 12)
+    assert points.data.buffer.draw_range == (0, 4)
+    # DLC traces are y-up. Check the image-space snout at the opening frame.
+    np.testing.assert_allclose(points.data.value[0, :2], [620.18787, 84.67725], atol=1e-4)
+    sliders(session, widgets, "Pose points", x=150)
+    assert not points.visible and lines.visible
+    menu(session, widgets, "Connections", "Pose points")
+    assert points.visible and not lines.visible
     session.seek(39)
     draw(session)
     assert session.frame_indices == {"video": 1170}
-    assert session.cameras["video"].graphic is original
+    assert (
+        camera.graphic is original and points is camera.points and lines is camera.connections
+    )
+    assert points.visible and not lines.visible
+    expected = panel.track.source.d[1170].reshape(4, 2).copy()
+    expected[:, 1] = 480 - expected[:, 1]
+    np.testing.assert_allclose(points.data.value[:4, :2], expected)
+    menu(session, widgets, "Connections")
+    assert lines.visible
+    np.testing.assert_allclose(lines.data.value[0:2, :2], expected[[0, 1]])
     assert len(session.panels[0].labels) == 8
 
 
@@ -124,3 +171,18 @@ def test_lfp_native_and_wide_windows(session):
     window = session._loaded
     first, last = (math.floor(edge / (window.span / window.pixels)) for edge in window.bounds)
     assert panel.graphic.data.buffer.draw_range[1] == 16 * (2 * (last - first + 1) + 1)
+    traces = panel.graphic
+    session.set_heatmap("lfp", statistic="rms")
+    draw(session)
+    heatmap = panel.heatmap
+    assert heatmap.data.times is None and heatmap.data.limits[0] >= 0
+    assert "RMS" in panel.describe(600.5, 10) and "channel   10" in panel.describe(600.5, 10)
+    assert session.window == window
+    texture = panel.graphic.data
+    session.seek(600.5, span=1)
+    draw(session)
+    assert len(heatmap.data.times) == 1251 and panel.graphic.data is texture
+    session.set_traces("lfp")
+    draw(session)
+    assert panel.graphic is traces and traces.visible
+    assert panel.mapping.field == panel.sort_field == "group"

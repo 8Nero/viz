@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
@@ -24,8 +25,6 @@ class Palette:
     events: tuple  # one color per row, repeated down the rows
     interval: str
     bands: tuple  # further interval sets
-    interval_active: str
-    interval_label: str
 
 
 PALETTES = {
@@ -65,8 +64,6 @@ PALETTES = {
         ),
         interval="#324e7b",
         bands=("#225e52", "#703f55", "#554472", "#685139"),
-        interval_active="#4a70ad",
-        interval_label="#deedff",
     ),
     "light": Palette(
         surface="#fbfbfc",
@@ -104,8 +101,6 @@ PALETTES = {
         ),
         interval="#cfe0f5",
         bands=("#bee9de", "#f8d2df", "#e5d6f6", "#f6e2c6"),
-        interval_active="#a5c9f3",
-        interval_label="#163960",
     ),
 }
 
@@ -158,12 +153,164 @@ def mesh_colors(colors):
     return table
 
 
+CATEGORIES = ("viz", "tab10", "Set2", "Dark2")
+CYCLIC = ("phase", "twilight", "twilight_shifted")
+UNIFORM = ("viridis", "plasma", "inferno", "magma", "cividis")
+SEQUENTIAL = ("Greys", "Purples", "Blues", "Greens", "Oranges", "Reds")
+ROW_MAPS = {
+    "categorical": CATEGORIES,
+    "cyclic": CYCLIC,
+    "linear": UNIFORM + SEQUENTIAL,
+}
+
+
+def row_palette(mode, palette):
+    """A colormap implies its mapping. Legacy mode-only calls use the first palette."""
+    if palette is None:
+        if mode is None:
+            mode = "categorical"
+        if mode not in ROW_MAPS:
+            raise ValueError("Choose categorical, linear or cyclic colors")
+        return ROW_MAPS[mode][0]
+    actual = row_mode(palette)
+    if mode is not None and mode != actual:
+        raise ValueError(f"{palette!r} requires {actual} colors")
+    return palette
+
+
+def row_mode(palette):
+    for mode, names in ROW_MAPS.items():
+        if palette in names:
+            return mode
+    raise ValueError(f"Unknown row colormap {palette!r}")
+
+
+@lru_cache(maxsize=24)
+def _ramp(name):
+    from fastplotlib.utils import get_cmap
+
+    aliases = {"phase": "cmocean:phase", "coolwarm": "matplotlib:coolwarm"}
+    return get_cmap(aliases.get(name, name))
+
+
+@lru_cache(maxsize=48)
+def preview(name, count=32):
+    """Sample the same table as the plot, once per colormap and swatch size."""
+    ramp = _ramp(name)
+    stops = ramp[np.linspace(0, len(ramp) - 1, min(len(ramp), count), dtype=int), :3]
+    return tuple("#" + bytes(row).hex() for row in np.rint(255 * stops).astype(np.uint8))
+
+
+def _color_limits(limits):
+    low, high = map(float, limits)
+    if not (np.isfinite(low) and np.isfinite(high) and low < high):
+        raise ValueError("Color limits must be finite and increasing")
+    return low, high
+
+
+class HeatmapColors:
+    """One stable value scale for all channels. Alpha zero is reserved for missing data."""
+
+    palettes = ("auto", "viridis", "inferno", "coolwarm")
+
+    def __init__(self, palette="auto", limits=None):
+        if palette not in self.palettes:
+            raise ValueError(f"Choose an image palette from {self.palettes}")
+        self.palette = palette
+        self.limits = None
+        self.gradient = ()
+        if limits is not None:
+            self._set_range(*_color_limits(limits))
+
+    @property
+    def automatic(self):
+        return "coolwarm" if self.limits and self.limits[0] < 0 else "viridis"
+
+    def _set_range(self, low, high):
+        self.limits = low, high
+        name = self.automatic if self.palette == "auto" else self.palette
+        self.gradient = preview(name, 12)
+        self.ramp = np.zeros((257, 4), dtype=np.uint8)
+        self.ramp[:256] = np.rint(255 * _ramp(name))
+
+    def fit(self, limits):
+        if self.limits is not None or limits is None:
+            return
+        low, high = limits
+        if low < 0:
+            high = max(-low, high)
+            low = -high
+        elif low == high:
+            low, high = 0, high or 1
+        self._set_range(low, high)
+
+    def fraction(self, value):
+        low, high = self.limits
+        if self.palette in ("auto", "coolwarm") and low < 0 < high and -low != high:
+            # Asymmetric manual endpoints still put zero at the neutral color.
+            return np.clip(0.5 + 0.5 * value / np.where(value < 0, -low, high), 0, 1)
+        return np.clip((value - low) / (high - low), 0, 1)
+
+    def image(self, data, order):
+        # Resample palette indices before expanding them to four color channels.
+        # The extra entry is transparent, independently of the color for zero.
+        fraction = self.fraction(data.values)
+        fraction[~data.valid] = 0
+        indices = np.rint(255 * fraction).astype(np.uint16)
+        indices[~data.valid] = 256
+        if data.pixels is not None:
+            indices = indices[data.pixels]
+            indices[data.pixels < 0] = 256
+        return np.take(self.ramp, indices.T[order], axis=0)
+
+
+class IntervalColors:
+    """Follow the category, or index a second field or duration by source position."""
+
+    def __init__(self, palette=None, *, categories=None, durations=None):
+        self.categories = categories
+        self.limits = None
+        self.indices = None
+        if durations is None:
+            self.palette = palette or "Set2"
+            if self.palette not in CATEGORIES:
+                raise ValueError("Interval categories need a categorical colormap")
+            if categories is not None:
+                self.indices = categories.codes
+        else:
+            self.palette = palette or "viridis"
+            if self.palette not in UNIFORM:
+                raise ValueError("Choose a continuous colormap for duration")
+            if len(durations):
+                low, high = self.limits = durations.min(), durations.max()
+                fraction = (durations - low) / (high - low or 1)
+            else:
+                self.limits = (0.0, 0.0)
+                fraction = durations
+            self.indices = np.rint((len(preview(self.palette)) - 1) * fraction).astype(int)
+
+    def swatches(self, colors):
+        return colors.events if self.palette == "viz" else preview(self.palette)
+
+    def fills(self, colors, *, strip):
+        """Keep the exact palette on strips, with quieter fills behind labels."""
+        table = mesh_colors(self.swatches(colors))
+        if not strip:
+            if colors is PALETTES["dark"]:
+                table[:, :3] *= 0.2
+            else:
+                table[:, :3] = 0.32 * table[:, :3] + 0.68
+        return table
+
+
 class RowColors:
     """Map source rows to a stable category, a linear range or a repeating phase."""
 
-    def __init__(self, field, values, mode, limits):
+    def __init__(self, field, values, palette, limits):
         self.field = field
-        self.mode = mode
+        self.palette = palette
+        self.mode = mode = row_mode(palette)
+        self.fixed = limits is not None
         self.limits = None
         self.gradient = ()
         if mode == "categorical":
@@ -171,8 +318,6 @@ class RowColors:
                 raise ValueError("Categorical colors do not use limits")
             self.indices = values
             return
-        if mode not in ("linear", "cyclic"):
-            raise ValueError("Choose categorical, linear or cyclic colors")
         valid = np.isfinite(values)
         if limits is None:
             if valid.any():
@@ -180,25 +325,15 @@ class RowColors:
                 limits = (low, high) if low < high else (low - 0.5, high + 0.5)
             else:
                 limits = 0.0, 1.0
-        low, high = limits
-        if not (np.isfinite(low) and np.isfinite(high) and low < high):
-            raise ValueError("Color limits must be finite and increasing")
-        self.limits = low, high
+        low, high = self.limits = _color_limits(limits)
         fraction = (values[valid] - low) / (high - low)
         fraction = fraction % 1 if mode == "cyclic" else fraction.clip(0, 1)
         self.indices = np.full(len(values), -1, dtype=int)
-        self.indices[valid] = np.rint(255 * fraction).astype(int)
-
-        from fastplotlib.utils import get_cmap
-
-        self.ramp = get_cmap("cmocean:phase" if mode == "cyclic" else "viridis")
-        stops = self.ramp[np.linspace(0, 255, 12, dtype=int), :3]
-        self.gradient = [
-            "#" + bytes(row).hex() for row in np.rint(255 * stops).astype(np.uint8)
-        ]
+        self.indices[valid] = np.rint((len(_ramp(palette)) - 1) * fraction).astype(int)
+        self.gradient = preview(palette, 12)
 
     def table(self, colors):
-        palette = rgba(colors.events) if self.mode == "categorical" else self.ramp
+        palette = rgba(colors.events) if self.palette == "viz" else _ramp(self.palette)
         table = palette[self.indices % len(palette)]
         table[self.indices < 0] = rgba([colors.muted])[0]
         return table

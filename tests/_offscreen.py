@@ -10,7 +10,7 @@ def draw(viewer):
     while monotonic() < deadline:
         viewer.figure.canvas.draw()
         assert viewer.error is None, viewer.error
-        # ImGui can change the window or representation after scheduling.
+        # ImGui can change the window or view after scheduling.
         if (
             viewer._pending is None
             and viewer._loaded == viewer.window
@@ -21,23 +21,17 @@ def draw(viewer):
     pytest.fail("Window never finished loading")
 
 
-def measured(monkeypatch, *names):
-    """Record the real hit target of each widget by label, whatever the font or layout."""
-    from imgui_bundle import imgui
+def log_reads(viewer):
+    """Record which sources the worker actually reads after a UI change."""
+    reads = []
+    for track in viewer.tracks:
 
-    widgets = {}
+        def logged(window, read=track.read, name=track.name):
+            reads.append(name)
+            return read(window)
 
-    def measure(method):
-        def wrapped(label, *args):
-            result = method(label, *args)
-            widgets[label] = imgui.get_item_rect_min(), imgui.get_item_rect_max()
-            return result
-
-        return wrapped
-
-    for name in names:
-        monkeypatch.setattr(imgui, name, measure(getattr(imgui, name)))
-    return widgets
+        track.read = logged
+    return reads
 
 
 def send(viewer, kind, **fields):
@@ -59,3 +53,29 @@ def drag(viewer, y, first, *rest):
 def click(viewer, widget):
     (left, top), (right, bottom) = widget
     drag(viewer, (top + bottom) / 2, (left + right) / 2)
+
+
+def right_click(viewer, x, y):
+    point(viewer, x, y)
+    send(viewer, "pointer_down", x=x, y=y, button=2, buttons=(2,))
+    send(viewer, "pointer_up", x=x, y=y, button=2, buttons=())
+    draw(viewer)
+
+
+def point(viewer, x=300, y=100):
+    send(viewer, "pointer_move", x=x, y=y, button=0, buttons=())
+    draw(viewer)  # the corner tools follow the pointer by one frame
+
+
+def menu(viewer, widgets, *path):
+    """Let each popup settle before clicking its next item."""
+    for label in path:
+        click(viewer, widgets[label])
+        draw(viewer)
+
+
+def sliders(viewer, widgets, *path, **position):
+    from imgui_bundle import icons_fontawesome_6 as icons
+
+    point(viewer, **position)
+    menu(viewer, widgets, icons.ICON_FA_SLIDERS, *path)

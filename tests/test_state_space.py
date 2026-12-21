@@ -1,4 +1,4 @@
-"""Spatial cameras, shared-clock selections and representation changes."""
+"""Spatial cameras, shared-clock selections and view changes."""
 
 from threading import Event
 
@@ -7,7 +7,7 @@ import pynapple as nap
 import pytest
 
 import viz
-from tests._offscreen import click, drag, draw, measured, send
+from tests._offscreen import drag, draw, send, sliders
 from viz.adapters import StateReader
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -208,37 +208,31 @@ def test_old_read_cannot_overwrite_a_new_coordinate_pair(features, monkeypatch):
         v.close()
 
 
-def test_corner_and_spatial_gestures_leave_the_clock_alone(features, monkeypatch):
-    from imgui_bundle import icons_fontawesome_6 as icons
-
-    widgets = measured(monkeypatch, "button", "begin_menu", "menu_item")
+def test_corner_and_spatial_gestures_leave_the_clock_alone(features, widgets):
     v = viz.show({"path": features, "events": nap.Ts(t=[1, 7])}, center=4.5, span=4)
     try:
         panel = v.views["path"]
         draw(v)
 
-        def menu(*path):
-            send(v, "pointer_move", x=300, y=100, button=0, buttons=())
-            draw(v)
-            for widget in (icons.ICON_FA_SLIDERS, *path):
-                click(v, widgets[widget])
-                draw(v)
-
-        menu("Representation", "2D state space")
+        sliders(v, widgets, "View", "Trajectory")
         state = panel.state
         assert state.reader.columns == ("first", "second")
-        menu("X   first", "third")
+        sliders(v, widgets, "Y   second", "first")
+        assert state.reader.columns == ("second", "first")
+        sliders(v, widgets, "Y   first", "second")
+        sliders(v, widgets, "X   first", "third")
         assert state.data.current == (4, -4, 16)
-        menu("Reference", "Full support")
+        sliders(v, widgets, "Reference", "Full support")
         assert len(state.cloud.xy) == len(features)
-        menu("Reference", "Use visible window")
+        sliders(v, widgets, "Reference", "Use visible window")
         assert state.reference.visible and len(state.cloud.xy) == 4
-        menu("Trajectory", "Current point only")
+        sliders(v, widgets, "Trail", "Current point only")
         assert not state.graphic.visible and state.marker.visible
-        menu("Trajectory", "Show trail")
+        sliders(v, widgets, "Trail", "Show trail")
         np.testing.assert_array_equal(state.data.xy, [[-3, 9], [-4, 16]])
         camera = panel.subplot.camera
-        menu("Equal aspect")
+        sliders(v, widgets, "Equal aspect")
+        assert "Fit trajectory" not in widgets
         assert not camera.maintain_aspect
         x, width = camera.local.x, camera.width
         drag(v, 150, 300, 370)
@@ -246,7 +240,14 @@ def test_corner_and_spatial_gestures_leave_the_clock_alone(features, monkeypatch
         send(v, "wheel", x=370, y=150, dx=0, dy=-200)
         assert camera.width < width
         assert (v.center, v.span) == (4.5, 4)
-        menu("Representation", "Traces")
+        v.seek(8, span=2)
+        draw(v)
+        send(v, "key_down", key="r")
+        send(v, "key_up", key="r")
+        assert (v.center, v.span) == (4.5, 4)
+        assert (camera.local.x, camera.width) == pytest.approx((x, width))
+        assert not camera.maintain_aspect and state.reader.columns == ("third", "second")
+        sliders(v, widgets, "View", "Traces")
         assert panel.state is None and panel.graphic.visible
         assert (v.center, v.span) == (4.5, 4)
     finally:

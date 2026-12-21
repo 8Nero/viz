@@ -1,19 +1,30 @@
 """Timestamped video inputs and worker-side decoding."""
 
+from collections.abc import Sequence
 from concurrent.futures import wait as wait_for
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
 
 import numpy as np
+import pynapple as nap
+
+from .adapters import PoseReader
 
 
 @dataclass(frozen=True, eq=False)
 class Video:
-    """A local movie with one presentation time in session seconds per frame."""
+    """A timestamped movie with optional frame-aligned pose in top-left image pixels.
+
+    Pair <name>_x and <name>_y columns in a TsdFrame. Each connection names two
+    parts, e.g. ("snout", "ear"). Presentation times are in session seconds.
+    """
 
     path: Path | str
     t: np.ndarray
+    pose: nap.TsdFrame | None = None
+    connections: Sequence[tuple[str, str]] | None = None
+    _pose_reader: PoseReader | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
         path = Path(self.path).expanduser()
@@ -26,6 +37,13 @@ class Video:
             raise ValueError("Frame times must be sorted in presentation order")
         object.__setattr__(self, "path", path)
         object.__setattr__(self, "t", times)
+        connections = () if self.connections is None else tuple(self.connections)
+        if self.pose is not None:
+            reader = PoseReader(self.pose, times, connections)
+            object.__setattr__(self, "_pose_reader", reader)
+        elif connections:
+            raise ValueError("Connections require a video pose")
+        object.__setattr__(self, "connections", tuple(map(tuple, connections)))
 
     def index_at(self, center):
         """Last frame at or before center, or None outside recorded coverage."""
@@ -66,7 +84,7 @@ class Decoder:
         self.inflight = index, self.reader[index]
 
     def take(self, cancelled, wait):
-        """Return (index, pixels) once the decode in flight finishes, else None."""
+        """Return (index, pixels, pose) for the completed decode, else None."""
         if self.inflight is None:
             return None
         index, future = self.inflight
@@ -84,7 +102,10 @@ class Decoder:
         frames = future.result()
         if self.wanted is not None and self.wanted != index:
             self._start(self.wanted)
-        return index, self._pixels(frames)
+        # A newer seek may already be in flight. Pair the pose with this frame.
+        reader = self.video._pose_reader
+        pose = reader.read(index, self.reader.shape[1:3]) if reader is not None else None
+        return index, self._pixels(frames), pose
 
     def _pixels(self, frames):
         fmt = str(self.reader.colorspace)

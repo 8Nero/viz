@@ -51,26 +51,6 @@
       "bytes": 8650656,
       "sha256": "8a862d2df319b3d5db18b38a9f5642294587336aac2674fb2a0d56f147137fa4"
     },
-    "_ibl_trials.goCueTrigger_times.npy": {
-      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.goCueTrigger_times.52e7b1a0-9b3b-4266-9dbd-8e25e4b7132a.npy",
-      "bytes": 4680,
-      "sha256": "0b437d238864966014a48790bdf3a83bc4cc68723f4d045a8389c1a30b360535"
-    },
-    "_ibl_trials.intervals_bpod.npy": {
-      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.intervals_bpod.fd1f5b45-cd19-407c-80c2-fae29611525d.npy",
-      "bytes": 9232,
-      "sha256": "b85caf9f04e833d43caa3443887349f16e22975770175c12b40fa33b95eaf9b8"
-    },
-    "_ibl_trials.quiescencePeriod.npy": {
-      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.quiescencePeriod.b7b5a844-3b2f-4592-87be-c0207ab96e86.npy",
-      "bytes": 4680,
-      "sha256": "8bf5e1b54f8d07636c7ccf152533b236b2f09378cb8ac81ffa594d89a7fb8899"
-    },
-    "_ibl_trials.stimOff_times.npy": {
-      "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.stimOff_times.dc298290-911d-4bfe-898d-f026fdea5374.npy",
-      "bytes": 4680,
-      "sha256": "262443d072151ce15453474649968c8a497ddcc087e5faf3fc0fda769a3b25ee"
-    },
     "_ibl_trials.table.pqt": {
       "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/alf/_ibl_trials.table.8e5824cc-f9f2-4e48-9fd0-c82305247e60.pqt",
       "bytes": 46527,

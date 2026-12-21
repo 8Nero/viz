@@ -1,13 +1,14 @@
 """Explore one local gallery session at a time.
 
-    uv run --locked proto04.py ibl
-    uv run --locked proto04.py head_direction
-    uv run --locked proto04.py dlc
-    uv run --locked proto04.py lfp
+    uv run --locked proto.py ibl
+    uv run --locked proto.py head_direction
+    uv run --locked proto.py dlc
+    uv run --locked proto.py lfp
 
 Drag a track to pan, scroll to zoom and hold Shift to inspect a frame, state or trial.
+In DLC, use the video sliders to toggle pose points and connections.
 Space plays or pauses. S toggles scales, T changes theme and R resets the view.
-Press ? to list every key.
+Press ? to list shortcuts available in the current views.
 """
 
 import argparse
@@ -21,7 +22,7 @@ def demo(recording="ibl"):
     if recording == "ibl":
         # 12–26 s covers four trials and 177 licks across three camera views.
         viewer = viz.show(gallery.ibl(), center=19, span=14, scales=True)
-        viewer.group_intervals("trials", "choice")
+        viewer.show("trials")
         return viewer
     if recording == "head_direction":
         session = gallery.head_direction()
@@ -31,7 +32,7 @@ def demo(recording="ibl"):
             "manifold", *manifold.columns[:2], reference=manifold.time_support
         )
         viewer.sort_by("units", "order")
-        viewer.color_by("units", "peak", mode="cyclic", limits=(0, math.tau))
+        viewer.color_by("units", "peak", palette="phase", limits=(0, math.tau))
         return viewer
     if recording == "dlc":
         viewer = viz.show(

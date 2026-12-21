@@ -9,7 +9,7 @@ import pynapple as nap
 import pytest
 
 import viz
-from tests._offscreen import click, drag, draw, measured, send
+from tests._offscreen import click, drag, draw, log_reads, menu, point, send, sliders
 from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -103,7 +103,7 @@ def test_keys_step_jump_and_loop():
     try:
         draw(viewer)
         # Every row of the help overlay is bound to an action.
-        assert all(event in controls._actions for row in KEYS for event in row[3])
+        assert all(event in controls._actions for key in KEYS for event in key.events)
         press(viewer, "ArrowRight")
         assert viewer.center == 6
         press(viewer, "ArrowLeft", "Shift")
@@ -121,7 +121,7 @@ def test_keys_step_jump_and_loop():
         assert viewer.center == 12
         press(viewer, "p")
         assert viewer.center == 4
-        controls._row = viewer.tracks[0], 0  # the pointer is over the licks
+        point(viewer)  # over the licks
         press(viewer, "n")
         assert viewer.center == 7
 
@@ -151,9 +151,8 @@ def test_keys_step_jump_and_loop():
         viewer.close()
 
 
-def test_bar_scrubs_and_takes_exact_times(monkeypatch):
+def test_bar_scrubs_and_takes_exact_times(widgets):
     viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
-    widgets = measured(monkeypatch, "button", "invisible_button")
     try:
         draw(viewer)
         left, right = widgets["##overview"]
@@ -183,7 +182,7 @@ def test_bar_scrubs_and_takes_exact_times(monkeypatch):
         viewer.close()
 
 
-def test_views_hide_from_their_corner_and_return_from_the_menu(monkeypatch):
+def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
     from imgui_bundle import icons_fontawesome_6 as icons
 
     t = np.linspace(0, 10, 301)
@@ -193,7 +192,6 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(monkeypatch):
         "epochs": nap.IntervalSet([1, 5], [3, 9]),
     }
     viewer = viz.show(inputs, center=5, span=10)
-    widgets = measured(monkeypatch, "button", "menu_item")
     try:
         draw(viewer)
         signal, events, epochs = viewer.panels
@@ -203,17 +201,14 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(monkeypatch):
         assert events.shade is None and not epochs.visible
 
         x, y, width, tall = events.subplot.viewport.rect
-        send(viewer, "pointer_move", x=x + width / 2, y=y + tall / 2, button=0, buttons=())
-        draw(viewer)  # the corner tools follow the pointer by one frame
-        assert icons.ICON_FA_LAYER_GROUP in widgets  # interval layers on event panels
+        point(viewer, x + width / 2, y + tall / 2)
+        assert icons.ICON_FA_SLIDERS in widgets  # event panels use the same tools
         click(viewer, widgets[icons.ICON_FA_XMARK])
         assert not events.visible and signal.subplot.viewport.rect[3] > height
-        reads = []
-        read = events.track.read
-        events.track.read = lambda window: reads.append(window) or read(window)
+        reads = log_reads(viewer)
         viewer.seek(6)
         draw(viewer)
-        assert not reads and viewer.center == 6
+        assert "events" not in reads and viewer.center == 6
 
         # Without a row, the interval set still takes jumps.
         viewer.seek(2, span=1)
@@ -222,44 +217,45 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(monkeypatch):
         press(viewer, "n")
         assert viewer.center == 5
 
-        click(viewer, widgets["###menu"])
-        draw(viewer)  # a popup takes a frame to settle where it belongs
-        click(viewer, widgets["events"])
-        draw(viewer)
-        assert events.visible and len(reads) == 1
+        reads.clear()
+        menu(viewer, widgets, "###menu", "events")
+        assert events.visible and reads == ["events"]
         assert events.graphic.data.buffer.draw_range == (0, 0) and not events.graphic.visible
         assert signal.subplot.viewport.rect[3] == height
         viewer.seek(2, span=4)
         draw(viewer)
         # At a loaded window the bands are already available for their own row.
-        log = []
-
-        def logged(track):
-            read = track.read
-            return lambda window: log.append(track.name) or read(window)
-
-        for track in viewer.tracks:
-            track.read = logged(track)
+        reads.clear()
         viewer.show("epochs")
         draw(viewer)
-        assert not log
-        # Moving the bands reuses both the events and the interval selection.
-        viewer.hide("signal")
-        draw(viewer)
-        assert not log
-        assert events.graphic.data.buffer.draw_range == (0, 3)
-        np.testing.assert_array_equal(epochs.bands.ids, [0])
-        # The bands move to whichever plot of data is on top.
-        assert events.shade.visible and epochs.shade is None
-        viewer.show("signal")
-        draw(viewer)
-        assert signal.shade.visible and "epochs" not in events.layers
-        assert not log
+        assert not reads
+
+        def scene_sizes():
+            return [
+                (len(plot.scene.children), len(plot.camera.children), len(plot.graphics))
+                for plot in (signal.subplot, events.subplot)
+            ]
+
+        # Moving the bands should neither reread data nor leave extra graphics.
+        before = scene_sizes()
+        for _ in range(3):
+            viewer.hide("signal")
+            draw(viewer)
+            assert not reads
+            assert events.graphic.data.buffer.draw_range == (0, 3)
+            np.testing.assert_array_equal(epochs.bands.ids, [0])
+            # The bands move to whichever plot of data is on top.
+            assert events.shade.visible and epochs.shade is None
+            viewer.show("signal")
+            draw(viewer)
+            assert signal.shade.visible and "epochs" not in events.layers
+            assert scene_sizes() == before and not reads
     finally:
         viewer.close()
 
 
-def test_video_deferred_open_and_no_duplicate_requests(monkeypatch, tmp_path):
+@pytest.fixture
+def rgb_camera(monkeypatch, tmp_path):
     requests = []
 
     class Reader:
@@ -280,20 +276,121 @@ def test_video_deferred_open_and_no_duplicate_requests(monkeypatch, tmp_path):
     monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: reader)
     path = tmp_path / "camera.mp4"
     path.touch()
+    yield path, requests
+    assert reader.closed
+
+
+def test_video_reads_only_changed_visible_frames(rgb_camera):
+    path, requests = rgb_camera
     video = viz.Video(path, t=[1, 1.3, 2])
-    viewer = viz.show({"camera": video, "epoch": nap.IntervalSet(0, 4)}, center=0, span=1)
+    viewer = viz.show({0: video, 1: nap.Ts(t=[0, 3])}, center=0, span=1)
     try:
         draw(viewer)
-        assert not requests and viewer.frame_indices["camera"] is None
-        for center in (1, 1.1, 1.3, 1.9, 2, 3):
+        assert viewer._decoders[0].reader is None and viewer.frame_indices[0] is None
+        for center in (1, 1.1, 1.3, 1.9):
             viewer.seek(center)
             draw(viewer)
-            assert viewer.frame_indices["camera"] == video.index_at(center)
-        assert requests == [0, 1, 2]
+            assert viewer.frame_indices[0] == video.index_at(center)
+        assert requests == [0, 1]
+
+        viewer.hide(0)  # the original key, not its text
+        viewer.seek(1.1)
+        draw(viewer)
+        assert viewer.frame_time(True) is None
+        assert viewer.frame_time(True, 0) == 1.3
+        viewer.seek(2)
+        draw(viewer)
+        assert requests == [0, 1]
+
+        camera = viewer.cameras[0]
+        assert camera.points is camera.connections is None
+        camera.caught_up -= 1  # as if a second passed while hidden
+        reads = log_reads(viewer)
+        viewer.show(0)
+        assert perf_counter() - camera.caught_up < 0.4
+        draw(viewer)
+        assert not reads and viewer.frame_indices[0] == 2
+
+        viewer.seek(3)
+        draw(viewer)
+        assert viewer.frame_indices[0] is None and requests == [0, 1, 2]
     finally:
         viewer.close()
         viewer._worker.shutdown(wait=True)
-    assert reader.closed
+
+
+def test_pose_points_alone_need_no_extra_panel_or_connections(rgb_camera, widgets):
+    path, requests = rgb_camera
+    pose = nap.TsdFrame(t=[1, 1.3, 2], d=[[2, 5], [4, 1], [3, 7]], columns=["paw_x", "paw_y"])
+    video = viz.Video(path, pose.t, pose=pose)
+    v = viz.show({"camera": video}, center=1.3, span=1)
+    try:
+        draw(v)
+        cam = v.cameras["camera"]
+        assert not v.panels and cam.connections is None
+        assert cam.points.visible and cam.points.data.buffer.draw_range == (0, 1)
+        np.testing.assert_array_equal(cam.points.data.value[0, :2], [4, 1])
+        sliders(v, widgets, "Pose points")
+        assert "Connections" not in widgets and not cam.points.visible
+        menu(v, widgets, "Pose points")
+        assert cam.points.visible and requests == [1]
+    finally:
+        v.close()
+        v._worker.shutdown(wait=True)
+
+
+def test_video_pose_skips_missing_points_and_incident_lines(rgb_camera):
+    path, requests = rgb_camera
+    # Interleave non-coordinate data and reverse some pairs in the original frame.
+    pose = nap.TsdFrame(
+        t=[1, 1.3, 2],
+        columns=["ear_y", "nose_x", "tail_x", "ear_x", "score", "nose_y", "tail_y"],
+        d=[
+            [2, 12, 6, 3, 0.5, 2, 9],
+            [4, np.nan, 5, 3, 0.6, 2, 9],
+            [np.inf, 16, -1, 6, 0.7, 8, 9],
+        ],
+    )
+    video = viz.Video(path, pose.t, pose=pose, connections=[("ear", "nose"), ("tail", "ear")])
+    v = viz.show({"video": video, "events": nap.Ts(t=[0, 3])}, center=1, span=1)
+    try:
+        draw(v)
+        cam = v.cameras["video"]
+        points, lines = cam.points, cam.connections
+        np.testing.assert_array_equal(points.data.value[:3, :2], [[3, 2], [12, 2], [6, 9]])
+        assert lines.data.buffer.draw_range == (0, 6)
+        assert np.isnan(lines.data.value[2, :2]).all()
+        # On a 16 x 12 black frame the horizontal edge is near the top.
+        _, _, width, height = cam.subplot.viewport.rect
+        for theme in ("dark", "light"):
+            v.theme = theme
+            draw(v)
+            image = v.figure.export_numpy()[: int(height), :, :3]
+            for color in (v.palette.accent, v.palette.comparisons[0]):
+                assert np.any(np.all(image == list(bytes.fromhex(color[1:])), axis=2))
+            x, y = int(width / 2), round(2.5 * height / 12)
+            assert image[y - 2 : y + 3, x].any()
+            assert not image[y + 5 :, x].any()  # no extra nose-to-tail line
+        v.seek(1.9)
+        draw(v)
+        assert points.data.buffer.draw_range == (0, 2)
+        assert lines.data.buffer.draw_range == (0, 3)
+        np.testing.assert_array_equal(lines.data.value[:2, :2], [[5, 9], [3, 4]])
+        v.seek(2)
+        draw(v)
+        assert cam.graphic.visible and not points.visible and not lines.visible
+        v.seek(1)
+        draw(v)
+        assert points.visible and lines.visible
+        v.seek(0)
+        draw(v)
+        assert not cam.graphic.visible and not points.visible and not lines.visible
+        v.seek(1)
+        draw(v)
+        assert points.visible and lines.visible and requests == [0, 1, 2, 0]
+    finally:
+        v.close()
+        v._worker.shutdown(wait=True)
 
 
 def test_intervals_alone_and_coalesced_seeks():
@@ -354,50 +451,6 @@ def test_drag_that_seeks_every_frame_keeps_loading():
         viewer.close()
 
 
-def test_hidden_camera_keeps_its_grace_and_takes_named_frame_steps(monkeypatch, tmp_path):
-    class Reader:
-        shape = (100, 12, 16, 3)
-        colorspace = "rgb24"
-        closed = False
-
-        def __getitem__(self, index):
-            ready = Future()
-            ready.set_result(np.full((1, 12, 16, 3), index, dtype=np.uint8))
-            return ready
-
-        def shutdown(self, wait):
-            self.closed = True
-
-    monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: Reader())
-    path = tmp_path / "camera.mp4"
-    path.touch()
-    video = viz.Video(path, t=np.arange(100) / 10)
-    licks = nap.Ts(t=[1, 2, 3])
-    viewer = viz.show({0: video, 1: licks}, center=1, span=2)
-    try:
-        draw(viewer)
-        reads = []
-        track = viewer.tracks[0]
-        read = track.read
-        track.read = lambda window: reads.append(window) or read(window)
-        viewer.hide(0)  # the original key, not its text
-        camera = viewer.cameras[0]
-        viewer.seek(5)
-        draw(viewer)
-        assert viewer.frame_time(True) is None  # no visible camera
-        assert viewer.frame_time(True, 0) == pytest.approx(5.1)
-        camera.caught_up -= 1  # as if a second passed while hidden
-        reads.clear()
-        viewer.show(0)
-        assert perf_counter() - camera.caught_up < 0.4
-        draw(viewer)
-        assert not reads  # a camera's return needs no read of the time plots
-        assert viewer.frame_indices[0] == 50
-    finally:
-        viewer.close()
-        viewer._worker.shutdown(wait=True)
-
-
 def test_theme_and_units_are_checked_before_opening_a_figure():
     objects = {"licks": nap.Ts(t=[0, 1])}
     with pytest.raises(ValueError, match="distinct"):
@@ -429,7 +482,9 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
             """Count the pixels as bright as a scale bar in a plot's bottom-right corner."""
             left, top, width, height = (round(v) for v in panel.subplot.viewport.rect)
             corner = np.asarray(canvas.draw())[top + height - 50 : top + height]
-            return np.count_nonzero(corner[:, left + width - 120 : left + width, 0] > 215)
+            # A selected interval's amber outline also has a bright red channel.
+            rgb = corner[:, left + width - 120 : left + width, :3]
+            return np.count_nonzero(np.all(rgb > 215, axis=2))
 
         assert not epochs.visible and not bar(signal) and not bar(events)
         press(viewer, "s")
@@ -462,33 +517,22 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
         viewer.close()
 
 
-def test_amplitude_targets_hovered_stack_without_a_read():
+def test_gain_targets_hovered_stack_and_reset_refits_both_panels():
     t = np.linspace(0, 1, 51)
     inputs = {
         "raw": nap.TsdFrame(t=t, d=np.column_stack([t, -t])),
-        "other": nap.Tsd(t=t, d=t),
+        "other": nap.Tsd(t=[0, 1, 2, 3], d=[0, 1, 0, 100]),
     }
     viewer = viz.show(inputs, center=0.5, span=1, scales=True, theme="light")
     try:
         draw(viewer)
         stack, other = viewer.panels
+        opening = other.scale.spacing
         loaded = viewer._loaded
         original = stack.graphic
         initial = stack.graphic.data.value.copy()
         x, y, width, height = stack.subplot.viewport.rect
-        canvas = viewer.figure.canvas
-        canvas.submit_event(
-            {
-                "event_type": "pointer_move",
-                "x": x + width / 2,
-                "y": y + height / 3,
-                "button": 0,
-                "buttons": (),
-                "modifiers": (),
-            }
-        )
-        canvas._process_events()
-        draw(viewer)
+        point(viewer, x + width / 2, y + height / 3)
         press(viewer, "=", "Shift")
         assert stack.scale.gain == 2 and other.scale.gain == 1
         assert stack.graphic.data.value[50, 1] == pytest.approx(initial[50, 1] * 2)
@@ -496,27 +540,14 @@ def test_amplitude_targets_hovered_stack_without_a_read():
         press(viewer, "-")
         np.testing.assert_array_equal(initial, stack.graphic.data.value)
         assert viewer._loaded is loaded and stack.graphic is original
+
         press(viewer, "+")
-        press(viewer, "r")
-        assert stack.scale.gain == 1
-    finally:
-        viewer.close()
-
-
-def test_reset_refits_opening_samples_after_a_larger_peak():
-    signal = nap.Tsd(t=[0, 1, 2, 3], d=[0, 1, 0, 100])
-    viewer = viz.show({"signal": signal}, center=0.5, span=1, scales=True)
-    try:
-        draw(viewer)
-        panel = viewer.panels[0]
-        initial = panel.scale.spacing
         viewer.seek(2.5)
         draw(viewer)
-        assert panel.scale.spacing > 50 * initial
-        press(viewer, "+")
+        assert other.scale.spacing > 50 * opening
+        assert stack.scale.gain == 2
         press(viewer, "r")
-        assert panel.scale.spacing == initial
-        assert panel.scale.gain == 1
+        assert stack.scale.gain == 1 and other.scale.spacing == opening
     finally:
         viewer.close()
 
@@ -544,82 +575,26 @@ def test_themes_are_independent_between_figures():
         second.close()
 
 
-def test_corner_add_toggle_and_recolor_without_seeking(monkeypatch):
-    from imgui_bundle import icons_fontawesome_6 as icons
-
+def test_corner_add_toggle_and_recolor_without_seeking(widgets):
     inputs = {
         "raw": nap.Tsd(t=[0, 1, 2], d=[1, 2, 3]),
         "filtered": nap.Tsd(t=[0, 2], d=[2, 3]),
         "trials": nap.IntervalSet(0.5, 1.5),
     }
     v = viz.show(inputs, center=1, span=2)
-    widgets = measured(
-        monkeypatch, "button", "begin_menu", "menu_item", "checkbox", "color_button"
-    )
     try:
         draw(v)
         v.hide("filtered")
-        send(v, "pointer_move", x=300, y=200, button=0, buttons=())
-        draw(v)
         loaded = v._loaded
-        sliders = icons.ICON_FA_SLIDERS
-        click(v, widgets[sliders])
-        draw(v)
-        click(v, widgets["Add layer"])
-        draw(v)
-        click(v, widgets["filtered"])
-        draw(v)
+        sliders(v, widgets, "Layers", "Add layer", "filtered")
         layer = v.panels[0].layers["filtered"]
         assert layer.graphic.visible
-        click(v, widgets[sliders])
-        draw(v)
-        click(v, widgets["filtered"])
+        sliders(v, widgets, "Layers", "filtered")
         assert not layer.graphic.visible
-        click(v, widgets["##ink"])
-        draw(v)
-        click(v, widgets["2"])
-        draw(v)
+        menu(v, widgets, "##ink", "2")
         assert layer.color == v.palette.comparisons[1]
-        click(v, widgets["filtered"])
+        menu(v, widgets, "filtered")
         assert layer.graphic.visible
         assert v._loaded is loaded and (v.center, v.span) == (1, 2)
-    finally:
-        v.close()
-
-
-def test_menu_changes_stack_scale_and_filters_trial_categories(monkeypatch):
-    from imgui_bundle import icons_fontawesome_6 as icons
-
-    objects = {
-        "stack": nap.TsdFrame(
-            t=[0, 1, 2], d=[[10, 20], [15, 35], [12, 22]], metadata={"group": [2, 1]}
-        ),
-        "trials": nap.IntervalSet([0, 1.2], [0.8, 2], metadata={"choice": ["left", "right"]}),
-    }
-    v = viz.show(objects, center=1, span=2)
-    widgets = measured(monkeypatch, "button", "begin_menu", "menu_item", "checkbox")
-    try:
-        v.group_intervals("trials", "choice")
-        draw(v)
-        send(v, "pointer_move", x=300, y=200, button=0, buttons=())
-        draw(v)
-
-        def menu(*path):
-            for widget in (icons.ICON_FA_SLIDERS, *path):
-                click(v, widgets[widget])
-                draw(v)
-
-        panel, trials = v.panels
-        loaded = v._loaded
-        menu("Y scale", "Independent rows")
-        assert panel.scale.independent
-        menu("Sort by", "group")
-        assert list(panel.labels) == [1, 0]
-        menu("Color by", "group", "Categories")
-        assert panel.mapping.field == "group"
-        menu("trials categories", "left")
-        assert trials.track.interval_at(0.5) is None
-        assert panel.shade.indices.buffer.draw_range == (0, 1)
-        assert v._loaded is loaded
     finally:
         v.close()

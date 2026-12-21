@@ -7,7 +7,7 @@ import numpy as np
 
 
 def nice_distance(limit):
-    """Largest 1, 2 or 5 times a power of ten that fits, as in proto01."""
+    """Largest multiple of a power of ten that fits, using factors of 1, 2 or 5."""
     base = 10.0 ** math.floor(math.log10(limit))
     return max(k * base for k in (1, 2, 5) if k * base <= limit * (1 + 1e-12))
 
