@@ -1852,10 +1852,10 @@ class Controls(ImguiWindow):
             imgui.push_id("views")
             imgui.push_item_flag(imgui.ItemFlags_.auto_close_popups, False)
             for i, view in enumerate(viewer.views.values()):
-                ink = self.colors.text if view.visible else self.colors.muted
+                ink = self.colors.text if view.visible else self.colors.hint
                 imgui.push_style_color(imgui.Col_.text, u32(ink))
                 item = _label(view.name, "view", i)
-                pressed, _ = imgui.menu_item(item, view.view_type, False)
+                pressed, _ = imgui.menu_item(item, view.view_type, view.visible)
                 imgui.pop_style_color()
                 imgui.set_item_tooltip(view.type_name)
                 if pressed:

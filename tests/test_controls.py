@@ -480,6 +480,25 @@ def test_row_color_range_edits_and_view_switches(widgets):
         v.close()
 
 
+def test_menu_puts_a_check_mark_on_the_shown_views(widgets):
+    v = viz.show({name: nap.Ts(t=[0, 1, 2]) for name in "ab"}, center=1, span=2)
+
+    def checked(name):
+        image = np.asarray(v.figure.canvas.draw())[:, :, 0].astype(int)
+        (_, top), (right, bottom) = widgets[name]
+        return np.ptp(image[int(top) : int(bottom), int(right) - 26 : int(right) - 7]) > 20
+
+    try:
+        v.hide("b")
+        draw(v)
+        menu(v, widgets, "###menu")
+        assert checked("a") and not checked("b")
+        menu(v, widgets, "b", "a")
+        assert checked("b") and not checked("a")
+    finally:
+        v.close()
+
+
 def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypatch, tmp_path):
     from imgui_bundle import imgui
 
