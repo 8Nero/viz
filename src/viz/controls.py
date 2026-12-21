@@ -229,6 +229,7 @@ class Controls(ImguiWindow):
         self._outside = False  # ImGui keeps the last position after the pointer leaves
         self._drag = None
         self._panned = None  # pixels already applied by the drag of a time plot
+        self._grip = 0.0  # seconds from the pointer to the cursor while the thumb is held
         self._moving = None
         self._blocked = False
         self._camera = None  # name of the camera under the pointer
@@ -2082,17 +2083,26 @@ class Controls(ImguiWindow):
         length = viewer.stop - viewer.start
         if length <= 0:
             return
-        pointed = viewer.start + (io.mouse_pos.x - left) / width * length
+
+        def x(t):
+            return left + (t - viewer.start) / length * width
+
+        # The visible window stays wide enough to find and to grab.
+        half = max(7, viewer.span / length * width / 2)
+        if not imgui.is_item_active():
+            self._grip = 0.0
+        pointed = viewer.start + (io.mouse_pos.x - left) / width * length + self._grip
         pointed = min(viewer.stop, max(viewer.start, pointed))
         if imgui.is_item_activated():
-            viewer.jump(pointed)
+            # The thumb stays under a press on it and comes to a press beside it. A window
+            # over the whole recording leaves no room beside it, so there it always comes.
+            held = viewer.span < length and abs(io.mouse_pos.x - x(viewer.center)) <= half
+            viewer.jump(viewer.center if held else pointed)
+            self._grip = viewer.center - pointed
         elif imgui.is_item_active() and io.mouse_delta.x:
             viewer.seek(pointed)
         elif imgui.is_item_hovered():
             imgui.set_tooltip(f"{pointed:.{decimals(length / width)}f} s")
-
-        def x(t):
-            return left + (t - viewer.start) / length * width
 
         draw = imgui.get_window_draw_list()
         draw.push_clip_rect((left, top), (left + width, top + ICON[1]), True)
@@ -2103,9 +2113,7 @@ class Controls(ImguiWindow):
             lo, hi = map(x, viewer.loop)
             loop = u32(self.colors.accent, 0.5)
             draw.add_rect_filled((lo, y - 1), (max(hi, lo + 2), y + 2), loop)
-        # The visible window stays wide enough to find and to grab.
         mid = math.floor(x(viewer.center))
-        half = max(7, viewer.span / length * width / 2)
         thumb = u32(self.colors.muted)
         draw.add_rect_filled((mid - half, y - 1), (mid + half + 1, y + 2), thumb, 1)
         draw.add_rect_filled((mid - 1, y - 7), (mid + 1, y + 8), u32(self.colors.accent))

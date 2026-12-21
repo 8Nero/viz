@@ -483,6 +483,28 @@ def test_bar_scrubs_and_takes_exact_times(widgets):
         viewer.close()
 
 
+def test_a_press_on_the_thumb_of_the_strip_grabs_it(widgets):
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=10_000, span=10)
+    try:
+        draw(viewer)
+        left, right = widgets["##overview"]
+        row, middle = (left.y + right.y) / 2, (left.x + right.x) // 2
+        pixel = 20_000 / (right.x - left.x)
+        drag(viewer, row, middle + 6)
+        assert viewer.center == 10_000
+        drag(viewer, row, middle + 6, middle + 7, middle + 16)
+        assert viewer.center == pytest.approx(10_000 + 10 * pixel)
+        press(viewer, "Backspace")
+        assert viewer.center == 10_000
+
+        # A window over the whole recording leaves nothing to press beside the thumb.
+        viewer.seek(10_000, 20_000)
+        drag(viewer, row, middle + 100)
+        assert viewer.center == pytest.approx((middle + 100 - left.x) * pixel)
+    finally:
+        viewer.close()
+
+
 def test_bar_shows_the_visible_time_beside_a_steady_strip_and_opens_the_key_list(widgets):
     viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
     try:
