@@ -287,7 +287,7 @@ In the [sleep and behavior example](../examples/README.md#sleep-and-behavior), c
 - **Shift-hover** a band or strip to shade its time span with its displayed color. The tint covers every visible time plot and clears when you release Shift or leave the band. Where bands overlap, **Layers → Jump and loop** gives the selected set priority.
 - **Category labels** shows the label where the full text fits. On a short or narrow panel the legend collapses to the panel name.
 - **Color by → Field** changes color independently. Try **location** to see where each action took place, or **Duration** to compare bout lengths. Pick a **Colormap** from the previews. Choose **Category** to restore the action colors.
-- **Filter** hides categories across all placements, including inspection, jumps and loops. **Show all** restores them. Filtering keeps the original interval IDs. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
+- **Filter** hides categories across all placements, including inspection, jumps and loops. The legend shows them in grey with a hollow dot. **Show all** restores them. Filtering keeps the original interval IDs. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
 - Right-click a band or image strip and choose **Fit interval** to frame its original bounds, even if part of it is offscreen. Press **Backspace** to go back.
 
 The [IBL preset](../proto.py) shows plain trial bands. **N** and **P** move between trial starts over **trials** and individual events over **licks**.

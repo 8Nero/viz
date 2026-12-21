@@ -147,6 +147,30 @@ def test_interval_labels_and_legend_follow_available_space(widgets, monkeypatch)
         v.close()
 
 
+def test_legend_marks_a_hidden_category_with_a_hollow_dot(monkeypatch):
+    from viz.theme import u32
+
+    v = sleep_behavior.demo()
+    original, lists = imgui.get_background_draw_list, []
+
+    def record():
+        lists.append(Mock(wraps=original()))
+        return lists[-1]
+
+    try:
+        v.set_category_visible("Behavior", "Rest", False)
+        draw(v)
+        monkeypatch.setattr(imgui, "get_background_draw_list", record)
+        draw(v)
+        circles = [call.args[0] for d in lists for call in d.add_circle.call_args_list]
+        names = [(x + 8, y - 7) for x, y in circles]
+        words = [call.args for d in lists for call in d.add_text.call_args_list]
+        marked = {(text, color) for pos, color, text in words if pos in names}
+        assert marked == {("Rest", u32(v.controls.colors.hint))}
+    finally:
+        v.close()
+
+
 def test_fit_uses_the_pointed_row_and_original_bounds(widgets):
     v = sleep_behavior.demo()
     try:

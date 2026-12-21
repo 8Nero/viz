@@ -907,6 +907,13 @@ class Controls(ImguiWindow):
         draw.pop_clip_rect()
         return over_key
 
+    def _dot(self, draw, x, y, color, shown):
+        """The color of a category. A hollow dot tells that the filter hides it."""
+        if shown:
+            draw.add_circle_filled((x, y), 4, u32(color))
+        else:
+            draw.add_circle((x, y), 3.5, u32(color))
+
     def _band_swatch(self, draw, colors, x, y):
         """A small outlined piece of a band, split between several colors."""
         step = 9 / len(colors)
@@ -951,8 +958,11 @@ class Controls(ImguiWindow):
             x = self._gradient(theme.preview(mapping.palette, 12), x, y, right)
         swatches = panel.primary.swatches
         for i, name in enumerate(labels):
-            draw.add_circle_filled((x, y + 7), 4, u32(swatches[i % len(swatches)]))
-            draw.add_text((x + 8, y), u32(self.colors.text), name)
+            # Colors can follow another field than the filter.
+            shown = categories is not panel.track.groups or categories.shown[i]
+            self._dot(draw, x, y + 7, swatches[i % len(swatches)], shown)
+            ink = self.colors.text if shown else self.colors.hint
+            draw.add_text((x + 8, y), u32(ink), name)
             x += imgui.calc_text_size(name).x + 24
         return x
 
@@ -1000,9 +1010,8 @@ class Controls(ImguiWindow):
             for i, name in enumerate(groups.names[:SHORT_LIST]):
                 pos = imgui.get_cursor_screen_pos()
                 if swatches:
-                    imgui.get_window_draw_list().add_circle_filled(
-                        (pos.x + 4, pos.y + FONT_SIZE / 2), 4, u32(swatches[i % len(swatches)])
-                    )
+                    draw, color = imgui.get_window_draw_list(), swatches[i % len(swatches)]
+                    self._dot(draw, pos.x + 4, pos.y + FONT_SIZE / 2, color, groups.shown[i])
                 imgui.indent(14)
                 (imgui.text if groups.shown[i] else imgui.text_disabled)(name)
                 imgui.unindent(14)
