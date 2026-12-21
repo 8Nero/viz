@@ -457,7 +457,7 @@ class EventLayer(Layer):
             np.zeros((capacity, 3), dtype=np.float32),
             markers="tick",
             sizes=self.tick,
-            edge_width=3,
+            edge_width=1.5,
             edge_colors=np.zeros((capacity, 4), dtype=np.float32),
         )
         self.graphic.world_object.material.aa = True
@@ -489,6 +489,19 @@ class EventLayer(Layer):
         if self.panel.positions is not None:
             self.graphic.data[: len(rows), 1] = -self.panel.positions[rows]
         self._color_rows(rows)
+
+    def over_cursor(self, draw, offset, x):
+        """Draw events at exactly the cursor's time over its line, which would hide them."""
+        if self.data is None:
+            return
+        times = self.data[:, 0]
+        now = np.float32(offset)  # rounded like the events, so a jump finds its own
+        _, top, _, height = self.panel.subplot.viewport.rect
+        half = self.tick / 2 + 1
+        for i in range(times.searchsorted(now), times.searchsorted(now, "right")):
+            y = top + (0.5 - self.graphic.data.value[i, 1]) * height / len(self.panel.labels)
+            ends = max(top, y - half), min(top + height, y + half)
+            _rule(draw, *ends, x - 1, u32(self.graphic.edge_colors.buffer.data[i]), width=3)
 
 
 class BandLayer(Layer):
@@ -1414,12 +1427,12 @@ def _time_bar(draw, rect, span, colors):
     draw.add_text((label, y + 6), ink, text)
 
 
-def _rule(draw, top, bottom, x, color):
+def _rule(draw, top, bottom, x, color, width=1):
     """A filled pixel column, which stays crisp at any display scale."""
-    draw.add_rect_filled((x, top), (x + 1, bottom), color)
+    draw.add_rect_filled((x, top), (x + width, bottom), color)
 
 
-def timeline(panels, center, span, loop, host, pointer, axes):
+def timeline(panels, offset, center, span, loop, host, pointer, axes):
     """Align the cursor, loop, pointer and time scale across the visible time plots."""
     if not panels:
         return
@@ -1438,6 +1451,8 @@ def timeline(panels, center, span, loop, host, pointer, axes):
         if pointer is not None:
             rule(math.floor(pointer), u32(colors.muted, 0.6))
         rule(mid, u32(colors.accent))
+        if panel.track.kind == "events":
+            panel.primary.over_cursor(draw, offset, mid)
         if axes:
             _box(draw, panel, center, span, time=True, labels=panel is panels[-1])
     if host is not None:

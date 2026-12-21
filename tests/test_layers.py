@@ -400,6 +400,41 @@ def test_highlight_of_a_noisy_trace_never_turns_a_sharp_corner():
         v.close()
 
 
+def test_events_four_pixels_apart_keep_a_gap():
+    v = viz.show({"events": nap.Ts(t=5 + np.arange(-160, 161, 4) / 128)}, center=5, span=10)
+    try:
+        draw(v)
+        assert v.pixels == 1280
+        image = v.figure.export_numpy()[:, :, :3]
+        gaps = np.all(image[400, 600:680] == image[5, 5], axis=1)
+        assert gaps.sum() == 40
+    finally:
+        v.close()
+
+
+def test_an_event_at_exactly_the_cursor_is_drawn_over_it():
+    # The second unit fires a tenth of a pixel later, so the cursor covers its events.
+    units = nap.TsGroup({0: nap.Ts(t=[2.3, 5.1]), 1: nap.Ts(t=[2.301, 5.101])})
+    v = viz.show({"units": units}, center=4, span=10)
+    try:
+        draw(v)
+        _, top, _, height = v.panels[0].subplot.viewport.rect
+        rows = [round(top + part * height) for part in (0.25, 0.75)]
+        colors = v.panels[0].colors
+        wanted = [list(bytes.fromhex(color[1:])) for color in (colors.events[0], colors.accent)]
+
+        def line():
+            return np.asarray(v.figure.canvas.draw())[rows, v.pixels // 2, :3]
+
+        v.seek(2.3)
+        np.testing.assert_allclose(line(), wanted, atol=2)
+        assert v._loaded.center == 4  # so far with the old window
+        draw(v)
+        np.testing.assert_allclose(line(), wanted, atol=2)
+    finally:
+        v.close()
+
+
 def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
     frame = nap.TsdFrame(
         t=[0, 1, 2, 3, 4],

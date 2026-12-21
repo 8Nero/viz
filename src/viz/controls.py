@@ -654,7 +654,8 @@ class Controls(ImguiWindow):
             )
             if self._legend(panel, pointer if panel is hovered else None):
                 over_key = True
-        timeline(panels, center, span, viewer.loop, host, guide_x, viewer.guides == "axes")
+        axes = viewer.guides == "axes"
+        timeline(panels, viewer.offset, center, span, viewer.loop, host, guide_x, axes)
 
         # A drag belongs to the plot where it began, wherever the pointer goes. One that
         # began in a spatial view must not move time.

@@ -100,7 +100,7 @@ Press the active shortcut again to hide the guides. In Python, pass `guides="axe
 | One trace | A vertical amplitude bar or numeric Y ticks. Values use the stored numbers and default to `a.u.` for unknown units. |
 | Stacked traces | With **Shared**, one corner bar applies to every channel. With **Per row**, hold Shift in bar mode to see the scale of one channel. In either mode, Shift shows the sample value. Alt-click a column in **Columns** to see its own numeric axis in boxed mode. |
 | Image | A gradient beside the panel name shows the shared color scale. Shift outlines a valid cell and highlights its row. |
-| Events | Hold Shift to highlight the original unit's row and enlarge its nearest visible event. Silent rows keep their IDs. |
+| Events | An event exactly at the cursor is drawn over the line. Hold Shift to highlight the original unit's row and enlarge its nearest visible event. Silent rows keep their IDs. |
 | Intervals | An amber outline marks the band at the cursor. Shift-hover a band to read its ID, bounds, duration and metadata. |
 | Trajectory | An amber dot marks the current sample. Hold Shift to enlarge it and see its time, column labels and values. |
 | Video | Each camera keeps its own spatial pan and zoom. |
