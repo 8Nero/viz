@@ -727,19 +727,22 @@ class Controls(ImguiWindow):
             layer for layer in panel.time_layers if layer.visible or layer is panel.primary
         ]
         layers.sort(key=lambda layer: layer.track.kind == "intervals")
+        over_data = panel.track.kind != "intervals"
         entries = []
         for layer in layers:
-            name, color = layer.name, layer.color
+            name, colors = layer.name, (layer.color,)
             if layer is heatmap and layer.visible:
                 name = f"{name}  ·  {heatmap.label}"
             groups = layer.track.groups
             if layer.track.kind == "intervals":
                 i = layer.active(self.viewer.offset)
-                if i is not None:
-                    color = layer.color_at(layer.data.first + i)
-                    if groups:
-                        name = f"{name}  ·  {groups.names[layer.data.codes[i]]}"
-            entries.append((layer, name, color, imgui.calc_text_size(name)))
+                if over_data:
+                    colors = layer.key(i)
+                elif i is not None:
+                    colors = (layer.color_at(layer.data.first + i),)
+                if i is not None and groups:
+                    name = f"{name}  ·  {groups.names[layer.data.codes[i]]}"
+            entries.append((layer, name, colors, imgui.calc_text_size(name)))
         extent = sum(size.x + 26 for _, _, _, size in entries)
         if (
             panel.interval_layers
@@ -761,10 +764,14 @@ class Controls(ImguiWindow):
             u32(self.colors.surface, PLATE),
             4,
         )
-        for layer, name, color, size in entries:
+        for layer, name, colors, size in entries:
             start = x
             if layer.enabled and not (layer is panel.primary and mapping):
-                draw.add_circle_filled((x + 4, y + size.y / 2), 4, u32(color))
+                middle = y + size.y / 2
+                if over_data and layer.track.kind == "intervals":
+                    self._band_swatch(draw, colors, x - 2, middle)
+                else:
+                    draw.add_circle_filled((x + 4, middle), 4, u32(colors[0]))
                 x += 12
             if layer is panel.primary or x + size.x < right:
                 ink = self.colors.bright if hovered else self.colors.text
@@ -795,6 +802,13 @@ class Controls(ImguiWindow):
                 over_key |= self._color_key(pointer, key_start, min(x, right), y, tip)
         draw.pop_clip_rect()
         return over_key
+
+    def _band_swatch(self, draw, colors, x, y):
+        """A small outlined piece of a band, split between several colors."""
+        step = 9 / len(colors)
+        for i, color in enumerate(colors):
+            draw.add_rect_filled((x + i * step, y - 4), (x + (i + 1) * step, y + 5), u32(color))
+        draw.add_rect((x - 1, y - 5), (x + 10, y + 6), u32(self.colors.muted))
 
     def _interval_legend(self, panel, pointer):
         """Fit the complete color key or keep just the panel name."""

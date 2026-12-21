@@ -378,6 +378,46 @@ def test_comparison_color_is_independent_of_primary_row_colors():
         v.close()
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_legend_shows_the_colors_of_the_bands_as_painted(monkeypatch, theme):
+    found = nap.IntervalSet([0, 5], [3, 8], metadata={"label": ["A", "B"]})
+    signal = nap.Tsd(t=[0, 8], d=[0, 0])
+    v = viz.show({"signal": signal, "found": found}, center=4, span=8, theme=theme)
+    try:
+        swatch = Mock(wraps=v.controls._band_swatch)
+        monkeypatch.setattr(v.controls, "_band_swatch", swatch)
+
+        def frame():
+            draw(v)
+            image = np.asarray(v.figure.canvas.draw())[:, :, :3].astype(int)
+            x, y = map(round, swatch.call_args.args[2:])
+            a, b = image[200, [160, 1120]]  # one band on each side of the gap
+            return image[y, [x + 2, x + 7]], a, b
+
+        legend, a, b = frame()  # between the bands the block is split between both
+        np.testing.assert_allclose(legend, [a, b], atol=3)
+        assert abs(a - b).max() > 20
+        v.set_category_visible("found", "A", False)
+        np.testing.assert_allclose(frame()[0], [b, b], atol=3)
+        v.show_categories("found")
+        v.seek(2)
+        legend = frame()[0]
+        np.testing.assert_allclose(legend, [a, a], atol=3)
+    finally:
+        v.close()
+
+
+def test_a_colored_set_can_be_empty():
+    trials = nap.IntervalSet([0], [1], metadata={"outcome": ["hit"]})
+    misses = trials[trials["outcome"] == "miss"]
+    v = viz.show({"signal": nap.Tsd(t=[0, 8], d=[0, 0]), "misses": misses}, center=4, span=8)
+    try:
+        v.color_intervals("misses", "outcome")
+        draw(v)
+    finally:
+        v.close()
+
+
 def test_highlight_of_a_noisy_trace_never_turns_a_sharp_corner():
     noise = nap.Tsd(t=np.arange(100) / 10, d=np.random.default_rng(0).normal(size=100))
     events = {"pulse": nap.Ts(t=[5]), "train": nap.Ts(t=np.linspace(0, 10, 40_000))}

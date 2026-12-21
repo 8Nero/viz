@@ -567,6 +567,24 @@ class BandLayer(Layer):
         colors = self.swatches
         return colors[code % len(colors)]
 
+    def key(self, i):
+        """Colors as painted over data: of loaded band i, or a few of the set without one."""
+        mapping = self.owner.interval_colors
+        categories = mapping.categories or self.track.groups
+        if mapping.limits is None and categories is None:
+            return (self.color,)
+        colors = mapping.painted(self.panel.colors, strip=self.strip)
+        if i is not None:
+            codes = self.track.groups.codes if mapping.indices is None else mapping.indices
+            return (colors[codes[self.data.first + i] % len(colors)],)
+        if mapping.limits is not None:
+            return colors[0], colors[len(colors) // 2], colors[-1]
+        groups, codes = self.track.groups, np.arange(len(categories.names))
+        if groups and not groups.shown.all():
+            # Leave out a color that only hidden bands have.
+            codes = np.flatnonzero(np.bincount(categories.codes[groups.shown[groups.codes]]))
+        return tuple(colors[code % len(colors)] for code in codes[:3]) or (self.color,)
+
     def edges(self, code):
         """Fractional bounds from the panel top for both drawing and hit testing."""
         lane = self.lane

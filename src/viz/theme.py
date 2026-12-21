@@ -324,6 +324,12 @@ class IntervalColors:
                 table[:, :3] = 0.32 * table[:, :3] + 0.68
         return table
 
+    def painted(self, colors, *, strip):
+        """The fills as hex colors, for a legend beside the bands."""
+        rgb = self.fills(colors, strip=strip)[:, :3]
+        rgb = np.where(rgb <= 0.0031308, 12.92 * rgb, 1.055 * rgb ** (1 / 2.4) - 0.055)
+        return ["#" + bytes(row).hex() for row in np.rint(255 * rgb).astype(np.uint8)]
+
 
 class RowColors:
     """Map source rows to a stable category, a linear range or a repeating phase."""
