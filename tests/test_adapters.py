@@ -333,6 +333,40 @@ def test_irregular_heatmap_leaves_unobserved_bins_empty():
     assert not empty.valid.any() and empty.limits is None
 
 
+def test_cells_of_a_jittered_clock_meet_and_a_dropped_frame_leaves_a_gap():
+    jitter = np.random.default_rng(0).uniform(-1e-4, 1e-4, 300)
+    t = np.delete(np.arange(300) / 30 + jitter, 150)
+    frame = nap.TsdFrame(t=t, d=np.arange(len(t))[:, None])
+    data = Track("a", frame).frame_reader(None, "mean").read(Window(5, 8, 800))
+    np.testing.assert_array_equal(data.times, t[(t > 0.99) & (t < 9.01)])
+    gaps = data.bounds[1:, 0] - data.bounds[:-1, 1]
+    assert np.flatnonzero(gaps > 1e-9).tolist() == [data.times.searchsorted(5) - 1]
+    assert gaps.max() == pytest.approx(1 / 30, abs=1e-3)
+    # One frame at 10 ms per pixel. The last column lies past the window.
+    assert np.count_nonzero(data.pixels[:-1] < 0) in (3, 4)
+
+
+def test_cells_follow_the_clock_and_not_the_few_steps_in_view():
+    t = np.delete(np.arange(3000) / 30, np.arange(4, 3000, 5))  # every fifth frame is lost
+    frame = nap.TsdFrame(t=t, d=np.arange(len(t))[:, None])
+    reader = Track("a", frame).frame_reader(None, "mean")
+    for span in (0.02, 0.3, 10):
+        for center in 50.003 + np.arange(5) / 30:
+            data = reader.read(Window(center, span, 800))
+            x = center + (np.arange(800) + 0.5) * span / 800 - span / 2
+            nearest = abs(x[:, None] - t).min(axis=1)
+            shown = data.valid.any(axis=1) if data.pixels is None else data.pixels >= 0
+            np.testing.assert_array_equal(shown[:800], nearest < 0.5 / 30)
+
+
+def test_no_cell_is_narrower_than_a_pixel():
+    jitter = np.random.default_rng(0).uniform(-0.1, 0.1, 3000)
+    frame = nap.TsdFrame(t=(np.arange(3000) + jitter) / 30, d=np.ones((3000, 1)))
+    reader = Track("a", frame).frame_reader(None, "mean")
+    kinds = [reader.read(Window(50, 800 / 30 / size, 800)).pixels for size in (1.02, 1.5)]
+    assert kinds[0] is None and (kinds[1][:-1] >= 0).all()
+
+
 def test_frame_selection_preserves_mixed_labels_and_rejects_ambiguous_ones():
     frame = nap.TsdFrame(t=[0, 1], d=np.arange(8).reshape(2, 4), columns=[5, "x", "x", "5"])
     track = Track("mixed", frame)

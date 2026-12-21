@@ -170,32 +170,43 @@ def _bin_starts(times, edges):
 
 
 def _native_cells(frame, window, first, stop):
-    """Use centered cells only when within-epoch time steps are regular and resolved."""
+    """Use centered cells only when most time steps within epochs are regular and resolved."""
     if stop - first > window.pixels + 1:
         return None
-    # Look just beyond both edges so a cell can fill a zoomed-in window even
-    # when its timestamp is off screen. Never infer a period across support gaps.
-    start = max(0, first - 2)
-    times = frame.t[start : stop + 2]
+    # Look beyond both edges. A cell can fill a zoomed-in window even when its timestamp is
+    # off screen, and the few steps in such a window do not show how a clock usually ticks.
+    start = max(0, first - 100)
+    times = frame.t[start : stop + 100]
     support = frame.time_support
     steps = np.diff(times)
     if len(support) > 1:
-        steps = np.delete(steps, np.asarray(_support_breaks(times, support), dtype=int) - 1)
-    if not len(steps) or np.any(steps <= 0):
+        # Never infer a period across support gaps.
+        steps[np.asarray(_support_breaks(times, support), dtype=int) - 1] = np.inf
+    near = steps[max(0, first - start - 2) : stop - start + 1]
+    near = near[np.isfinite(near)]
+    if not len(near) or near.min() <= 0:
         return None
-    step = steps.mean()
+    step = near.mean()
     tolerance = max(step * 1e-6, 2 * np.spacing(abs(window.center)))
-    if step + tolerance < window.pixel or np.any(abs(steps - step) > tolerance):
-        return None
+    if np.any(abs(near - step) > tolerance):
+        # A recorded clock jitters and can drop frames. The median step ignores both.
+        usual = steps[np.isfinite(steps)]
+        step = np.median(usual)
+        if np.mean(abs(usual - step) <= step / 2) < 0.5:
+            return None
     lo, hi = window.bounds
-    left, right = times - step / 2, times + step / 2
+    # Neighbors share the midpoint between them. A longer step leaves a gap.
+    reach = np.where(steps <= 1.5 * step, steps, step) / 2
+    left, right = times - np.r_[step / 2, reach], times + np.r_[reach, step / 2]
+    width = right - left
     if len(support):
         epochs = support.start.searchsorted(times, side="right") - 1
         left = np.maximum(left, support.start[epochs])
         right = np.minimum(right, support.end[epochs])
     a = right.searchsorted(lo, side="right")
     b = left.searchsorted(hi)
-    if a >= b:
+    # A cell narrower than a pixel can fall between two pixels and disappear.
+    if a >= b or width[a:b].min() + tolerance < window.pixel:
         return None
     bounds = np.column_stack((left[a:b].clip(min=lo), right[a:b].clip(max=hi)))
     return slice(start + a, start + b), bounds
