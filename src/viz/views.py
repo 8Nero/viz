@@ -2,6 +2,7 @@
 
 import math
 from functools import partial
+from itertools import pairwise
 from time import perf_counter
 from typing import NamedTuple
 
@@ -276,10 +277,10 @@ class TraceLayer(Layer):
         self._colored = None
         initial = np.zeros((2, 2), dtype=np.float32)
         self.graphic = panel.subplot.add_line(
-            initial, colors=self.color, thickness=4 if single else 1
+            initial, colors=self.color, thickness=2 if single else 1
         )
         self.samples = panel.subplot.add_scatter(
-            initial, colors=self.color, sizes=8 if single else 5, mode="simple"
+            initial, colors=self.color, sizes=6 if single else 5, mode="simple"
         )
         for graphic in (self.graphic, self.samples):
             graphic.world_object.material.aa = True
@@ -359,14 +360,20 @@ class TraceLayer(Layer):
     def highlight(self, draw, row, points):
         table = self._row_colors
         ink = u32(self.color if table is None else table[self.panel.order[row]])
-        thickness = 3 if len(self.track.labels) > 1 else 6
+        thickness = 3 if len(self.track.labels) > 1 else 4
         valid = np.isfinite(points).all(axis=1)
         edges = np.flatnonzero(np.diff(valid, prepend=False, append=False))
         for start, stop in edges.reshape(-1, 2):
             if stop - start == 1:
                 draw.add_circle_filled(tuple(points[start]), 3, ink)
-            else:
-                draw.add_polyline(points[start:stop].tolist(), ink, thickness, 0)
+                continue
+            # ImGui extends sharp corners into spikes that are not in the data. Start
+            # a new line wherever the trace turns back.
+            run = points[start:stop]
+            step = np.diff(run, axis=0)
+            turns = np.flatnonzero((step[1:] * step[:-1]).sum(axis=1) < 0) + 1
+            for a, b in pairwise([0, *turns.tolist(), len(run) - 1]):
+                draw.add_polyline(run[a : b + 1].tolist(), ink, thickness, 0)
 
 
 class HeatmapLayer(Layer):
@@ -1319,7 +1326,10 @@ class Panel(View):
             if cell is not None:
                 i, _ = cell
                 x0, x1 = map(x, self.heatmap.data.bounds[i])
-                draw.add_rect((x0, y0), (max(x0 + 2, x1), y1), ink, thickness=2)
+                # Frame the cell from outside, so that a narrow one still shows its color.
+                x1 = max(x0 + 1, x1)
+                y0, y1 = max(top + 1, y0 - 1), min(top + height - 1, y1 + 1)
+                draw.add_rect((x0 - 2, y0), (x1 + 2, y1), ink, thickness=2)
             elif self.track.kind == "events" and loaded and self.primary.data is not None:
                 bounds = (
                     max(loaded.bounds[0], window.bounds[0]),
@@ -1363,8 +1373,11 @@ class Panel(View):
             ):
                 _centered(draw, rect, muted, "No data in view")
         if self.track.kind == "events":
-            # Ticks nearly fill their rows, whatever the height of the plot.
-            tick = min(24, max(3, round(TICK * height / len(self.labels))))
+            # Ticks nearly fill their rows, whatever the height of the plot. A square is shaded
+            # for each, so more than 5,000 in view get shorter, down to 24 pixels.
+            count = max(1, self.graphic.data.buffer.draw_range[1])
+            limit = min(64, max(24, 4500 / math.sqrt(count)))
+            tick = max(3, round(min(limit, TICK * height / len(self.labels))))
             if tick != self.primary.tick:
                 self.primary.tick = self.graphic.sizes = tick
         if guides != "axes" and self.has_trace:

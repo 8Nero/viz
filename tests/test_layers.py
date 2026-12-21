@@ -378,6 +378,28 @@ def test_comparison_color_is_independent_of_primary_row_colors():
         v.close()
 
 
+def test_highlight_of_a_noisy_trace_never_turns_a_sharp_corner():
+    noise = nap.Tsd(t=np.arange(100) / 10, d=np.random.default_rng(0).normal(size=100))
+    events = {"pulse": nap.Ts(t=[5]), "train": nap.Ts(t=np.linspace(0, 10, 40_000))}
+    v = viz.show({"noise": noise, **events}, center=5, span=10)
+    try:
+        draw(v)
+        layer = v.panels[0].primary
+        points = layer.screen_row(0, v.window)
+        overlay = Mock()
+        layer.highlight(overlay, 0, points)
+        lines = [np.array(call.args[0]) for call in overlay.add_polyline.call_args_list]
+        steps = [np.diff(line, axis=0) for line in lines]
+        assert all(np.all((s[1:] * s[:-1]).sum(axis=1) >= 0) for s in steps)
+        # The pieces still join up to the whole trace.
+        joined = np.concatenate([points[:1], *(line[1:] for line in lines)])
+        np.testing.assert_array_equal(joined, points)
+        # A lone row of events gets taller ticks than a raster, unless there are many.
+        assert [panel.primary.tick for panel in v.panels[1:]] == [64, 24]
+    finally:
+        v.close()
+
+
 def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
     frame = nap.TsdFrame(
         t=[0, 1, 2, 3, 4],
