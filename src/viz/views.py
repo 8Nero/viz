@@ -1096,6 +1096,10 @@ class Panel(View):
         else:
             self.amplitude(0)
 
+    def refit_range(self):
+        """Fit the traces again with the present gain, unless their range is locked."""
+        self._plot_traces(self._loaded_traces, refit=True)
+
     def sort_by(self, field, descending):
         self.order = self.track.row_order(field, descending, self.columns)
         # Readers return selected columns in source order. Metadata and labels

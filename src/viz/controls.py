@@ -71,6 +71,7 @@ KEYS = [
     ),
     Shortcut("[  ]", "rate", "Slower or faster playback", ["[", "]"]),
     Shortcut("Home  End", "edge", "Start or end of the data", ["Home", "End"]),
+    Shortcut("Backspace", "back", "Go back to the view before the last jump", ["Backspace"]),
     Shortcut("L", "loop", "Loop the interval at the cursor, else the window", ["l"]),
     Shortcut(
         "−  +",
@@ -355,10 +356,13 @@ class Controls(ImguiWindow):
         t = track.neighbor(viewer.center, sign > 0, row) if track else None
         if t is None:
             return
-        viewer.seek(t)
+        viewer.jump(t)
         # A loop around one interval moves along to the next.
         if loop and track.interval_at(loop[0]) == loop:
             viewer.loop = track.interval_at(t)
+
+    def _back(self):
+        self.viewer.back()
 
     def _frame(self, sign):
         t = self.viewer.frame_time(sign > 0, self._camera)
@@ -372,7 +376,7 @@ class Controls(ImguiWindow):
             self._set_speed(options[0])
 
     def _edge(self, sign):
-        self.viewer.seek(self.viewer.stop if sign > 0 else self.viewer.start)
+        self.viewer.jump(self.viewer.stop if sign > 0 else self.viewer.start)
 
     def _loop(self):
         viewer = self.viewer
@@ -786,7 +790,7 @@ class Controls(ImguiWindow):
         if io.mouse_wheel:
             self._scale(2 ** (-io.mouse_wheel / 4), fraction)
         elif imgui.is_mouse_double_clicked(0):
-            viewer.seek(t)
+            viewer.jump(t)
 
     def _view_title(self, view, interactive):
         bounds = view.title(imgui.get_background_draw_list(), view is self._hovered)
@@ -1264,7 +1268,7 @@ class Controls(ImguiWindow):
         imgui.text_disabled(layer.name)
         imgui.separator()
         if imgui.menu_item("Fit interval", "", False, bool(end > start))[0]:
-            self.viewer.seek(start + (end - start) / 2, 1.16 * (end - start))
+            self.viewer.jump(start + (end - start) / 2, 1.16 * (end - start))
 
     def _layout_menu(self, view):
         v = self.viewer
@@ -2038,7 +2042,7 @@ class Controls(ImguiWindow):
                 self._editing = False
             imgui.pop_font()
             if entered and math.isfinite(typed):  # nan and 1e999 are numbers to ImGui
-                viewer.seek(typed)
+                viewer.jump(typed)
             return
         text = f"{viewer.center:.{decimals(viewer.span / viewer.pixels)}f} s"
         offset = (ICON[1] - imgui.calc_text_size(text).y) / 2
@@ -2080,7 +2084,9 @@ class Controls(ImguiWindow):
             return
         pointed = viewer.start + (io.mouse_pos.x - left) / width * length
         pointed = min(viewer.stop, max(viewer.start, pointed))
-        if imgui.is_item_active() and (imgui.is_item_activated() or io.mouse_delta.x):
+        if imgui.is_item_activated():
+            viewer.jump(pointed)
+        elif imgui.is_item_active() and io.mouse_delta.x:
             viewer.seek(pointed)
         elif imgui.is_item_hovered():
             imgui.set_tooltip(f"{pointed:.{decimals(length / width)}f} s")

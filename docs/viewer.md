@@ -48,6 +48,7 @@ A speed other than 1× and an active loop appear in the bar in amber. Click eith
 | . , | Next or previous video frame |
 | ] [ | Faster or slower playback, from 0.125× to 8× |
 | Home End | Start or end of the data |
+| Backspace | Pause and go back to the view before the last jump |
 | L | Loop the interval at the cursor, else the visible window |
 | − + | Halve or double the amplitude of the trace panel under the pointer, or the only trace panel |
 | S | Show or hide the scale bars |
@@ -60,6 +61,8 @@ A speed other than 1× and an active loop appear in the bar in amber. Click eith
 Letters and signs follow what your keyboard types, whatever its layout. They also work while you hold Shift to read values. Hold an arrow, `.` or `,` to repeat it. In an open menu the arrows and Enter move and choose, and shortcuts wait until it closes.
 
 N and P follow the pointed event row, then the selected interval layer. Anywhere else they follow the interval set used last, or else the top one. With several sets on a panel, use **Layers → Jump and loop** to choose which set N, P and L follow. A loop around one interval moves along with N and P. Ctrl with ← and → also steps where macOS has not taken those keys for Mission Control. Over a camera, `.` and `,` step that camera's frames. Anywhere else they stop at each frame of every visible camera.
+
+**Backspace** undoes a jump: N, P, Home, End, R, a double-click, a typed time, **Fit interval** or a move on the strip. It brings back the time, the zoom and the loop, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. The gain and the lock that **R** cleared do not come back.
 
 Hold **Shift** to align a vertical guide across time plots. In a stack, the pointed row gets a thicker line. With overlaid lines, the closest line on screen is highlighted and its reading comes first. The amber dot marks the nearest original sample, which can be slightly to the side of the guide. A lone sample or event answers from up to 6 pixels away. The readout gives the original channel, sample time, value and metadata. Gaps and nonfinite samples leave that reading blank. Release Shift to clear the highlight.
 
@@ -138,6 +141,7 @@ viewer.play(speed=0.5)
 | Viewer API | Effect |
 |---|---|
 | `seek(center, span=None)` | Move the cursor. Omit `span` to keep the current zoom. |
+| `jump(center, span=None)`, `back()` | Seek and remember the present view, then return to it like **Backspace**. |
 | `pause()`, `play(speed=1.0)`, `loop = None` | Pause, play or clear the loop. |
 | `reset()` | Pause, clear the loop, restore the opening window and refit views, like **R**. |
 | `show(name)`, `hide(name)` | Change panel visibility. |
@@ -284,7 +288,7 @@ In the [sleep and behavior example](../examples/README.md#sleep-and-behavior), c
 - **Category labels** shows the label where the full text fits. On a short or narrow panel the legend collapses to the panel name.
 - **Color by → Field** changes color independently. Try **location** to see where each action took place, or **Duration** to compare bout lengths. Pick a **Colormap** from the previews. Choose **Category** to restore the action colors.
 - **Filter** hides categories across all placements, including inspection, jumps and loops. **Show all** restores them. Filtering keeps the original interval IDs. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
-- Right-click a band or image strip and choose **Fit interval** to frame its original bounds, even if part of it is offscreen. Press **R** to restore the opening window.
+- Right-click a band or image strip and choose **Fit interval** to frame its original bounds, even if part of it is offscreen. Press **Backspace** to go back.
 
 The [IBL preset](../proto.py) shows plain trial bands. **N** and **P** move between trial starts over **trials** and individual events over **licks**.
 

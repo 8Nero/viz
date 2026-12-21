@@ -210,6 +210,76 @@ def test_jumps_follow_the_interval_set_used_last_and_take_its_loop_along():
         viewer.close()
 
 
+def test_backspace_returns_through_jumps_and_fits_the_traces_again():
+    t = np.arange(0, 60, 0.01)
+    lfp = nap.TsdFrame(t=t, d=np.outer(np.where(t < 30, 1, 100) * np.sin(9 * t), [1, 2]))
+    trials = nap.IntervalSet([10, 35], [12, 38])
+    viewer = viz.show({"lfp": lfp, "trials": trials}, center=5, span=2)
+    panel = viewer.views["lfp"]
+
+    def view():
+        return viewer.center, viewer.span, viewer.loop
+
+    try:
+        viewer.loop = 4, 6
+        draw(viewer)
+        quiet = pytest.approx(panel.scale.span, rel=0.01)
+        views = []
+        for key in "nnrr":
+            views.append(view())
+            press(viewer, key)
+            draw(viewer)
+        views.pop()  # the second reset changed nothing, so it needs no step back
+        while views:
+            press(viewer, "Backspace")
+            draw(viewer)
+            assert view() == views.pop()
+            assert (panel.scale.span == quiet) == (viewer.center < 30)  # the rest is louder
+        press(viewer, "Backspace")
+        assert viewer.center == 5
+        with pytest.raises(ValueError):
+            viewer.jump(np.nan)
+        viewer.seek(6)
+        viewer.back()
+        assert viewer.center == 6  # a refused jump leaves nothing to go back to
+        viewer.seek(5)
+
+        # A louder window that arrives after the way back must not widen the range.
+        for leave in viewer.back, viewer.reset:
+            viewer.jump(40, span=1)
+            with pending_read(viewer, panel.track):
+                leave()
+                viewer.figure.canvas.draw()
+            draw(viewer)
+            assert (viewer.center, viewer.span) == (5, 2) and panel.scale.span == quiet
+
+        # A gain chosen after the jump stays, and so does a locked range.
+        viewer.jump(40)
+        press(viewer, "+")
+        press(viewer, "Backspace")
+        draw(viewer)
+        assert (panel.scale.gain, panel.scale.span) == (2, quiet)
+        viewer.jump(40)
+        draw(viewer)
+        viewer.set_scale("lfp", locked=True)
+        loud = panel.scale.span
+        press(viewer, "Backspace")
+        draw(viewer)
+        assert viewer.center == 5 and panel.scale.span == loud
+
+        # R takes effect even when a jump and Backspace overtake its read.
+        viewer.jump(40)
+        with pending_read(viewer, panel.track):
+            viewer.reset()
+            viewer.jump(10)
+            viewer.back()
+        draw(viewer)
+        scale = panel.scale
+        assert (viewer.center, scale.gain, scale.locked, scale.span) == (5, 1, False, quiet)
+    finally:
+        viewer.close()
+
+
 def strike(viewer, key, *characters, modifiers=()):
     """What a window sends for a key: its place on a US keyboard, then what it types."""
     canvas = viewer.figure.canvas

@@ -2,6 +2,7 @@
 
 import logging
 import math
+from collections import deque
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -168,7 +169,8 @@ class Viewer:
         spans = [t.support for t in self.tracks if t.kind != "intervals"] + filmed
         self.coverage = union(spans or [(self.start, self.stop)])
         self._strip = None
-        self._refit = False
+        self._past = deque(maxlen=50)  # time, zoom and loop of the views to go back to
+        self._refit = None  # 'views' or 'ranges' to fit once the window has loaded
         self._results = {}  # shared window results and any explicit reference clouds
         self._reported = set()  # unexpected errors that are already in the log
         self._reading = set()
@@ -830,6 +832,22 @@ class Viewer:
         if self.playing:
             self._anchor = perf_counter(), self.center
 
+    def jump(self, center, span=None):
+        """Seek, and keep the present view for back()."""
+        here = self.center, self.span, self.loop
+        self.seek(center, span)  # a refused value leaves nothing to go back to
+        self._past.append(here)
+
+    def back(self):
+        """Pause and return to the time, zoom and loop before the last jump or reset."""
+        while self._past and self._past[-1] == (self.center, self.span, self.loop):
+            self._past.pop()  # that jump changed nothing
+        if self._past:
+            self.pause()
+            center, span, self.loop = self._past.pop()
+            self.seek(center, span)
+            self._refit = self._refit or "ranges"  # a louder part may have widened them
+
     def frame_time(self, forward, camera=None):
         """Time of the next or previous frame of one camera, even a hidden one.
 
@@ -858,10 +876,11 @@ class Viewer:
 
     def reset(self):
         """Restore the opening window and refit views when its samples arrive."""
+        self._past.append((self.center, self.span, self.loop))
         self.pause()
         self.loop = None
         self.seek(*self.initial)
-        self._refit = True
+        self._refit = "views"
         for camera in self.cameras.values():
             camera.reset()
 
@@ -966,13 +985,14 @@ class Viewer:
         # invalidate that request and coalesce to the latest desired window.
         if self._pending is not None and self._pending.done():
             self._poll()
-        if self._pending is None and not self._stalled:
-            self._schedule()
-        if self._refit and self._loaded == self.window:
-            self._refit = False
+        # A read of another window that still runs would widen the ranges again.
+        if self._refit and self._pending is None and self._loaded == self.window:
+            fit, self._refit = self._refit, None
             for panel in self.panels:
                 if panel.track.kind == "trace":
-                    panel.refit()
+                    panel.refit() if fit == "views" else panel.refit_range()
+        if self._pending is None and not self._stalled:
+            self._schedule()
         for camera in self.cameras.values():
             camera.sync(self.center)
         for panel in self.time_panels:
