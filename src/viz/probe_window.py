@@ -88,7 +88,7 @@ class ProbeWindow:
                 for step in steps:
                     imgui.same_line()
                     if step == link.step:
-                        imgui.push_style_color(imgui.Col_.text, u32(colors.accent))
+                        imgui.push_style_color(imgui.Col_.text, u32(colors.accent_text))
                     clicked = imgui.button(str(step), (26, 22))
                     if step == link.step:
                         imgui.pop_style_color()
@@ -116,7 +116,7 @@ class ProbeWindow:
         left, top = imgui.get_cursor_screen_pos()
         gutter = 43
         step = (width - gutter) / len(link.shanks)
-        draw.add_text((left + 5, top + 4), u32(colors.muted), "µm")
+        draw.add_text((left + 5, top + 4), u32(colors.hint), "µm")
         for k, (key, sites) in enumerate(link.shanks.items()):
             imgui.set_cursor_screen_pos((left + gutter + k * step, top))
             title = f"S{key}" if str(key).isdigit() else str(key)
@@ -148,7 +148,7 @@ class ProbeWindow:
             y = top + height - offset
             if top + 7 < y < top + height - 7:
                 draw.add_text(
-                    (left + 37 - imgui.calc_text_size(text).x, y - 7), u32(colors.muted), text
+                    (left + 37 - imgui.calc_text_size(text).x, y - 7), u32(colors.hint), text
                 )
                 draw.add_line((left + 40, y), (left + width, y), u32(colors.divider))
         inks = u32(colors.muted), u32(colors.accent, 0.5), u32(colors.accent)

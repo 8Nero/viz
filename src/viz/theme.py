@@ -16,8 +16,10 @@ class Palette:
     rail: str  # the scrub strip
     text: str
     bright: str  # the name of the view under the pointer, and scale bars
-    muted: str
+    muted: str  # quiet marks
+    hint: str  # quiet words, readable on every menu surface
     accent: str  # the cursor and any state that differs from the default
+    accent_text: str  # the same state written in small text
     layer_drop: str  # distinguish an overlay from an amber layout insertion
     error: str
     veil: float  # opacity over the other rows while one is inspected
@@ -39,7 +41,9 @@ PALETTES = {
         text="#c4cad3",
         bright="#e6e9ee",
         muted="#6c7582",
+        hint="#8a94a3",
         accent="#f0b24a",
+        accent_text="#f0b24a",
         layer_drop="#56ddbf",
         error="#ff9898",
         veil=0.70,
@@ -78,7 +82,9 @@ PALETTES = {
         text="#3a4350",
         bright="#12181f",
         muted="#7a8492",
+        hint="#5c6572",
         accent="#b86e00",
+        accent_text="#955900",
         layer_drop="#007e69",
         error="#b12234",
         veil=0.14,

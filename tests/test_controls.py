@@ -299,6 +299,18 @@ def test_widgets_use_the_palette_and_tooltips_have_room(monkeypatch):
         v.close()
 
 
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_quiet_and_amber_words_are_readable_on_every_menu_surface(theme):
+    from viz.theme import mesh_colors, palette
+
+    colors = palette(theme)
+    words = colors.hint, colors.accent_text
+    surfaces = colors.surface, colors.raised, colors.hover
+    light = mesh_colors([*words, *surfaces])[:, :3] @ [0.2126, 0.7152, 0.0722] + 0.05
+    ratios = light[:2, None] / light[2:]
+    assert np.maximum(ratios, 1 / ratios).min() >= 4.5  # WCAG AA for small text
+
+
 def test_palette_selects_mapping_and_preserves_missing_rows():
     from viz.theme import rgba
 

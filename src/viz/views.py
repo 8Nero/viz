@@ -822,7 +822,7 @@ class StateSpace:
         if axes:
             low, high = self.subplot.x_range
             _box(draw, self.panel, (low + high) / 2, high - low)
-        ink = u32(self.panel.colors.muted)
+        ink = u32(self.panel.colors.hint)
         if waiting > GRACE:
             _centered(draw, area.rect, ink, "Loading…")
         elif self.data is not None and self.data.bounds is None:
@@ -1383,13 +1383,13 @@ class Panel(View):
             for layer in self.interval_layers:
                 layer.draw_details(draw, rect, offset, span)
             draw.pop_clip_rect()
-        muted = u32(self.colors.muted)
+        ink = u32(self.colors.hint)
         if not len(self.labels):
             kind = "units" if self.track.is_group else "channels"
-            _centered(draw, rect, muted, f"No {kind} selected")
+            _centered(draw, rect, ink, f"No {kind} selected")
             return
         if waiting > GRACE:
-            _centered(draw, rect, muted, "Loading…")
+            _centered(draw, rect, ink, "Loading…")
         else:
             loaded = [
                 layer
@@ -1399,7 +1399,7 @@ class Panel(View):
             if loaded and not any(
                 layer.graphic is not None and layer.graphic.visible for layer in loaded
             ):
-                _centered(draw, rect, muted, "No data in view")
+                _centered(draw, rect, ink, "No data in view")
         if self.track.kind == "events":
             # Ticks nearly fill their rows, whatever the height of the plot. A square is shaded
             # for each, so more than 5,000 in view get shorter, down to 24 pixels.
@@ -1574,7 +1574,7 @@ class Camera(View):
         late = perf_counter() - self.caught_up > GRACE
         if self.wanted is None or (late and self.graphic is None):
             status = "Outside recording" if self.wanted is None else "Loading frame…"
-            _centered(draw, area.rect, u32(self.colors.muted), status)
+            _centered(draw, area.rect, u32(self.colors.hint), status)
         elif late:
             # A thin accent edge marks a frame that has trailed the cursor for a while.
             edge = (left + 1, top + 1), (left + width - 1, top + height - 1)

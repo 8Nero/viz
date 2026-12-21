@@ -275,7 +275,7 @@ class Controls(ImguiWindow):
             imgui.Col_.border: colors.divider,
             imgui.Col_.separator: colors.divider,
             imgui.Col_.text: colors.text,
-            imgui.Col_.text_disabled: colors.muted,
+            imgui.Col_.text_disabled: colors.hint,
             imgui.Col_.frame_bg: colors.rail,
             imgui.Col_.frame_bg_hovered: colors.hover,
             imgui.Col_.frame_bg_active: colors.hover,
@@ -769,7 +769,7 @@ class Controls(ImguiWindow):
             if layer is panel.primary or x + size.x < right:
                 ink = self.colors.bright if hovered else self.colors.text
                 if not layer.enabled:
-                    ink = self.colors.muted
+                    ink = self.colors.hint
                 draw.add_text((x, y), u32(ink), name)
                 if pointer is not None and self._name_hit(
                     start, min(x + size.x, right), y, layer
@@ -789,7 +789,7 @@ class Controls(ImguiWindow):
                     lo, hi = mapping.limits
                     tip = f"{mapping.field}  ·  {mapping.palette}  ·  {lo:g} – {hi:g}"
                 else:
-                    draw.add_text((x, y), u32(self.colors.muted), str(mapping.field))
+                    draw.add_text((x, y), u32(self.colors.hint), str(mapping.field))
                     x += imgui.calc_text_size(str(mapping.field)).x + 12
                     tip = f"Color by {mapping.field}"
                 over_key |= self._color_key(pointer, key_start, min(x, right), y, tip)
@@ -827,7 +827,7 @@ class Controls(ImguiWindow):
         if x + extent > right:
             return x
         if title:
-            draw.add_text((x, y), u32(self.colors.muted), title)
+            draw.add_text((x, y), u32(self.colors.hint), title)
             x += heading
         if mapping.limits:
             x = self._gradient(theme.preview(mapping.palette, 12), x, y, right)
@@ -1256,7 +1256,7 @@ class Controls(ImguiWindow):
             active = self._editing_axis == axis
             imgui.push_style_color(imgui.Col_.button, u32(self.colors.rail))
             if active:
-                imgui.push_style_color(imgui.Col_.text, u32(self.colors.accent))
+                imgui.push_style_color(imgui.Col_.text, u32(self.colors.accent_text))
             if imgui.button(_label(title, "axis", axis), (width, 0)):
                 self._editing_axis = None if active else axis
                 self._picker_source = None
@@ -1809,7 +1809,7 @@ class Controls(ImguiWindow):
         imgui.same_line(0, 4)
         self._time()
         # Anything but the default shows in the accent. Click it to go back.
-        accent = self.colors.accent
+        accent = self.colors.accent_text
         if viewer.speed != 1:
             imgui.same_line()
             tip = f"Playing at {viewer.speed:g}×. Click for 1×. {self._tips['rate']}"
@@ -2004,7 +2004,7 @@ class Controls(ImguiWindow):
                     imgui.table_next_column()
                     imgui.text(label)
                     imgui.table_next_column()
-                    imgui.push_style_color(imgui.Col_.text, u32(self.colors.muted))
+                    imgui.push_style_color(imgui.Col_.text, u32(self.colors.hint))
                     imgui.text_wrapped(text)
                     imgui.pop_style_color()
                 imgui.end_table()
