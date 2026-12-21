@@ -291,6 +291,7 @@ def test_widgets_use_the_palette_and_tooltips_have_room(monkeypatch):
             "resize_grip",
             "resize_grip_active",
             "separator_active",
+            "nav_cursor",
         ):
             assert color(style, slot) != color(default, slot)
         # Selected text shows that typing replaces the time.

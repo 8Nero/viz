@@ -86,6 +86,9 @@ KEYS = [
     Shortcut("T", "theme", "Switch dark and light themes", ["t"]),
     Shortcut("R", "reset", "Reset time and refit views", ["r"]),
     Shortcut("?", "help", "Show or hide this list", ["?"]),
+    Shortcut(
+        "Esc", "leave", "Close a menu, then the key list, then a maximized panel", ["Escape"]
+    ),
 ]
 SPEEDS = [0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0]
 FONT_SIZE = 14
@@ -213,6 +216,7 @@ class Controls(ImguiWindow):
         }
         self.help = False
         self._typing = False
+        self._in_menu = False
         self._pressed = None  # a printable key still waiting for its character
         self._shift = False  # whether Shift was held for the last key
         self._turn = "repeat"  # what the next character is: "first", "repeat" or "late"
@@ -316,6 +320,7 @@ class Controls(ImguiWindow):
             imgui.Col_.resize_grip_active: colors.accent,
             imgui.Col_.separator_hovered: colors.muted,
             imgui.Col_.separator_active: colors.accent,
+            imgui.Col_.nav_cursor: colors.muted,  # the menu row that the arrows reached
         }
         for slot, color in slots.items():
             style.set_color_(slot, imgui.color_convert_u32_to_float4(u32(color)))
@@ -397,6 +402,12 @@ class Controls(ImguiWindow):
         self._moving = None
         self.help = not self.help
 
+    def _leave(self):
+        if self.help:
+            self.help = False
+        elif self.viewer.maximized:
+            self.viewer.maximize()
+
     def _pointed(self, *, events=False):
         """Pointed row first, then its selected bands, then the lone interval set."""
         track, row = self._row or (None, 0)
@@ -418,8 +429,6 @@ class Controls(ImguiWindow):
         """Act on a named key. A printable one waits for the character that it types."""
         key = event["key"]
         held = set(event["modifiers"])
-        if key == "Escape":
-            self.help = False
         self._late_key()
         self._turn, self._held, self._down = "first", None, False
         self._shift = "Shift" in held
@@ -465,8 +474,7 @@ class Controls(ImguiWindow):
         if self._held is None:
             return
         key, shortcut = self._held
-        menu = imgui.is_popup_open("", imgui.PopupFlags_.any_popup)
-        busy = self._typing or menu or imgui.is_mouse_down(0)
+        busy = self._typing or self._in_menu or imgui.is_mouse_down(0)
         before, self._down = self._down, imgui.is_key_down(key)
         # ImGui can take the press a frame late, after a click or the end of the last press.
         if busy or before and not self._down:
@@ -475,6 +483,8 @@ class Controls(ImguiWindow):
             self._act(shortcut)  # the press itself has acted already
 
     def _act(self, key):
+        if self._in_menu:
+            return  # its keys must not reach the plots behind it
         if len(key) == 1:
             # Backends differ on Shift: GLFW sends ? as Shift with /.
             key = {"/": "?", "=": "+"}.get(key, key.lower())
@@ -607,6 +617,12 @@ class Controls(ImguiWindow):
             self._overlay()
         elif self.probe_windows:
             self._probes()
+        # Only an open menu takes the arrows, Enter and Escape. Elsewhere they are shortcuts.
+        io, navigation = imgui.get_io(), imgui.ConfigFlags_.nav_enable_keyboard
+        if imgui.is_popup_open("", imgui.PopupFlags_.any_popup):
+            io.config_flags |= navigation
+        else:
+            io.config_flags &= ~navigation
         imgui.pop_font()
 
     def _probes(self):
@@ -651,7 +667,10 @@ class Controls(ImguiWindow):
         self._band_clicked = False
         self._camera = self._row = None
         # An open menu keeps the view it belongs to, wherever the pointer goes.
-        popup = imgui.is_popup_open("", imgui.PopupFlags_.any_popup)
+        self._in_menu = popup = imgui.is_popup_open("", imgui.PopupFlags_.any_popup)
+        if popup and not self._typing and imgui.is_key_pressed(imgui.Key.escape):
+            # ImGui leaves one level at a time, and a submenu under the pointer opens again.
+            imgui.internal.close_popup_to_level(0, True)
         if self._moving is not None:
             self._hovered = self._moving
         elif self._outside and not popup:
@@ -2110,7 +2129,8 @@ class Controls(ImguiWindow):
                     imgui.text_wrapped(text)
                     imgui.pop_style_color()
                 imgui.end_table()
-        if imgui.is_window_hovered() and imgui.is_mouse_clicked(0):
+        # A click closes the list, except on its scrollbar or on a control of the bar.
+        if imgui.is_mouse_clicked(0) and not imgui.is_any_item_active():
             self.help = False
         imgui.end()
         imgui.pop_style_var(3)

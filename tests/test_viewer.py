@@ -305,6 +305,41 @@ def test_held_arrows_repeat_by_the_clock_at_any_frame_rate(monkeypatch):
         viewer.close()
 
 
+def test_escape_leaves_the_menus_then_the_key_list_then_a_maximized_panel(widgets):
+    objects = {name: nap.Tsd(t=[0, 10], d=[0, 1]) for name in "ab"}
+    viewer = viz.show(objects, center=5, span=2)
+    controls = viewer.controls
+
+    def menu_is_open():
+        widgets.clear()
+        draw(viewer)
+        return "Quit" in widgets
+
+    try:
+        viewer.maximize("a")
+        controls.help = True
+        draw(viewer)
+        menu(viewer, widgets, "###menu", "Speed  1×")  # the pointer rests on the submenu's row
+        strike(viewer, "ArrowDown")
+        strike(viewer, " ", " ")
+        assert viewer.span == 2 and not viewer.playing and menu_is_open()
+        strike(viewer, "Escape")
+        assert not menu_is_open() and controls.help
+        strike(viewer, "Escape")
+        assert not controls.help and viewer.maximized
+        strike(viewer, "Escape")
+        assert viewer.maximized is None
+        strike(viewer, "ArrowDown")
+        assert viewer.span == 4
+
+        strike(viewer, "/", "?", modifiers=("Shift",))
+        assert controls.help
+        drag(viewer, 60, 100)  # a click beside the list
+        assert not controls.help and viewer.center == 5
+    finally:
+        viewer.close()
+
+
 @pytest.mark.parametrize("data, span", [(nap.IntervalSet(0, 10), 30), (nap.Ts(t=[5]), 4)])
 def test_zooming_out_never_shrinks_a_window_wider_than_the_data(data, span):
     viewer = viz.show({"data": data}, center=5, span=span)

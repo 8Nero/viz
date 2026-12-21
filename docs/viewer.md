@@ -55,8 +55,9 @@ A speed other than 1× and an active loop appear in the bar in amber. Click eith
 | T | Switch between dark and light |
 | R | Pause, clear the loop, restore the opening window and refit the views |
 | ? | Show or hide the key list |
+| Esc | Close a menu, then the key list, then restore the layout of a maximized panel |
 
-Letters and signs follow what your keyboard types, whatever its layout. They also work while you hold Shift to read values. Hold an arrow, `.` or `,` to repeat it.
+Letters and signs follow what your keyboard types, whatever its layout. They also work while you hold Shift to read values. Hold an arrow, `.` or `,` to repeat it. In an open menu the arrows and Enter move and choose, and shortcuts wait until it closes.
 
 N and P follow the pointed event row, then the selected interval layer, then the session's only interval set. With several sets on a panel, use **Layers → Jump and loop** to choose which set N, P and L follow. Ctrl with ← and → also steps where macOS has not taken those keys for Mission Control. Over a camera, `.` and `,` step that camera's frames. Anywhere else they stop at each frame of every visible camera.
 
