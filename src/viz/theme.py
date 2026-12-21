@@ -20,6 +20,7 @@ class Palette:
     accent: str  # the cursor and any state that differs from the default
     layer_drop: str  # distinguish an overlay from an amber layout insertion
     error: str
+    veil: float  # opacity over the other rows while one is inspected
     trace: str  # one trace
     comparisons: tuple  # additional lines on the same scale
     stack: str  # stacked traces
@@ -41,6 +42,7 @@ PALETTES = {
         accent="#f0b24a",
         layer_drop="#56ddbf",
         error="#ff9898",
+        veil=0.70,
         trace="#ababff",
         comparisons=("#56ddbf", "#ff928a", "#82c8ff", "#eab2fa", "#c5e98e"),
         stack="#ffffff",
@@ -79,6 +81,7 @@ PALETTES = {
         accent="#b86e00",
         layer_drop="#007e69",
         error="#b12234",
+        veil=0.14,
         trace="#5b4fd6",
         comparisons=("#007e69", "#bd3537", "#00689c", "#ae3982", "#5b7614"),
         stack="#1f2835",

@@ -63,6 +63,41 @@ def test_cursor_stands_out_on_an_image_and_hides_no_spike_event_or_short_band():
         v.close()
 
 
+@pytest.mark.parametrize("theme, veiled", [("dark", (100, 160)), ("light", (150, 178))])
+def test_plates_cover_pale_data_and_shift_dims_the_other_rows(theme, veiled):
+    t = np.arange(100) / 10
+    data = {"image": nap.TsdFrame(t=t, d=np.ones((100, 2)))}
+    data["stack"] = nap.TsdFrame(t=t, d=np.zeros((100, 2)))
+    v = viz.show(data, center=5, span=2, theme=theme)
+    try:
+        v.set_heatmap("image", palette="viridis", limits=(0, 1))
+        draw(v)
+        image = np.asarray(v.figure.canvas.draw())
+        x, y = views.LABEL
+        plate = image[y + 7, x - 3, :3].astype(int)
+        assert abs(plate - image[-1, -1, :3]).max() < 60  # the bar has the same surface
+        _, top, _, height = v.panels[1].subplot.viewport.rect
+        point(v, 300, top + height / 4)
+        send(v, "key_down", key="Shift", modifiers=("Shift",))
+        other = np.asarray(v.figure.canvas.draw())[round(top + 0.75 * height), 900, 0]
+        assert veiled[0] < other < veiled[1]
+    finally:
+        v.close()
+
+
+def test_scale_bars_hide_little_of_what_is_behind_them():
+    data = {"trace": nap.Tsd(t=[0, 10], d=[0, 1]), "epoch": nap.IntervalSet(0, 10)}
+    v = viz.show(data, center=5, span=4, guides="bars")
+    try:
+        draw(v)
+        bottom = round(v.panels[0].subplot.viewport.rect[3])
+        # Both bars are in this corner of the band, away from the trace.
+        corner = np.asarray(v.figure.canvas.draw())[bottom - 130 : bottom, -220:]
+        assert np.all(corner == corner[0, 0], axis=2).mean() > 0.8
+    finally:
+        v.close()
+
+
 def test_switch_guides_in_place_and_label_time_only_once(widgets, labels):
     data = nap.Tsd(t=[0, 1, 2], d=[-1, 0, 1])
     with pytest.raises(ValueError, match="guides"):

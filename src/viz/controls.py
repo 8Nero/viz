@@ -17,7 +17,7 @@ from fastplotlib.ui import ImguiWindow
 from . import theme
 from .probe_window import ProbeWindow, drag_total
 from .theme import u32
-from .views import LABEL, TIME_BAR, time_bar_host, timeline
+from .views import LABEL, PLATE, TIME_BAR, time_bar_host, timeline
 
 
 def _gain_panels(viewer):
@@ -746,7 +746,7 @@ class Controls(ImguiWindow):
         draw.add_rect_filled(
             (x - 5, y - 3),
             (x + extent - 8, y + FONT_SIZE + 3),
-            u32(self.colors.surface, 0.8),
+            u32(self.colors.surface, PLATE),
             4,
         )
         for layer, name, color, size in entries:
@@ -906,7 +906,7 @@ class Controls(ImguiWindow):
         left, top, width, _ = view.subplot.viewport.rect
         flags = imgui.WindowFlags_
         imgui.set_next_window_pos((left + width - 4, top + 4), imgui.Cond_.always, (1, 0))
-        imgui.set_next_window_bg_alpha(0.85)
+        imgui.set_next_window_bg_alpha(PLATE)
         imgui.push_style_var(imgui.StyleVar_.window_rounding, 4)
         imgui.push_style_var(imgui.StyleVar_.window_padding, (0, 0))
         imgui.push_style_var(imgui.StyleVar_.item_spacing, (0, 0))

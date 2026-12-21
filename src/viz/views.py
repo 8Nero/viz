@@ -23,6 +23,7 @@ from .theme import (
 
 GRACE = 0.4  # seconds a view may trail the cursor before it is marked, as in Rerun
 LABEL = 10, 7  # where a view's name starts, from its top-left corner
+PLATE = 0.95  # opacity behind a label. At 0.8 white video turned the plate mid grey
 TICK = 0.85  # height of an event tick, as a fraction of its row
 TIME_BAR = 34  # room the time scale takes above the bottom of the last plot
 
@@ -98,9 +99,17 @@ def _centered(draw, rect, color, text):
     draw.add_text((left + (width - size.x) / 2, top + (height - size.y) / 2), color, text)
 
 
-def _plate(draw, low, high, colors):
+def _plate(draw, x, y, size, colors):
     """Keep small in-plot labels legible where they cross the data."""
-    draw.add_rect_filled(low, high, u32(colors.surface, 0.8), 4)
+    low, high = (x - 5, y - 3), (x + size.x + 5, y + size.y + 3)
+    draw.add_rect_filled(low, high, u32(colors.surface, PLATE), 4)
+
+
+def _scale_bar(draw, start, end, colors):
+    """The line of a scale bar. A thin casing hides less of the data than a plate."""
+    (x0, y0), (x1, y1) = start, end
+    draw.add_rect_filled((x0 - 2, y0 - 2), (x1 + 3, y1 + 3), u32(colors.surface, PLATE))
+    draw.add_line(start, end, u32(colors.bright), 1.5)
 
 
 def _marker(draw, point, colors, radius=5):
@@ -222,9 +231,9 @@ class View:
         left, top, width, height = self.subplot.viewport.rect
         x, y = left + LABEL[0], top + LABEL[1]
         size = imgui.calc_text_size(self.name)
-        color = self.colors.bright if hovered else self.colors.muted
+        color = self.colors.bright if hovered else self.colors.text
         draw.push_clip_rect((left, top), (left + width, top + height))
-        _plate(draw, (x - 5, y - 3), (x + size.x + 5, y + size.y + 3), self.colors)
+        _plate(draw, x, y, size, self.colors)
         draw.add_text((x, y), u32(color), self.name)
         draw.pop_clip_rect()
         return x, min(x + size.x, left + width), y
@@ -1228,10 +1237,10 @@ class Panel(View):
             elif lift and y > top + height - lift - 10:
                 x -= min(200, 0.15 * width) + 24
             x = max(left + 10, x)
-        _plate(draw, (x - 8, y - length - 6), (x + size.x + 16, y + 6), self.colors)
-        ink = u32(self.colors.bright)
-        draw.add_line((x, y - length), (x, y), ink, 1.5)
-        draw.add_text((x + 8, y - (length + size.y) / 2), ink, text)
+        _scale_bar(draw, (x, y - length), (x, y), self.colors)
+        x, y = x + 8, y - (length + size.y) / 2
+        _plate(draw, x, y, size, self.colors)
+        draw.add_text((x, y), u32(self.colors.bright), text)
 
     def _samples(self, t, row):
         return {
@@ -1333,9 +1342,8 @@ class Panel(View):
             if len(lines) > 1:
                 focus = min(lines, key=lambda line: _line_distance(lines[line], tuple(mouse)))
             if len(self.labels) > 1 or len(lines) > 1:
-                draw.add_rect_filled(
-                    (left, top), (left + width, top + height), u32(self.colors.surface, 0.32)
-                )
+                veil = u32(self.colors.surface, self.colors.veil)
+                draw.add_rect_filled((left, top), (left + width, top + height), veil)
             focus.highlight(draw, row, lines[focus])
             time, value = samples[focus]
             scale = self.scale.row(self.data_order[row])
@@ -1428,10 +1436,9 @@ def _time_bar(draw, rect, span, colors):
     x0 = x1 - length
     y = math.floor(top + height - 29)
     label = min((x0 + x1 - size.x) / 2, x1 - size.x)
-    _plate(draw, (min(x0, label) - 8, y - 8), (x1 + 8, y + size.y + 10), colors)
-    ink = u32(colors.bright)
-    draw.add_line((x0, y), (x1, y), ink, 1.5)
-    draw.add_text((label, y + 6), ink, text)
+    _scale_bar(draw, (x0, y), (x1, y), colors)
+    _plate(draw, label, y + 6, size, colors)
+    draw.add_text((label, y + 6), u32(colors.bright), text)
 
 
 def _rule(draw, top, bottom, x, color, width=1):
