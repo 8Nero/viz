@@ -27,6 +27,42 @@ def labels(monkeypatch):
     return result
 
 
+def test_cursor_stands_out_on_an_image_and_hides_no_spike_event_or_short_band():
+    t = np.arange(10_000) / 1000
+    data = {
+        "image": nap.TsdFrame(t=t, d=np.ones((len(t), 2))),
+        "trace": nap.Tsd(t=t, d=np.where(t == 5, -1.0, 0.0)),
+        "events": nap.Ts(t=[5]),
+        "pulse": nap.IntervalSet(5, 5.004),  # 2.6 pixels
+    }
+    v = viz.show(data, center=5, span=2)
+    try:
+        v.set_heatmap("image", palette="viridis", limits=(0, 1))
+        v.add_layer("image", source="pulse")
+        v.show("pulse")
+        draw(v)
+        x = v.pixels // 2
+        columns = [x - 3, x - 1, x, x + 1, x + 3]
+        frame = np.asarray(v.figure.canvas.draw())[:, columns, :3].max(axis=2)
+
+        def across(name, part):
+            _, top, _, height = v.views[name].subplot.viewport.rect
+            return frame[round(top + part * height)]
+
+        # A dark edge on both sides of the amber line, but only in the image.
+        assert (across("image", 0.5) > 200).tolist() == [True, False, True, False, True]
+        assert across("trace", 0.7)[[1, 3]].min() > 100 > across("trace", 0.7)[[0, 4]].max()
+        assert across("events", 0.5)[1] > 100
+        # The band begins at the line and ends before the last column.
+        *_, beside, after = across("pulse", 0.6)
+        assert beside > 100 > after
+        # The edge also spares the strip of bands at the bottom of an image.
+        _, top, _, height = v.views["image"].subplot.viewport.rect
+        assert frame[round(top + height) - 4].min() > 100
+    finally:
+        v.close()
+
+
 def test_switch_guides_in_place_and_label_time_only_once(widgets, labels):
     data = nap.Tsd(t=[0, 1, 2], d=[-1, 0, 1])
     with pytest.raises(ValueError, match="guides"):

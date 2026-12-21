@@ -958,6 +958,13 @@ class Panel(View):
     def lanes(self):
         return max(1, sum(layer.lanes for layer in self.interval_layers))
 
+    @property
+    def strips(self):
+        """Pixels at the bottom of the plot that interval strips take."""
+        layers = [layer for layer in self.interval_layers if layer.enabled and layer.strip]
+        lanes = max((layer.lane + 1 for layer in layers), default=0)
+        return lanes * min(5, 0.1 * self.subplot.viewport.rect[3] / self.lanes)
+
     def set_theme(self, colors):
         super().set_theme(colors)
         if self.state is not None:
@@ -1450,6 +1457,11 @@ def timeline(panels, offset, center, span, loop, host, pointer, axes):
                 rule(x, u32(colors.accent, 0.5))
         if pointer is not None:
             rule(math.floor(pointer), u32(colors.muted, 0.6))
+        if panel.heatmap is not None:
+            # Set the cursor off from pale cells. On lines, events and bands this edge would
+            # hide a spike or a short epoch.
+            bottom = top + height - max(2, panel.strips)
+            _rule(draw, top + 2, bottom, mid - 1, u32(colors.surface), width=3)
         rule(mid, u32(colors.accent))
         if panel.track.kind == "events":
             panel.primary.over_cursor(draw, offset, mid)
@@ -1457,11 +1469,7 @@ def timeline(panels, offset, center, span, loop, host, pointer, axes):
             _box(draw, panel, center, span, time=True, labels=panel is panels[-1])
     if host is not None:
         left, top, width, height = host.subplot.viewport.rect
-        strips = [
-            layer.lane + 1 for layer in host.interval_layers if layer.enabled and layer.strip
-        ]
-        inset = max(strips, default=0) * min(5, 0.1 * height / host.lanes)
-        _time_bar(draw, (left, top, width, height - inset), span, colors)
+        _time_bar(draw, (left, top, width, height - host.strips), span, colors)
 
 
 class Camera(View):
