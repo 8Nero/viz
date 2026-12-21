@@ -242,7 +242,7 @@ Supply data in the units you want to read. Labels come from [the source or frame
 Adjust **Gain** with **−** and **+**. The number shows the multiplier. **Fit** resets it to 1×, unlocks the range and fits visible samples while keeping the chosen scale.
 
 - **Scale** lets you set **Manual limits** for a single trace or a shared range. In a stack, choose **Shared** to compare amplitudes across channels or **Per row** to fit each channel separately.
-- **Lock range** freezes the current fit in either mode. Use it to compare amplitudes across time without a larger peak rescaling the plot. Gain still works. Leave it off for automatic expansion. **Fit** or **R** clears the lock.
+- **Lock range** freezes the current fit in either mode. Use it to compare amplitudes across time without a larger peak rescaling the plot. Gain still works. Leave it off for automatic expansion. With **Per row**, a column you add later fits once and then holds too. **Fit** or **R** clears the lock.
 - **Sort by** keeps equal keys in source order and puts missing entries last. Each row keeps its color when it moves.
 - **Color by** opens from the sliders or a click on the color key beside the panel name. Select a **Field**, then a **Colormap**. Text fields offer discrete colors. Numeric fields also offer gradients and cyclic maps. The menu remembers each field's palette, linear limits and cycle separately. Choose **Default** in the field list to clear row coloring.
 

@@ -176,6 +176,6 @@ def test_fit_uses_the_pointed_row_and_original_bounds(widgets):
         assert v.span == pytest.approx(1.16 * (end - start))
         assert sleep.track.interval_at(v.center) is not None
         assert "#8" in behavior.describe(300, 0)
-        assert "98.000 s" in behavior.describe(300, 0)
+        assert "·   98 s" in behavior.describe(300, 0)
     finally:
         v.close()

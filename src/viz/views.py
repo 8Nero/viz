@@ -8,7 +8,7 @@ from typing import NamedTuple
 import numpy as np
 from imgui_bundle import imgui
 
-from .scales import TraceScale, duration, nice_distance, ticks
+from .scales import TraceScale, duration, nice_distance, number, ticks
 from .theme import (
     PALETTES,
     HeatmapColors,
@@ -425,7 +425,10 @@ class HeatmapLayer(Layer):
             time = f"{low:.6f} – {high:.6f} s"
         else:
             time = f"{data.times[i]:.6f} s"
-        return f"{self.label}  ·  {time}  ·  {data.values[cell]:.6g} {self.panel.value_unit}"
+        # Bins are float64. Read them at the precision of the samples.
+        kind = np.result_type(self.track.source.dtype, np.float32)
+        value = number(data.values[cell].astype(kind))
+        return f"{self.label}  ·  {time}  ·  {value} {self.panel.value_unit}"
 
 
 class EventLayer(Layer):
@@ -782,7 +785,7 @@ class StateSpace:
         if self.data is None or self.data.current is None:
             return f"{x} × {y}  ·  No current point"
         t, a, b = self.data.current
-        return f"{t:.6f} s\nX  ·  {x}   {a:.6g}\nY  ·  {y}   {b:.6g}"
+        return f"{t:.6f} s\nX  ·  {x}   {number(a)}\nY  ·  {y}   {number(b)}"
 
     def overlay(self, hovered, waiting, axes):
         draw = imgui.get_background_draw_list()
@@ -1005,7 +1008,7 @@ class Panel(View):
         """Return whether the source rows changed. A reorder only affects the display."""
         if columns == self.columns:
             return False
-        self.columns = columns
+        before, self.columns = self.columns, columns
         self.column_set = frozenset(columns)
         reader = self.track.row_reader(columns)
         changed = reader.read_key != self._original.reader.read_key
@@ -1013,9 +1016,7 @@ class Panel(View):
             self._original.reader = reader
             self.primary.clear()
             if self.scale.independent or not self.scale.locked:
-                self.scale = TraceScale(
-                    independent=self.scale.independent, gain=self.scale.gain
-                )
+                self.scale = self.scale.select(before, columns)
             if self.state is None:
                 self.subplot.y_range = (0.5 - max(1, len(columns)), 0.5)
         self.sort_by(self.sort_field, self.descending)
@@ -1231,7 +1232,7 @@ class Panel(View):
             info.append(self.track.describe(time, self.order[row], reading))
         for layer, (time, value) in samples.items():
             source = self.order[row] if layer is self.primary else 0
-            reading = f"{time:.5f} s  ·  {value:.6g} {self.value_unit}"
+            reading = f"{time:.5f} s  ·  {number(value)} {self.value_unit}"
             text = layer.track.describe(time, source, reading)
             if layer is focus and len(samples) > 1:
                 info.insert(0, f"• {text}")

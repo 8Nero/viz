@@ -2,9 +2,10 @@
 
 import math
 
+import numpy as np
 import pytest
 
-from viz.scales import TraceScale, duration, nice_distance, ticks
+from viz.scales import TraceScale, duration, nice_distance, number, ticks
 
 
 def test_ticks_stay_on_session_time_at_high_zoom():
@@ -44,6 +45,22 @@ def test_time_bar_rounds_down_and_labels_the_distance(limit, distance, label):
     rounded = nice_distance(limit)
     assert rounded == pytest.approx(distance)
     assert duration(rounded) == label
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [
+        (np.int64(1723456789), "1723456789"),
+        (101324.9657726447, "101324.966"),
+        (np.float32(0.1), "0.1"),
+        (np.float32(338.32617), "338.326"),
+        (np.float32(123456792), "123456792"),
+        (np.float16(10008), "10008"),
+        (np.True_, "1"),
+    ],
+)
+def test_readouts_keep_the_digits_of_a_value(value, text):
+    assert number(value) == text
 
 
 def test_single_trace_centers_on_its_values_and_keeps_limits_across_gaps():

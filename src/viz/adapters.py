@@ -8,6 +8,8 @@ from itertools import pairwise
 import numpy as np
 import pynapple as nap
 
+from .scales import duration, number
+
 # Bound temporary buffers for reductions on long or disk-backed recordings.
 _BLOCK_VALUES = 1 << 20
 
@@ -886,8 +888,10 @@ class Track:
             return None
         start, end = self.support[i]
         ep = self.source
-        info = f"#{ep.index[i]}   {start:.5f} – {end:.5f} s   ·   {end - start:.3f} s"
-        return info + _metadata_text(ep[i].metadata.iloc[0].items())
+        info = f"#{ep.index[i]}   {start:.5f} – {end:.5f} s   ·   {duration(end - start)}"
+        # A row of the table would turn whole numbers next to decimals into decimals.
+        fields = ((key, values.iat[0]) for key, values in ep[i].metadata.items())
+        return info + _metadata_text(fields)
 
     def _nearest(self, times, t, reach):
         """Nearest index in this support interval, never across a gap."""
@@ -967,6 +971,6 @@ def _metadata_text(fields):
         if isinstance(value, (float, np.floating)):
             if np.isnan(value):
                 continue
-            value = f"{value:.9g}"
+            value = number(value, digits=9)  # it can be a time
         text += f"\n{key}   {value}"
     return text

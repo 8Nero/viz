@@ -38,8 +38,20 @@ def ticks(center, span, pixels, separation):
         yield offset, label
 
 
+def number(value, digits=6):
+    """Integers in full, floats with six digits, or nine from 100,000 on."""
+    if isinstance(value, (int, np.integer)):
+        return f"{value}"
+    exact = float(value)
+    if isinstance(value, np.float32) and not exact.is_integer():
+        exact = float(str(value))  # the shortest decimal, so 0.1 and not 0.100000001
+    return f"{exact:.{digits if abs(exact) < 1e5 else 9}g}"
+
+
 def duration(seconds):
     """A span of time in the largest of s, ms and µs that keeps its number at least one."""
+    if seconds >= 1000:  # six digits would drop the milliseconds
+        return f"{round(seconds, 3):.12g} s"
     for unit, size in (("s", 1.0), ("ms", 1e-3)):
         if seconds >= size * (1 - 1e-9):
             return f"{seconds / size:g} {unit}"
@@ -85,6 +97,16 @@ class TraceScale:
         if not (math.isfinite(low) and math.isfinite(high) and low < high):
             raise ValueError("Limits must be finite and increasing")
         return cls((low + high) / 2, high - low, locked=True, _fitted=True)
+
+    def select(self, before, after):
+        """A new scale for other columns. A locked stack keeps the rows that stay."""
+        rows = dict(zip(sorted(before), self._rows)) if self.locked else {}
+        return TraceScale(
+            gain=self.gain,
+            independent=self.independent,
+            locked=self.locked,
+            _rows=[rows.get(i) or TraceScale() for i in sorted(after)] if rows else [],
+        )
 
     def row(self, source_index):
         """Independent ranges follow source IDs when the display order changes."""

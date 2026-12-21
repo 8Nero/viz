@@ -65,6 +65,14 @@ def test_trace_rebases_before_float32_and_splits_support():
     assert trace_window(signal, Window(start + 2, 1, 100)).shape == (1, 0, 2)
 
 
+def test_epoch_readout_keeps_the_digits_of_a_long_epoch_an_id_and_a_time():
+    info = {"trial": [20240115001], "cue": [1234.56789]}
+    epochs = nap.IntervalSet([0], [28800.125], metadata=info)
+    text = Track("a", epochs).interval_details(0)
+    assert "·   28800.125 s" in text and "trial   20240115001" in text
+    assert "cue   1234.56789" in text
+
+
 def test_trace_reaches_the_window_edges_but_never_across_a_gap():
     signal = nap.Tsd(
         t=np.arange(10.0),

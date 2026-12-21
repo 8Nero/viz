@@ -218,6 +218,28 @@ def test_lock_holds_fit_across_large_peaks_but_allows_gain(mode):
         v.close()
 
 
+def test_a_locked_stack_keeps_its_ranges_when_columns_change():
+    loud = np.r_[np.ones(10), np.full(10, 10)] * (-1) ** np.arange(20)
+    data = nap.TsdFrame(t=np.arange(20), d=loud[:, None] * [1, 2, 3], columns=list("abc"))
+    v = viz.show({"signal": data}, center=4, span=6)
+    try:
+        v.set_scale("signal", "independent", locked=True)
+        v.set_columns("signal", ["b", "c"])
+        draw(v)
+        panel = v.panels[0]
+        v.seek(15)
+        v.set_columns("signal", ["a", "b"])
+        draw(v)
+        # Column b keeps its range. Column a is new, so it fits once and then holds.
+        assert panel.scale.locked
+        assert [row.span for row in panel.scale._rows] == pytest.approx([22, 4.4])
+        v.seek(4)
+        draw(v)
+        assert [row.span for row in panel.scale._rows] == pytest.approx([22, 4.4])
+    finally:
+        v.close()
+
+
 def test_gain_lock_and_fit_follow_the_selected_scale(widgets):
     data = nap.TsdFrame(t=[0, 1, 2], d=[[1, 100], [2, 102], [3, 101]])
     v = viz.show({"coordinates": data}, center=1, span=2)
