@@ -1,5 +1,7 @@
 """Exercise the real figure and controls with synthetic data and a fake reader."""
 
+import gc
+import weakref
 from concurrent.futures import Future
 from time import perf_counter
 from unittest.mock import Mock
@@ -73,6 +75,17 @@ def test_playback_repeats_a_loop(monkeypatch):
         assert viewer.center == 5
     finally:
         viewer.close()
+
+
+def test_a_closed_viewer_releases_its_data():
+    signal = nap.Tsd(t=[0, 1], d=[0, 1])
+    viewer = viz.show({"signal": signal}, center=0.5, span=1)
+    draw(viewer)
+    viewer.close()
+    refs = weakref.ref(viewer), weakref.ref(signal)
+    del viewer, signal
+    gc.collect()
+    assert [ref() for ref in refs] == [None, None]
 
 
 def test_figure_draws_less_often_at_rest(monkeypatch):

@@ -783,6 +783,9 @@ class Viewer:
         for decoder in self._decoders.values():
             self._worker.submit(decoder.close)
         self._worker.shutdown(wait=False)
+        # fastplotlib keeps closed figures. Let go of the callbacks that hold the data.
+        self.figure.clear_animations()
+        self.figure.remove_imgui_window("bottom")
 
     def close(self):
         """Close the figure and release its readers, including during a seek."""
