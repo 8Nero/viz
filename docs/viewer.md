@@ -58,7 +58,7 @@ A speed other than 1× and an active loop appear in the bar in amber. Click eith
 
 N and P follow the pointed event row, then the selected interval layer, then the session's only interval set. With several sets on a panel, use **Layers → Jump and loop** to choose which set N, P and L follow. Ctrl with ← and → also steps where macOS has not taken those keys for Mission Control. Over a camera, `.` and `,` step that camera's frames. Anywhere else they stop at each frame of every visible camera.
 
-Hold **Shift** to align a vertical guide across time plots. In a stack, the pointed row gets a thicker line. With overlaid lines, the closest line on screen is highlighted and its reading comes first. The amber dot marks the nearest original sample, which can be slightly to the side of the guide. The readout gives the original channel, sample time, value and metadata. Gaps and nonfinite samples leave that reading blank. Release Shift to clear the highlight.
+Hold **Shift** to align a vertical guide across time plots. In a stack, the pointed row gets a thicker line. With overlaid lines, the closest line on screen is highlighted and its reading comes first. The amber dot marks the nearest original sample, which can be slightly to the side of the guide. A lone sample or event answers from up to 6 pixels away. The readout gives the original channel, sample time, value and metadata. Gaps and nonfinite samples leave that reading blank. Release Shift to clear the highlight.
 
 Hold **Shift** over a band to shade that epoch across all time plots, including the panel under the pointer. In a dedicated interval panel, the band also gets a bright outline. Over a camera, Shift shows the displayed frame number and timestamp.
 
@@ -423,7 +423,7 @@ The worker reads only sources with visible consumers. Placements with the same s
 | Image | Selected columns in source order. The worker reduces dense windows in blocks and keeps bin values and validity for inspection. Each placement updates one RGBA image. |
 | Trajectory | Two original columns. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. |
 | Events | Each visible train or the merged `TsGroup` slice, with original IDs and duplicate timestamps. |
-| Intervals | Overlapping epochs, including those that start before the window. Drawing merges subpixel coverage per category. Inspection and navigation use the original bounds. |
+| Intervals | Overlapping epochs, including those that start before the window. Drawing merges subpixel coverage per category. A band shorter than a pixel is drawn a pixel wide, over the neighbors that it touches, and answers there. Any band answers up to 1.5 pixels beside it. Readings and navigation use the original bounds. |
 | Video | The last displayed frame and its optional pose. Each camera skips unchanged frames and leaves buffering to the decoder. |
 
 ## Playback and seeking

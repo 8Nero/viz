@@ -543,6 +543,19 @@ class Bands:
         i = self.bounds[:, 0].searchsorted(offset, side="right") - 1
         return i if i >= 0 and offset <= self.bounds[i, 1] else None
 
+    def near(self, offset):
+        """Positions of the bands up to 1.5 pixels from a local time, the one on top first."""
+        pixel = self.window.pixel
+        start, end = self.bounds.T
+        first = end.searchsorted(offset - 1.5 * pixel)
+        stop = start.searchsorted(offset + 1.5 * pixel, side="right")
+        start, end = start[first:stop], end[first:stop]
+        gap = np.maximum(start - offset, offset - end).clip(min=0)
+        # One shorter than a pixel is drawn a pixel wide, over the neighbors that it touches.
+        covered = (end - start >= pixel) | (gap >= pixel)
+        # Where two meet, the later one begins.
+        return stop - 1 - np.lexsort((gap[::-1], covered[::-1]))
+
 
 def _tiny_runs(bounds, codes, window):
     """Reduce subpixel coverage separately per category without a scan per value."""
@@ -861,9 +874,8 @@ class Track:
         i = self._epoch(t) if self.kind == "intervals" else None
         return None if i is None else tuple(self.support[i])
 
-    def interval_details(self, t):
-        """Describe the original, unclipped interval, if visible at t."""
-        i = self._epoch(t)
+    def interval_details(self, i):
+        """Describe the original, unclipped interval at a source position."""
         if i is None:
             return None
         start, end = self.support[i]
@@ -871,7 +883,7 @@ class Track:
         info = f"#{ep.index[i]}   {start:.5f} – {end:.5f} s   ·   {end - start:.3f} s"
         return info + _metadata_text(ep[i].metadata.iloc[0].items())
 
-    def _nearest(self, times, t):
+    def _nearest(self, times, t, reach):
         """Nearest index in this support interval, never across a gap."""
         epoch = self._epoch(t)
         if epoch is None and len(self.support):
@@ -883,13 +895,14 @@ class Track:
         if not candidates:
             return None
         j = min(candidates, key=lambda j: abs(times[j] - t))
-        return j if epoch is not None or t == times[j] else None
+        # A single time has no support of its own, so accept it from a few pixels away.
+        return j if epoch is not None or abs(times[j] - t) <= reach else None
 
     def sample_at(self, data, t, row):
         lo, hi = data.window.bounds
         if not lo <= t <= hi:
             return None
-        j = self._nearest(data.times, t)
+        j = self._nearest(data.times, t, 6 * data.window.pixel)
         if j is None:
             return None
         value = data.values[j, row]
@@ -902,14 +915,14 @@ class Track:
             return self.source[self.labels[row]].t
         return self.source.t
 
-    def event_at(self, t, row, bounds):
+    def event_at(self, t, row, bounds, reach=0.0):
         """Find a visible event using the same timestamp index as event navigation."""
         lo, hi = bounds
         if not lo <= t <= hi:
             return None
         times = self._event_times(row)
         times = times[times.searchsorted(lo) : times.searchsorted(hi, side="right")]
-        index = self._nearest(times, t)
+        index = self._nearest(times, t, reach)
         return times[index] if index is not None else None
 
     def neighbor(self, t, forward, row=0):
@@ -929,7 +942,7 @@ class Track:
             reading = f"{t:.5f} s"
         info = f"{heading}  ·  {reading}"
         if self.kind == "intervals":
-            details = self.interval_details(t)
+            details = self.interval_details(self._epoch(t))
             return info if details is None else f"{info}\n{details}"
 
         # A common frame unit is already reflected in the value label, which

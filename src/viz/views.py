@@ -607,6 +607,19 @@ class BandLayer(Layer):
             if material.opacity != opacity:
                 material.opacity = opacity
 
+    def near(self, t, y=None):
+        """Source position of the band painted at t. A fraction y of the height picks a lane."""
+        if self.data is None:
+            return None
+        groups = self.track.groups
+        for i in self.data.first + self.data.near(t - self.data.window.center):
+            if groups and not groups.shown[groups.codes[i]]:
+                continue
+            top, bottom = self.edges_at(i)
+            if y is None or top <= y <= bottom:
+                return int(i)
+        return None
+
     def active(self, offset):
         if self.data is None:
             return None
@@ -1146,20 +1159,14 @@ class Panel(View):
             layer.plot(self.scale)
 
     def interval_hit(self, t, mouse_y):
-        """Resolve the visible band under the pointer using original time bounds."""
+        """Resolve the visible band under the pointer and return its source position."""
         _, top, _, height = self.subplot.viewport.rect
         layers = self.interval_layers
         if self.selected is not None:
             layers = sorted(layers, key=lambda layer: layer.name != self.selected)
         for layer in layers:
-            if not layer.enabled or layer.data is None:
-                continue
-            local = layer.active(t - layer.data.window.center)
-            if local is None:
-                continue
-            i = layer.data.first + local
-            a, b = layer.edges_at(i)
-            if top + a * height <= mouse_y <= top + b * height:
+            i = layer.near(t, (mouse_y - top) / height) if layer.enabled else None
+            if i is not None:
                 return layer, i
         return None
 
@@ -1235,7 +1242,7 @@ class Panel(View):
         for layer in self.interval_layers:
             if not layer.enabled or layer is self.primary:
                 continue
-            details = layer.track.interval_details(t)
+            details = layer.track.interval_details(layer.near(t))
             if details is not None:
                 info.append(f"{layer.name} {details}")
         return "\n".join(info)
@@ -1286,7 +1293,8 @@ class Panel(View):
                     u32(self.colors.bright),
                     thickness=2,
                 )
-                imgui.set_tooltip(layer.track.describe(t, 0))
+                details = layer.track.interval_details(i)
+                imgui.set_tooltip(f"{layer.name}  ·  {t:.5f} s\n{details}")
             draw.pop_clip_rect()
             return
         samples = self._samples(t, row)
@@ -1316,7 +1324,7 @@ class Panel(View):
                     max(loaded.bounds[0], window.bounds[0]),
                     min(loaded.bounds[1], window.bounds[1]),
                 )
-                event = self.track.event_at(t, self.order[row], bounds)
+                event = self.track.event_at(t, self.order[row], bounds, 6 * window.pixel)
                 if event is not None:
                     half = self.primary.tick / 2 + 3
                     draw.add_line((x(event), mid - half), (x(event), mid + half), ink, 5)

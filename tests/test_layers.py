@@ -466,13 +466,64 @@ def test_interval_tooltip_keeps_multiline_name_and_looks_up_epoch_once():
     v = viz.show({"signal": nap.Tsd(t=[0, 8], d=[0, 1]), name: epochs}, center=3, span=2)
     try:
         draw(v)
-        signal, intervals = v.panels
-        track = intervals.track
-        track._epoch = Mock(wraps=track._epoch)
+        signal, _ = v.panels
+        (layer,) = signal.interval_layers
+        layer.near = Mock(wraps=layer.near)
         text = signal.describe(3, 0)
-        track._epoch.assert_called_once_with(3)
+        layer.near.assert_called_once_with(3)
         assert f"{name} #0   1.00000 – 6.00000 s" in text
         assert text.count("outcome") == 1 and "side   left" in text
+    finally:
+        v.close()
+
+
+def test_shift_reads_marks_that_are_drawn_wider_than_they_last():
+    lone = {"event": nap.Ts(t=[3.1234]), "sample": nap.Tsd(t=[3.1234], d=[7])}
+    pulses = nap.IntervalSet([1, 5], [1.002, 5.002])
+    signal = nap.Tsd(t=[0, 10], d=[0, 1])
+    v = viz.show({"signal": signal, **lone, "pulses": pulses}, center=5, span=10)
+    try:
+        draw(v)
+        panel, event, sample, _ = v.panels
+        pixel = v.window.pixel
+        y = panel.subplot.viewport.rect[1] + 5
+        for t in (1 - pixel, 1.001, 1.002 + pixel):
+            _, i = panel.interval_hit(t, y)
+            assert i == 0 and "#0   1.00000 – 1.00200 s" in panel.describe(t, 0)
+        assert panel.interval_hit(1 - 3 * pixel, y) is None
+        beside, far = 3.1234 + 5 * pixel, 3.1234 + 9 * pixel
+        assert event.track.event_at(beside, 0, v.window.bounds, 6 * pixel) == 3.1234
+        assert event.track.event_at(far, 0, v.window.bounds, 6 * pixel) is None
+        assert "3.12340 s" in sample.describe(beside, 0)
+        assert "3.12340 s" not in sample.describe(far, 0)
+    finally:
+        v.close()
+
+
+def test_shift_reads_a_short_epoch_between_neighbors_that_touch_it():
+    label = {"label": ["NREM", "wake", "NREM"]}
+    states = nap.IntervalSet([0, 4, 4.002], [4, 4.002, 10], metadata=label)
+    signal = nap.Tsd(t=[0, 10], d=[0, 1])
+    v = viz.show({"signal": signal, "states": states}, center=5, span=10)
+    try:
+        v.show("states")
+        panel = v.views["states"]
+
+        def hit(row, t):
+            _, top, _, height = panel.subplot.viewport.rect
+            y = top + height * np.mean(panel.primary.edges_at(row))
+            found = panel.interval_hit(t, y)
+            return found and found[1]
+
+        for separate, expected in ((False, [0, 1, 2]), (True, [None, 1, None])):
+            v.group_intervals("states", "label", separate=separate)
+            draw(v)
+            assert [hit(1, t) for t in (3.9, 4.001, 4.1)] == expected
+        assert hit(0, 4.001) in (0, 2)  # the short one lies on another row
+        v.group_intervals("states", "label")
+        v.set_category_visible("states", "wake", False)
+        draw(v)
+        assert hit(0, 4.001) in (0, 2)
     finally:
         v.close()
 
