@@ -30,8 +30,8 @@ def _has_axes(viewer):
 
 
 def _can_jump(viewer):
-    if len(viewer.intervals) == 1 and viewer.intervals[0].has_visible_categories:
-        return True  # the lone interval set is a target even without its row
+    if any(track.has_visible_categories for track in viewer.intervals):
+        return True  # an interval set is a target even without its row
     return any(
         (p.track.kind == "events" and p.primary.enabled) or p.interval is not None
         for p in viewer.time_panels
@@ -232,6 +232,7 @@ class Controls(ImguiWindow):
         self._blocked = False
         self._camera = None  # name of the camera under the pointer
         self._row = None  # track and row under the pointer
+        self._followed = None  # name of the interval set that N, P and L used last
         self._limits = [0.0, 1.0]  # manual range being edited
         self._trail = 0.0
         self._editing_axis = None
@@ -349,10 +350,15 @@ class Controls(ImguiWindow):
         self._scale(2.0**-sign)
 
     def _jump(self, sign):
+        viewer, loop = self.viewer, self.viewer.loop
         track, row = self._pointed(events=True)
-        t = track.neighbor(self.viewer.center, sign > 0, row) if track else None
-        if t is not None:
-            self.viewer.seek(t)
+        t = track.neighbor(viewer.center, sign > 0, row) if track else None
+        if t is None:
+            return
+        viewer.seek(t)
+        # A loop around one interval moves along to the next.
+        if loop and track.interval_at(loop[0]) == loop:
+            viewer.loop = track.interval_at(t)
 
     def _frame(self, sign):
         t = self.viewer.frame_time(sign > 0, self._camera)
@@ -409,7 +415,7 @@ class Controls(ImguiWindow):
             self.viewer.maximize()
 
     def _pointed(self, *, events=False):
-        """Pointed row first, then its selected bands, then the lone interval set."""
+        """Pointed row first, then its selected bands, then the interval set used last."""
         track, row = self._row or (None, 0)
         if track is not None:
             panel = self.viewer.views[track.name]
@@ -421,9 +427,11 @@ class Controls(ImguiWindow):
             ):
                 return track, panel.order[row]
             if (interval := panel.interval) is not None:
+                self._followed = interval.name
                 return interval, 0
-        intervals = self.viewer.intervals
-        return (intervals[0] if len(intervals) == 1 else None), 0
+        shown = [track for p in self.viewer.time_panels for track in p.jump_targets]
+        intervals = {track.name: track for track in shown or self.viewer.intervals}
+        return intervals.get(self._followed, next(iter(intervals.values()), None)), 0
 
     def _key(self, event):
         """Act on a named key. A printable one waits for the character that it types."""

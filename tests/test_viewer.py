@@ -184,6 +184,32 @@ def test_keys_step_jump_and_loop():
         viewer.close()
 
 
+def test_jumps_follow_the_interval_set_used_last_and_take_its_loop_along():
+    objects = {
+        "signal": nap.Tsd(t=[0, 30], d=[0, 1]),
+        "epochs": nap.IntervalSet([0, 14], [13, 30]),
+        "trials": nap.IntervalSet([5, 10, 20], [8, 12, 22]),
+    }
+    viewer = viz.show(objects, center=1, span=4)
+    try:
+        draw(viewer)
+        press(viewer, "n")  # no plot is under the pointer, so the top set answers
+        assert viewer.center == 14
+        x, y, _, height = viewer.views["trials"].subplot.viewport.rect
+        point(viewer, x + 300, y + height / 2)
+        press(viewer, "p")
+        press(viewer, "l")
+        assert viewer.center == 10 and viewer.loop == (10, 12)
+        point(viewer)  # over the signal, which has no bands
+        press(viewer, "n")
+        assert viewer.center == 20 and viewer.loop == (20, 22)
+        viewer.loop = 20, 21
+        press(viewer, "p")
+        assert viewer.center == 10 and viewer.loop == (20, 21)  # not a trial, so it stays
+    finally:
+        viewer.close()
+
+
 def strike(viewer, key, *characters, modifiers=()):
     """What a window sends for a key: its place on a US keyboard, then what it types."""
     canvas = viewer.figure.canvas
