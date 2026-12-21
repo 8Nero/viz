@@ -75,12 +75,13 @@ class Decoder:
         if self.reader is None:
             from asyncvideo import AsyncVideoReader
 
-            self.reader = AsyncVideoReader(
-                self.video.path, time=self.video.t, mp_context="spawn", buffer_size=30
-            )
-            if self.reader.shape[0] != len(self.video.t):
+            # Don't send the timestamps. That would block here until the new process has
+            # imported the main script and can read them.
+            self.reader = AsyncVideoReader(self.video.path, mp_context="spawn", buffer_size=30)
+            count, times = self.reader.shape[0], len(self.video.t)
+            if count != times:
                 self.close()
-                raise ValueError(f"{self.video.path} needs one timestamp per frame")
+                raise ValueError(f"{self.video.path} has {count} frames but {times} timestamps")
         self.inflight = index, self.reader[index]
 
     def take(self, cancelled, wait):

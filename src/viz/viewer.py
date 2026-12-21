@@ -908,6 +908,8 @@ class Viewer:
             index = camera.video.index_at(target.center)
             if camera.visible and index is not None and index != camera.index:
                 changed[name] = index
+        if self._loaded is None and requests:
+            changed = {}  # opening a movie takes a while, so show the signals first
         # A camera can still be catching up after the signals have settled.
         if fresh and not changed and not requests:
             return

@@ -96,3 +96,6 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
     np.testing.assert_allclose(points, [[0.2, 0.25]])
     assert not len(lines)
     assert list(futures) == [1, 3]  # the latest position starts as soon as 1 is taken
+
+    with pytest.raises(ValueError, match="5 frames but 4 timestamps"):
+        Decoder(Video(path, t=times[:4])).want(0)

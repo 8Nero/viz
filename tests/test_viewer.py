@@ -7,6 +7,7 @@ from threading import Event
 from time import perf_counter
 from unittest.mock import Mock
 
+import asyncvideo
 import numpy as np
 import pynapple as nap
 import pytest
@@ -405,6 +406,33 @@ def rgb_camera(monkeypatch, tmp_path):
     path.touch()
     yield path, requests
     assert reader.closed
+
+
+def test_signals_appear_while_a_movie_is_still_opening(rgb_camera, monkeypatch):
+    path, _ = rgb_camera
+    reader, opened, release = asyncvideo.AsyncVideoReader(), [], Event()
+
+    def open_slowly(*args, **options):
+        opened.append(options)
+        assert release.wait(5)
+        return reader
+
+    monkeypatch.setattr("asyncvideo.AsyncVideoReader", open_slowly)
+    camera, signal = viz.Video(path, t=[1, 1.3, 2]), nap.Tsd(t=[0, 3], d=[0, 1])
+    viewer = viz.show({"camera": camera, "signal": signal}, center=1, span=1)
+    try:
+        viewer.figure.canvas.draw()
+        viewer._pending.result(timeout=2)
+        viewer.figure.canvas.draw()
+        assert viewer.panels[0].graphic.visible and viewer.frame_indices["camera"] is None
+        release.set()
+        draw(viewer)
+        assert viewer.frame_indices["camera"] == 0
+        assert "time" not in opened[0]  # a spawned process is slow to receive timestamps
+    finally:
+        release.set()
+        viewer.close()
+        viewer._worker.shutdown(wait=True)
 
 
 def test_video_reads_only_changed_visible_frames(rgb_camera):
