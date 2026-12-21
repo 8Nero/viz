@@ -143,6 +143,7 @@ viewer.play(speed=0.5)
 | `seek(center, span=None)` | Move the cursor. Omit `span` to keep the current zoom. |
 | `jump(center, span=None)`, `back()` | Seek and remember the present view, then return to it like **Backspace**. |
 | `pause()`, `play(speed=1.0)`, `loop = None` | Pause, play or clear the loop. |
+| `center`, `span`, `speed` | Read or assign the cursor time, the visible seconds and the playback speed. **Space** plays at `speed`. |
 | `reset()` | Pause, clear the loop, restore the opening window and refit views, like **R**. |
 | `show(name)`, `hide(name)` | Change panel visibility. |
 | `refit(name)` | Fit a video or trajectory camera, trace amplitudes or image colors to what is visible. |

@@ -374,7 +374,7 @@ class Controls(ImguiWindow):
         # The nearest listed speed on that side of any speed set from Python.
         options = [s for s in SPEEDS[::sign] if sign * (s - self.viewer.speed) > 0]
         if options:
-            self._set_speed(options[0])
+            self.viewer.speed = options[0]
 
     def _edge(self, sign):
         self.viewer.jump(self.viewer.stop if sign > 0 else self.viewer.start)
@@ -593,11 +593,6 @@ class Controls(ImguiWindow):
         span = max(lo, min(hi, viewer.span * factor))
         # Keep the time under the pointer fixed.
         viewer.seek(viewer.center + (fraction - 0.5) * (viewer.span - span), span)
-
-    def _set_speed(self, speed):
-        self.viewer.speed = speed
-        if self.viewer.playing:
-            self.viewer.play(speed)
 
     def draw(self):
         """Report a failing widget and keep the window drawing.
@@ -1943,7 +1938,7 @@ class Controls(ImguiWindow):
             imgui.same_line()
             tip = f"Playing at {viewer.speed:g}×. Click for 1×. {self._tips['rate']}"
             if self._icon(f"{viewer.speed:g}×###speed", tip, accent, 0):
-                self._set_speed(1.0)
+                viewer.speed = 1.0
         if viewer.loop is not None:
             imgui.same_line()
             tip = f"Looping. Click to stop ({self._hints['loop']})"
@@ -1990,7 +1985,7 @@ class Controls(ImguiWindow):
             if imgui.begin_menu(f"Speed  {viewer.speed:g}×###speed"):
                 for speed in SPEEDS:
                     if imgui.menu_item(f"{speed:g}×", "", speed == viewer.speed)[0]:
-                        self._set_speed(speed)
+                        viewer.speed = speed
                 imgui.end_menu()
             if _has_axes(viewer) and imgui.begin_menu("Guides"):
                 for label, mode, action in (

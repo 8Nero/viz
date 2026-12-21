@@ -55,6 +55,33 @@ def test_playback_reanchors_on_seek_and_speed_change(monkeypatch):
         viewer.close()
 
 
+def test_clock_attributes_are_checked_and_never_make_playback_jump(monkeypatch):
+    now = 1000.0
+    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    viewer = viz.show({"epochs": nap.IntervalSet(0, 100)}, center=1, span=2)
+    try:
+        draw(viewer)
+        viewer.play()
+        now += 10
+        viewer.speed = 8
+        now += 1
+        draw(viewer)
+        assert viewer.center == 19  # 10 s at 1x, then 1 s at 8x
+        viewer.center = 50
+        now += 1
+        draw(viewer)
+        assert viewer.center == 58
+        viewer.pause()
+        viewer.center, viewer.span = 500, 4
+        draw(viewer)
+        assert (viewer.center, viewer.span) == (100, 4)
+        for name, value in ("speed", 0), ("speed", np.nan), ("span", 0), ("center", np.nan):
+            with pytest.raises(ValueError):
+                setattr(viewer, name, value)
+    finally:
+        viewer.close()
+
+
 def test_playback_repeats_a_loop(monkeypatch):
     now = 1000.0
     monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)

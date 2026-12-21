@@ -163,7 +163,7 @@ class Viewer:
         if center is None:
             center = self.start + min(span, self.stop - self.start) / 2
         self.initial = center, span
-        self.speed = 1.0
+        self._speed = 1.0
         self.loop = None
         # Where anything was recorded. The overview strip leaves the rest as gaps.
         spans = [t.support for t in self.tracks if t.kind != "intervals"] + filmed
@@ -744,6 +744,37 @@ class Viewer:
         return self._anchor is not None
 
     @property
+    def center(self):
+        """The cursor in session seconds. Assigning it seeks."""
+        return self._center
+
+    @center.setter
+    def center(self, center):
+        self.seek(center)
+
+    @property
+    def span(self):
+        """The visible seconds. Assigning them zooms around the cursor."""
+        return self._span
+
+    @span.setter
+    def span(self, span):
+        self.seek(self.center, span)
+
+    @property
+    def speed(self):
+        """Playback speed as a multiple of real time. Assigning it never moves the cursor."""
+        return self._speed
+
+    @speed.setter
+    def speed(self, speed):
+        if not math.isfinite(speed) or speed <= 0:
+            raise ValueError("Playback speed must be positive and finite")
+        if self.playing:
+            self._anchor = perf_counter(), self._clock()
+        self._speed = float(speed)
+
+    @property
     def loop(self):
         """The (start, end) session times that playback repeats, or None."""
         return self._loop
@@ -821,8 +852,8 @@ class Viewer:
         if span is not None:
             if not math.isfinite(span) or span <= 0:
                 raise ValueError("Span must be positive and finite")
-            self.span = float(span)
-        self.center = min(self.stop, max(self.start, float(center)))
+            self._span = float(span)
+        self._center = min(self.stop, max(self.start, float(center)))
         self._cancelled.set()
         # Stop a long read only when the next one is far cheaper. Pans still finish and draw.
         if self._pending is not None and self._target.span > 2 * self.span:
@@ -861,13 +892,11 @@ class Viewer:
 
     def play(self, speed=1.0):
         """Play at a multiple of real time. At the end, restart from the loop or the start."""
-        if not math.isfinite(speed) or speed <= 0:
-            raise ValueError("Playback speed must be positive and finite")
+        self.speed = speed
         if self.start == self.stop:
             return
         first = self.loop[0] if self.loop else self.start
         self.seek(first if self.center == self.stop else self.center)
-        self.speed = speed
         self._anchor = perf_counter(), self.center
 
     def pause(self):
@@ -908,7 +937,7 @@ class Viewer:
         self._loaded = self._target
         if superseded:
             return
-        self.center = self._loaded.center
+        self._center = self._loaded.center
         if self.center == self.stop:
             self.pause()
 
