@@ -7,14 +7,14 @@ import pytest
 from viz.adapters import (
     StateReader,
     Track,
-    Window,
     interval_window,
     neighbor,
     runs,
     spike_window,
-    trace_window,
     union,
 )
+from viz.reductions import Window, read_trace
+from viz.scales import TraceScale
 
 
 def test_interval_overlap_clipping_and_metadata():
@@ -48,8 +48,8 @@ def test_spikes_preserve_duplicates_endpoints_and_silent_rows():
     group = nap.TsGroup({4: ts, 7: nap.Ts(t=[2, 3]), 31: nap.Ts(t=[1, 2])})
     window = Window(0.5, 1, 1)
     np.testing.assert_array_equal(Track("units", group).labels, [4, 7, 31])
-    np.testing.assert_array_equal(spike_window(ts, window)[:, 0], [-0.5, 0.5, 0.5])
-    xy = spike_window(group, window)
+    np.testing.assert_array_equal(spike_window(ts, window).xy[:, 0], [-0.5, 0.5, 0.5])
+    xy = spike_window(group, window).xy
     np.testing.assert_array_equal(xy[:, 0], [-0.5, 0.5, 0.5, 0.5])
     np.testing.assert_array_equal(np.sort(xy[:, 1]), [-2, 0, 0, 0])
 
@@ -58,11 +58,30 @@ def test_trace_rebases_before_float32_and_splits_support():
     start = 1e6
     ep = nap.IntervalSet(start=[start, start + 3], end=[start + 1, start + 4])
     signal = nap.Tsd(t=start + np.array([0, 0.0008, 3, 4]), d=[1, 2, 3, 4], time_support=ep)
-    xy = trace_window(signal, Window(start + 2, 4, 100))
+    xy = read_trace(signal, Window(start + 2, 4, 100)).xy
     assert xy.shape == (1, 5, 2)
     assert xy[0, 1, 0] > xy[0, 0, 0]
     assert np.isnan(xy[0, 2]).all()
-    assert trace_window(signal, Window(start + 2, 1, 100)).shape == (1, 0, 2)
+    assert read_trace(signal, Window(start + 2, 1, 100)).xy.shape == (1, 0, 2)
+
+
+@pytest.mark.parametrize("pixels", [2, 100])
+def test_trace_preserves_small_variations_on_a_large_baseline(pixels):
+    t = np.arange(10.0)
+    data = read_trace(nap.Tsd(t=t, d=1e9 + t), Window(4.5, 8, pixels))
+    assert (data.low, data.high) == (1e9 + 0.5, 1e9 + 8.5)
+    scale = TraceScale()
+    scale.fit([data], stacked=False)
+    xy = scale.project(data.xy, np.array([0]))
+    assert xy.dtype == np.float32
+    assert np.ptp(xy[0, :-1, 1]) == pytest.approx(1 / 1.1)
+    assert data.xy[0, 0, 1] == data.low  # another placement can use the same data
+
+
+def test_trace_crossings_preserve_interpolated_values_between_float32_samples():
+    values = np.array([1e9, 1e9 + 64], dtype=np.float32)
+    data = read_trace(nap.Tsd(t=[0, 1], d=values), Window(0.5, 0.5, 100))
+    assert (data.low, data.high) == (1e9 + 16, 1e9 + 48)
 
 
 def test_epoch_readout_keeps_the_digits_of_a_long_epoch_an_id_and_a_time():
@@ -198,7 +217,7 @@ def test_dense_channels_keep_both_extrema_in_time_order():
         t=[0, 0.1, 0.4, 0.7, 0.8, 1.0],
         d=[[1, 3], [7, 0], [-1, 1], [1, 5], [0, 3], [8, -9]],
     )
-    xy = trace_window(frame, Window(0.5, 1, 2))
+    xy = read_trace(frame, Window(0.5, 1, 2)).xy
     # Bins start at multiples of 0.5 s, so the sample at 1.0 s opens a partial third bin.
     np.testing.assert_array_equal(xy[:, :, 1], [[7, -1, 1, 0, 8, 8], [3, 0, 5, 3, -9, -9]])
     assert (np.diff(xy[:, :, 0], axis=1) >= 0).all()
@@ -210,7 +229,7 @@ def test_many_short_epochs_are_reduced_like_a_continuous_signal():
     t = np.arange(10_000) / 100
     noise = nap.Tsd(t=t, d=np.random.default_rng(0).standard_normal(len(t)))
     epochs = nap.IntervalSet(starts, starts + 0.995)
-    (points,) = trace_window(noise.restrict(epochs), Window(50, 100, 100))
+    (points,) = read_trace(noise.restrict(epochs), Window(50, 100, 100)).xy
     # A minimum and a maximum per bin, bins shared by an epoch's end, and 49 breaks.
     assert len(points) <= 2 * (102 + 50) + 49
     peaks = [np.nanmax(noise.restrict(epochs[i]).d) for i in range(50)]
@@ -218,7 +237,7 @@ def test_many_short_epochs_are_reduced_like_a_continuous_signal():
     np.testing.assert_allclose([np.nanmax(y) for y in drawn], peaks, rtol=1e-6)
     # Five samples per epoch are copied, because a search for their extrema costs more.
     few = noise.restrict(nap.IntervalSet(starts, starts + 0.045))
-    assert trace_window(few, Window(50, 100, 100)).shape[1] == 50 * 5 + 49
+    assert read_trace(few, Window(50, 100, 100)).xy.shape[1] == 50 * 5 + 49
 
 
 def test_dense_bins_stay_put_while_panning():
@@ -226,7 +245,7 @@ def test_dense_bins_stay_put_while_panning():
     signal = nap.Tsd(t=np.arange(20_000) / 1000, d=rng.standard_normal(20_000))
 
     def points(center):
-        xy = trace_window(signal, Window(center, 4, 100))[0].astype(np.float64)
+        xy = read_trace(signal, Window(center, 4, 100)).xy[0].astype(np.float64)
         xy[:, 0] += center
         # Compare the bins that both windows hold in full.
         return xy[(xy[:, 0] > 8.1) & (xy[:, 0] < 11.9)]
@@ -336,7 +355,7 @@ def test_native_cells_clip_to_support_and_read_only_selected_columns():
 
 
 def test_heatmap_bins_are_fixed_finite_and_include_partial_edges(monkeypatch):
-    monkeypatch.setattr("viz.adapters._BLOCK_VALUES", 4)  # split a bin between blocks
+    monkeypatch.setattr("viz.reductions._BLOCK_VALUES", 4)  # split a bin between blocks
     frame = nap.TsdFrame(
         t=[0, 0.1, 0.15, 0.5, 0.5, 0.8, 1, 1.05, 1.6],
         d=[

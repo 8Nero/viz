@@ -5,12 +5,16 @@ from concurrent.futures import wait as wait_for
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from threading import Lock
 from time import monotonic
 
 import numpy as np
 import pynapple as nap
 
-from .adapters import PoseReader
+from .adapters import PoseReader, neighbor
+
+# Multiple viewers can start their own reader process at once.
+_open_lock = Lock()
 
 
 @dataclass(frozen=True, eq=False)
@@ -53,6 +57,26 @@ class Video:
         return int(self.t.searchsorted(center, side="right")) - 1
 
 
+def frame_step(videos, center, forward):
+    """Time of the nearest frame, of any camera, that changes the pictures on display.
+
+    Going back from the middle of a frame skips that frame's own start, which would
+    leave the same pictures on screen.
+    """
+
+    def toward(t):
+        times = [neighbor(video.t, t, forward) for video in videos]
+        return (min if forward else max)((t for t in times if t is not None), default=None)
+
+    def shown(t):
+        return [video.index_at(t) for video in videos]
+
+    t = toward(center)
+    if not forward and t is not None and shown(t) == shown(center):
+        t = toward(t)
+    return t
+
+
 def _threaded(read, **kwargs):
     """Run asyncvideo's reader process so that it decodes on several cores.
 
@@ -71,7 +95,27 @@ def _threaded(read, **kwargs):
         return movie
 
     av.open = open_threaded  # in this process only
-    read(**kwargs)
+    try:
+        read(**kwargs)
+    finally:
+        av.open = open_movie
+
+
+def _open_reader(path):
+    """Wrap the spawn target only while asyncvideo constructs this reader."""
+    from asyncvideo import AsyncVideoReader, vr_async
+
+    # Passing timestamps would block until the child imports the main script.
+    # A release without the private hook uses its normal decoder settings.
+    with _open_lock:
+        read = getattr(vr_async, "_reader_process", None)
+        if read is not None:
+            vr_async._reader_process = partial(_threaded, read)
+        try:
+            return AsyncVideoReader(path, mp_context="spawn", buffer_size=30)
+        finally:
+            if read is not None:
+                vr_async._reader_process = read
 
 
 class Decoder:
@@ -108,15 +152,7 @@ class Decoder:
         self.inflight = index, self.reader[index]
 
     def _open(self):
-        from asyncvideo import AsyncVideoReader, vr_async
-
-        # A version without this name still opens movies, but decodes them on one core.
-        read = getattr(vr_async, "_reader_process", None)
-        read = read.args[0] if isinstance(read, partial) else read  # wrapped before
-        vr_async._reader_process = partial(_threaded, read)
-        # Don't send the timestamps. That would block here until the new process has
-        # imported the main script and can read them.
-        self.reader = AsyncVideoReader(self.video.path, mp_context="spawn", buffer_size=30)
+        self.reader = _open_reader(self.video.path)
         count, times = self.reader.shape[0], len(self.video.t)
         if count != times:
             self.close()
@@ -124,9 +160,26 @@ class Decoder:
 
     def take(self, cancelled, wait):
         """Return (index, pixels, pose) for the completed decode, else None."""
-        if self.inflight is None:
-            return None
-        index, future = self.inflight
+        while self.inflight is not None:
+            index, future = self.inflight
+            if not self._ready(future, cancelled, wait):
+                return None
+            self.inflight = None
+            if index != self.wanted:
+                self._start(self.wanted)
+                # Playback waits for the requested frame. Scrubbing can use
+                # the older one while the new one decodes, unless it failed.
+                if wait and not cancelled.is_set():
+                    continue
+                if future.cancelled() or future.exception() is not None:
+                    continue
+            frames = future.result()
+            reader = self.video._pose_reader
+            pose = reader.read(index, self.reader.shape[1:3]) if reader is not None else None
+            return index, self._pixels(frames), pose
+        return None
+
+    def _ready(self, future, cancelled, wait):
         # Never cancel the Future directly or wait indefinitely for a dead worker.
         deadline = monotonic() + 30
         process = getattr(self.reader, "_worker", None)
@@ -135,26 +188,12 @@ class Decoder:
                 self.close()  # asyncvideo would never answer
                 raise RuntimeError(f"The process that reads {self.video.path.name} has ended")
             if not wait or cancelled.is_set():
-                return None
+                return False
             if monotonic() > deadline:
                 self.close()
                 raise TimeoutError(f"Timed out decoding {self.video.path.name}")
             wait_for([future], timeout=0.02)
-
-        self.inflight = None
-        try:
-            frames = future.result()
-        except Exception:
-            if self.wanted == index:
-                raise
-            self._start(self.wanted)  # nobody needs the frame that failed any more
-            return self.take(cancelled, wait)  # but report a movie that keeps failing
-        if self.wanted is not None and self.wanted != index:
-            self._start(self.wanted)
-        # A newer seek may already be in flight. Pair the pose with this frame.
-        reader = self.video._pose_reader
-        pose = reader.read(index, self.reader.shape[1:3]) if reader is not None else None
-        return index, self._pixels(frames), pose
+        return True
 
     def _pixels(self, frames):
         fmt = str(self.reader.colorspace)

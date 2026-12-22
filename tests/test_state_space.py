@@ -76,7 +76,7 @@ def test_hiding_the_maximized_automatic_row_restores_the_layout(features):
 
 def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
     now = 0.0
-    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
     frame = nap.TsdFrame(
         t=[0, 1, 6, 7],
         d=[[0, 90], [1000, 91], [2000, 92], [3000, 93]],
@@ -236,7 +236,7 @@ def test_old_read_cannot_overwrite_a_new_coordinate_pair(features):
         assert not state.marker.visible and not state.graphic.visible
         draw(v)
         assert state.data.current == (7, 49, -7)
-        assert len(v._results) == 1
+        assert len(v.loader.results) == 1
     finally:
         v.close()
 

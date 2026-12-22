@@ -30,9 +30,9 @@ def move_panel(viewer, widgets, view, x, y, *, cancel=False):
     point(viewer, **start)
     send(viewer, "pointer_down", **start, button=1, buttons=(1,))
     assert viewer.controls._moving is view
-    order = viewer._order.copy()
+    order = viewer.layout.order.copy()
     send(viewer, "pointer_move", x=x, y=y, button=0, buttons=(1,))
-    assert viewer._order == order
+    assert viewer.layout.order == order
     if cancel:
         send(viewer, "key_down", key="Escape")
         send(viewer, "key_up", key="Escape")
@@ -53,7 +53,7 @@ def test_grip_inserts_without_seeking_or_moving_hidden_panels(widgets):
         move_panel(v, widgets, a, 200, 735, cancel=True)
         assert v.time_panels == [a, c, d]
         move_panel(v, widgets, a, 200, 735)
-        assert v.time_panels == [c, d, a] and v._order[1] is b
+        assert v.time_panels == [c, d, a] and v.layout.order[1] is b
         assert c.shade.visible and a.shade is None and not epochs.visible
         move_panel(v, widgets, a, 250, 40)
         assert v.time_panels == [a, c, d] and a.shade.visible
@@ -574,8 +574,8 @@ def test_column_search_keeps_original_positions_and_skips_reads(widgets, monkeyp
         panel = v.panels[0]
         v.set_scale("Readings", "independent")
         draw(v)
-        read = Mock(wraps=viz.viewer._read)
-        monkeypatch.setattr(viz.viewer, "_read", read)
+        read = Mock(wraps=viz.loader._read)
+        monkeypatch.setattr(viz.loader, "_read", read)
         sliders(v, widgets, "Columns", y=600)
         first, last = "pair  ·  column 0", "pair  ·  column 359"
         assert first in widgets and last not in widgets

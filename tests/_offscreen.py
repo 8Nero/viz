@@ -15,9 +15,9 @@ def draw(viewer):
         assert viewer.error is None, viewer.error
         # ImGui can change the window or view after scheduling.
         if (
-            viewer._pending is None
-            and viewer._loaded == viewer.window
-            and viewer._requests().keys() <= viewer._results.keys()
+            not viewer.loader.busy
+            and viewer.loader.loaded == viewer.window
+            and viewer._requests().keys() <= viewer.loader.results.keys()
         ):
             return
         sleep(0.005)
@@ -43,7 +43,7 @@ def pending_read(viewer, reader):
         yield
     finally:
         release.set()
-    viewer._pending.result(timeout=5)
+    viewer.loader.pending.result(timeout=5)
 
 
 def log_reads(viewer):

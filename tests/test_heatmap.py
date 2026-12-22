@@ -232,7 +232,7 @@ def test_image_edits_leave_unrelated_plots_alone(frame):
         data = image.primary.data
         bands = other.layers["epochs"]
         bands.plot = Mock(wraps=bands.plot)
-        v._arrange = Mock(wraps=v._arrange)
+        v.layout.arrange = Mock(wraps=v.layout.arrange)
 
         v.set_heatmap("image", limits=(-5, 5))
         v.set_columns("image", ["c", "a"])
@@ -244,7 +244,7 @@ def test_image_edits_leave_unrelated_plots_alone(frame):
         draw(v)
         assert image.primary.data is data and image.heatmap.mapping.palette == "inferno"
         assert list(image.labels) == ["c", "a"]
-        v._arrange.assert_not_called()
+        v.layout.arrange.assert_not_called()
         bands.plot.assert_not_called()
     finally:
         v.close()

@@ -6,7 +6,7 @@ import sys
 import weakref
 from collections import UserDict
 from concurrent.futures import Future
-from threading import Event
+from threading import Event, current_thread
 from time import perf_counter
 from unittest.mock import Mock
 
@@ -27,7 +27,8 @@ from tests._offscreen import (
     send,
     sliders,
 )
-from viz.adapters import Abandoned, Track, Window
+from viz.adapters import Track
+from viz.reductions import Abandoned, Window
 from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -35,7 +36,7 @@ pytestmark = pytest.mark.usefixtures("offscreen")
 
 def test_playback_reanchors_on_seek_and_speed_change(monkeypatch):
     now = 1000.0
-    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
     viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2)
     try:
         draw(viewer)
@@ -57,7 +58,7 @@ def test_playback_reanchors_on_seek_and_speed_change(monkeypatch):
 
 def test_clock_attributes_are_checked_and_never_make_playback_jump(monkeypatch):
     now = 1000.0
-    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
     viewer = viz.show({"epochs": nap.IntervalSet(0, 100)}, center=1, span=2)
     try:
         draw(viewer)
@@ -84,7 +85,7 @@ def test_clock_attributes_are_checked_and_never_make_playback_jump(monkeypatch):
 
 def test_playback_repeats_a_loop(monkeypatch):
     now = 1000.0
-    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
     viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=5, span=2)
     try:
         draw(viewer)
@@ -124,6 +125,7 @@ def test_a_closed_viewer_releases_its_data():
 def test_figure_draws_less_often_at_rest(monkeypatch):
     now = 1000.0
     monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
     viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2)
     canvas = viewer.figure.canvas
     rates = []
@@ -153,6 +155,45 @@ def press(viewer, key, *modifiers):
     draw(viewer)
 
 
+def test_lazy_events_inspect_loaded_data_and_jump_on_the_worker(tmp_path, monkeypatch):
+    times = np.memmap(tmp_path / "times", dtype="f8", mode="w+", shape=(10000,))
+    units = np.memmap(tmp_path / "units", dtype="i8", mode="w+", shape=(10000,))
+    times[:] = np.arange(len(times)) / 1000
+    units[:] = np.arange(len(units)) % 4
+    group = nap.TsGroup.from_sorted_arrays(times, units, lazy=True)
+    reads = []
+    read = group._source.read
+
+    def record(*args, **kwargs):
+        reads.append(current_thread())
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(group._source, "read", record)
+    viewer = viz.show({"units": group}, center=5, span=0.1)
+    try:
+        draw(viewer)
+        point(viewer, x=510, y=60)
+        reads.clear()
+        send(viewer, "key_down", key="Shift", modifiers=("Shift",))
+        send(viewer, "key_up", key="Shift")
+        assert not reads
+        press(viewer, "n")
+        assert viewer.center == pytest.approx(5.004)
+        viewer.seek(5, 0.002)  # the next spike is outside the loaded window
+        draw(viewer)
+        press(viewer, "n")
+        assert viewer.center == pytest.approx(5.004)
+        assert reads and current_thread() not in reads
+
+        # A completed jump can still be superseded before the next draw.
+        viewer.controls._act("p")
+        viewer.seek(6)
+        draw(viewer)
+        assert viewer.center == 6
+    finally:
+        viewer.close()
+
+
 def test_keys_step_jump_and_loop():
     from viz.controls import KEYS
 
@@ -163,7 +204,7 @@ def test_keys_step_jump_and_loop():
     try:
         draw(viewer)
         # Every row of the help overlay is bound to an action.
-        assert all(event in controls._actions for key in KEYS for event in key.events)
+        assert all(event in controls._bindings for key in KEYS for event in key.events)
         press(viewer, "ArrowRight")
         assert viewer.center == 6
         press(viewer, "ArrowLeft", "Shift")
@@ -394,7 +435,7 @@ def test_held_arrows_and_frame_keys_repeat(rgb_camera, widgets):
         assert viewer.center == 45
     finally:
         viewer.close()
-        viewer._worker.shutdown(wait=True)
+        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_held_arrows_repeat_by_the_clock_at_any_frame_rate(monkeypatch):
@@ -604,14 +645,14 @@ def test_typed_time_must_be_finite(widgets, text):
             send(viewer, "char", data=char)
         send(viewer, "key_down", key="Enter")
         send(viewer, "key_up", key="Enter")
-        assert viewer.center == 4 and not viewer.controls._editing
+        assert viewer.center == 4 and not viewer.controls.transport._editing
     finally:
         viewer.close()
 
 
 @pytest.mark.parametrize(
     "part, method",
-    [("controls", "_overview"), ("controls", "_legend"), ("viewer", "_schedule")],
+    [("transport", "_overview"), ("controls", "_legend"), ("loader", "schedule")],
 )
 def test_a_failed_draw_is_logged_once_and_the_next_one_works(monkeypatch, caplog, part, method):
     viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=5, span=4)
@@ -619,7 +660,11 @@ def test_a_failed_draw_is_logged_once_and_the_next_one_works(monkeypatch, caplog
     try:
         draw(viewer)
         before = np.asarray(canvas.draw()).copy()
-        owner = viewer if part == "viewer" else viewer.controls
+        owner = {
+            "loader": viewer.loader,
+            "controls": viewer.controls,
+            "transport": viewer.controls.transport,
+        }[part]
         with monkeypatch.context() as patch:
             patch.setattr(owner, method, Mock(side_effect=RuntimeError("broken")))
             for _ in range(3):
@@ -638,14 +683,39 @@ def test_a_failed_draw_is_logged_once_and_the_next_one_works(monkeypatch, caplog
         viewer.close()
 
 
+def test_partial_upload_cannot_be_reused_after_reset(monkeypatch, caplog):
+    t = np.arange(101.0)
+    viewer = viz.show({"a": nap.Tsd(t=t, d=t), "b": nap.Tsd(t=t, d=-t)}, center=5, span=4)
+    try:
+        draw(viewer)
+        viewer.seek(40)
+        canvas = viewer.figure.canvas
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                viewer.panels[1].primary, "plot", Mock(side_effect=RuntimeError("upload"))
+            )
+            canvas.draw()
+            viewer.loader.pending.result(timeout=5)
+            canvas.draw()
+        assert viewer.error == "RuntimeError · upload"
+        caplog.clear()
+        viewer.reset()
+        draw(viewer)
+        for panel in viewer.panels:
+            assert panel.primary.data.window == viewer.window
+            np.testing.assert_array_equal(panel.primary.data.times, t[3:8])
+    finally:
+        viewer.close()
+
+
 def settle(viewer, done=lambda: True):
     """Draw until the window has loaded, whether or not every source could be read."""
     for _ in range(500):
         viewer.figure.canvas.draw()
-        if viewer._pending is None and viewer._loaded == viewer.window and done():
+        if viewer.loader.pending is None and viewer.loader.loaded == viewer.window and done():
             return
-        if viewer._pending is not None:
-            viewer._pending.exception(timeout=5)
+        if viewer.loader.pending is not None:
+            viewer.loader.pending.exception(timeout=5)
     pytest.fail("Window never finished loading")
 
 
@@ -688,7 +758,7 @@ def logged(caplog):
 
 def test_a_failed_read_stays_in_its_view_until_a_seek_works(failing, caplog, monkeypatch):
     viewer, broken, reads = failing
-    monkeypatch.setattr("viz.viewer.REST", (0, 0))  # only playback tries again by itself
+    monkeypatch.setattr("viz.loader.REST", (0, 0))  # only playback tries again by itself
     good, bad = viewer.panels
     viewer.add_layer("good", source="bad")
     draw(viewer)
@@ -750,7 +820,7 @@ def test_an_error_belongs_to_the_read_that_the_view_needs(caplog):
         draw(viewer)
         copy = viewer.views["copy"]
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr("viz.adapters._read_heatmap", Mock(side_effect=OSError("disk gone")))
+            patch.setattr("viz.adapters.read_heatmap", Mock(side_effect=OSError("disk gone")))
             for columns in ([0], [0, 1]):
                 viewer.set_columns("copy", columns)
                 viewer.set_heatmap("copy")
@@ -774,20 +844,20 @@ def test_playback_goes_on_past_a_failed_read_and_tries_it_again(failing, caplog,
     def advance():
         for _ in range(6):
             viewer.figure.canvas.draw()
-            if viewer._pending is not None:
-                viewer._pending.exception(timeout=5)
+            if viewer.loader.pending is not None:
+                viewer.loader.pending.exception(timeout=5)
 
     draw(viewer)
     broken.set()
-    monkeypatch.setattr("viz.viewer.REST", (1e9, 0))
+    monkeypatch.setattr("viz.loader.REST", (1e9, 0))
     viewer.seek(20)
     viewer.play()
     advance()
     assert viewer.error == "bad: OSError · disk gone" and red(viewer, bad)
     reads.clear()
-    before = viewer._loaded.center
+    before = viewer.loader.loaded.center
     advance()
-    assert viewer.playing and viewer._loaded.center > before and good.graphic.visible
+    assert viewer.playing and viewer.loader.loaded.center > before and good.graphic.visible
     assert not reads and viewer.error  # the failed source rests, and its error stays
     viewer.add_layer("bad", source="good")
     with pending_read(viewer, viewer.tracks[0]):
@@ -796,7 +866,7 @@ def test_playback_goes_on_past_a_failed_read_and_tries_it_again(failing, caplog,
     viewer.pause()
     settle(viewer)
     assert reads == [viewer.center]  # playback had passed over this window
-    monkeypatch.setattr("viz.viewer.REST", (0, 0))
+    monkeypatch.setattr("viz.loader.REST", (0, 0))
     viewer.play()
     advance()
     broken.clear()
@@ -810,7 +880,8 @@ def test_a_failed_source_rests_in_playback(failing, caplog, monkeypatch, took, r
     viewer, _, _ = failing
     draw(viewer)
     now, ends = perf_counter(), []
-    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.loader.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
 
     def fail(window):
         nonlocal now
@@ -823,7 +894,7 @@ def test_a_failed_source_rests_in_playback(failing, caplog, monkeypatch, took, r
     for _ in range(60):
         now += 0.1  # the healthy source and the drawing take their time too
         viewer.figure.canvas.draw()
-        viewer._pending.exception(timeout=5)
+        viewer.loader.pending.exception(timeout=5)
     gaps = np.diff(ends) - took
     assert len(gaps) > 1 and (gaps >= rest).all() and (gaps < rest + 0.35).all()
     logged(caplog)
@@ -844,7 +915,7 @@ def test_an_error_stays_while_a_slow_read_tries_again(failing, caplog):
     viewer.seek(30)
     with pending_read(viewer, viewer.tracks[1]):
         assert viewer.error is None and red(viewer, bad) == plain
-        viewer._requested -= 1  # as if the read had been running for a second
+        viewer.loader.requested -= 1  # as if the read had been running for a second
         assert red(viewer, bad) > plain  # Trying again…
         viewer.seek(35)  # the read in flight fails for a window nobody wants any more
     settle(viewer)
@@ -895,7 +966,7 @@ def test_a_viewer_closes_during_a_read_that_fails(failing):
     viewer.seek(20)
     with pending_read(viewer, viewer.tracks[1]):
         viewer.close()
-    viewer._worker.shutdown(wait=True)
+    viewer.loader.worker.shutdown(wait=True)
 
 
 def test_a_broken_movie_leaves_the_signals_alone(rgb_camera, monkeypatch, caplog):
@@ -937,18 +1008,18 @@ def test_a_broken_movie_leaves_the_signals_alone(rgb_camera, monkeypatch, caplog
         viewer.seek(2)
         for _ in range(9):
             viewer.figure.canvas.draw()
-            if viewer._reading == {"camera"}:
+            if viewer.loader.reading == {"camera"}:
                 break
-            viewer._pending.exception(timeout=5)  # the signals of this window
-        viewer._requested -= 1  # as if this frame had taken a second so far
+            viewer.loader.pending.exception(timeout=5)  # the signals of this window
+        viewer.loader.requested -= 1  # as if this frame had taken a second so far
         assert red(viewer, view) > plain  # Trying again…
         late.set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
         settle(viewer, lambda: viewer.frame_indices["camera"] == 2)
-        assert viewer.error is None and not viewer._failures  # forgotten once it works
+        assert viewer.error is None and not viewer.loader.failures  # forgotten once it works
         assert logged(caplog) == ["camera"]
     finally:
         viewer.close()
-        viewer._worker.shutdown(wait=True)
+        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
@@ -1063,7 +1134,7 @@ def test_signals_appear_while_a_movie_is_still_opening(rgb_camera, monkeypatch):
     viewer = viz.show({"camera": camera, "signal": signal}, center=1, span=1)
     try:
         viewer.figure.canvas.draw()
-        viewer._pending.result(timeout=2)
+        viewer.loader.pending.result(timeout=2)
         viewer.figure.canvas.draw()
         assert viewer.panels[0].graphic.visible and viewer.frame_indices["camera"] is None
         release.set()
@@ -1073,7 +1144,7 @@ def test_signals_appear_while_a_movie_is_still_opening(rgb_camera, monkeypatch):
     finally:
         release.set()
         viewer.close()
-        viewer._worker.shutdown(wait=True)
+        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_video_reads_only_changed_visible_frames(rgb_camera):
@@ -1082,7 +1153,7 @@ def test_video_reads_only_changed_visible_frames(rgb_camera):
     viewer = viz.show({0: video, 1: nap.Ts(t=[0, 3])}, center=0, span=1)
     try:
         draw(viewer)
-        assert viewer._decoders[0].reader is None and viewer.frame_indices[0] is None
+        assert viewer.loader.decoders[0].reader is None and viewer.frame_indices[0] is None
         for center in (1, 1.1, 1.3, 1.9):
             viewer.seek(center)
             draw(viewer)
@@ -1112,12 +1183,13 @@ def test_video_reads_only_changed_visible_frames(rgb_camera):
         assert viewer.frame_indices[0] is None and requests == [0, 1, 2]
     finally:
         viewer.close()
-        viewer._worker.shutdown(wait=True)
+        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_refit_restores_a_zoomed_video_camera(rgb_camera):
     path, _ = rgb_camera
-    viewer = viz.show({"camera": viz.Video(path, t=[1, 1.3, 2])}, center=1, span=1)
+    video = viz.Video(path, t=[1, 1.3, 2])
+    viewer = viz.show({"camera": video, "session": nap.IntervalSet(0, 4)}, center=1, span=1)
     try:
         draw(viewer)
         camera = viewer.views["camera"].subplot.camera
@@ -1126,9 +1198,16 @@ def test_refit_restores_a_zoomed_video_camera(rgb_camera):
         camera.local.x += 2
         viewer.refit("camera")
         assert (camera.zoom, camera.local.x) == fitted
+        camera.zoom = 4
+        camera.local.x += 2
+        viewer.seek(3)
+        draw(viewer)
+        viewer.reset()  # the image is hidden until the camera returns to coverage
+        draw(viewer)
+        assert (camera.zoom, camera.local.x) == fitted
     finally:
         viewer.close()
-        viewer._worker.shutdown(wait=True)
+        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_pose_points_alone_need_no_extra_panel_or_connections(rgb_camera, widgets):
@@ -1151,7 +1230,7 @@ def test_pose_points_alone_need_no_extra_panel_or_connections(rgb_camera, widget
         assert cam.points.visible and requests == [1]
     finally:
         v.close()
-        v._worker.shutdown(wait=True)
+        v.loader.worker.shutdown(wait=True)
 
 
 def test_video_pose_skips_missing_points_and_incident_lines(rgb_camera):
@@ -1205,7 +1284,7 @@ def test_video_pose_skips_missing_points_and_incident_lines(rgb_camera):
         assert points.visible and lines.visible and requests == [0, 1, 2, 0]
     finally:
         v.close()
-        v._worker.shutdown(wait=True)
+        v.loader.worker.shutdown(wait=True)
 
 
 def test_intervals_alone_and_coalesced_seeks():
@@ -1253,7 +1332,7 @@ def test_a_long_read_stops_only_for_a_much_shorter_window():
         with pytest.raises(Abandoned), pending_read(viewer, track):
             viewer.seek(60, 1)
         draw(viewer)
-        assert viewer._loaded.span == 1
+        assert viewer.loader.loaded.span == 1
     finally:
         viewer.close()
     stop = Event()
@@ -1271,10 +1350,10 @@ def test_drag_that_seeks_every_frame_keeps_loading():
         draw(viewer)
         loaded = []
         for _ in range(10):
-            if viewer._pending is not None:
-                viewer._pending.result(timeout=5)
+            if viewer.loader.pending is not None:
+                viewer.loader.pending.result(timeout=5)
             viewer.figure.canvas.draw()
-            loaded.append(viewer._loaded.center)
+            loaded.append(viewer.loader.loaded.center)
             viewer.seek(viewer.center + 0.1)
         # One frame submits a read and the next draws it, so the data trails by a frame.
         np.testing.assert_allclose(loaded[2:], 10 + 0.1 * np.arange(1, 9))
@@ -1369,17 +1448,17 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
             draw(viewer)
             rects = [p.subplot.viewport.rect for p in (signal, events)]
             assert {(x, w) for x, y, w, h in rects} == {(0, width)}
-            assert viewer._loaded.pixels == viewer.pixels == width
+            assert viewer.loader.loaded.pixels == viewer.pixels == width
             # Amplitude beside the trace and time in the lowest plot of data.
             assert bar(signal) > 20 and bar(events) > 20
         viewer.show("epochs")
         draw(viewer)
         assert bar(events) > 20 and not bar(epochs)
         graphics = [p.graphic for p in viewer.panels]
-        loaded = viewer._loaded
+        loaded = viewer.loader.loaded
         press(viewer, "t")
         assert viewer.theme == "light"
-        assert viewer._loaded is loaded
+        assert viewer.loader.loaded is loaded
         assert [p.graphic for p in viewer.panels] == graphics
         assert all(p.colors == viewer.palette for p in viewer.panels)
         assert np.asarray(canvas.draw())[40, 10, 0] > 200
@@ -1403,7 +1482,7 @@ def test_gain_targets_hovered_stack_and_reset_refits_both_panels():
         draw(viewer)
         stack, other = viewer.panels
         opening = other.scale.spacing
-        loaded = viewer._loaded
+        loaded = viewer.loader.loaded
         original = stack.graphic
         initial = stack.graphic.data.value.copy()
         x, y, width, height = stack.subplot.viewport.rect
@@ -1414,7 +1493,7 @@ def test_gain_targets_hovered_stack_and_reset_refits_both_panels():
         assert stack.graphic.data.value[52, 1] == -1  # second baseline stays put
         press(viewer, "-")
         np.testing.assert_array_equal(initial, stack.graphic.data.value)
-        assert viewer._loaded is loaded and stack.graphic is original
+        assert viewer.loader.loaded is loaded and stack.graphic is original
 
         press(viewer, "+")
         viewer.seek(2.5)
@@ -1460,7 +1539,7 @@ def test_corner_add_toggle_and_recolor_without_seeking(widgets):
     try:
         draw(v)
         v.hide("filtered")
-        loaded = v._loaded
+        loaded = v.loader.loaded
         sliders(v, widgets, "Layers", "Add layer", "filtered")
         layer = v.panels[0].layers["filtered"]
         assert layer.graphic.visible
@@ -1472,6 +1551,6 @@ def test_corner_add_toggle_and_recolor_without_seeking(widgets):
         assert layer.color == v.palette.comparisons[1]
         menu(v, widgets, "Show on raw")
         assert layer.graphic.visible
-        assert v._loaded is loaded and (v.center, v.span) == (1, 2)
+        assert v.loader.loaded is loaded and (v.center, v.span) == (1, 2)
     finally:
         v.close()

@@ -210,7 +210,7 @@ def test_seek_uses_current_placements_and_keeps_the_completed_origin(comparison)
         v.show("raw")
         v.seek(8)
     v.figure.canvas.draw()
-    assert v.offset == 1 and v._loaded.center == 7
+    assert v.offset == 1 and v.loader.loaded.center == 7
     assert raw.graphic.data.value[0, 0] == -1
     assert set(raw.layers) == {"raw"}
     assert not licks.graphic.visible and licks.shade.visible
@@ -318,9 +318,7 @@ def test_export_contains_both_lines_and_aligned_bands_in_each_theme():
 
 
 def test_sample_dots_keep_the_color_of_their_row_at_the_plot_edges():
-    frame = nap.TsdFrame(
-        t=np.arange(20), d=np.ones((20, 4)), metadata={"shank": np.arange(4)}
-    )
+    frame = nap.TsdFrame(t=np.arange(20), d=np.ones((20, 4)), metadata={"shank": np.arange(4)})
     v = viz.show({"signal": frame}, center=10.25, span=4.5)
     try:
         v.color_by("signal", "shank", palette="Set2")
@@ -468,7 +466,7 @@ def test_an_event_at_exactly_the_cursor_is_drawn_over_it():
 
         v.seek(2.3)
         np.testing.assert_allclose(line(), wanted, atol=2)
-        assert v._loaded.center == 4  # so far with the old window
+        assert v.loader.loaded.center == 4  # so far with the old window
         draw(v)
         np.testing.assert_allclose(line(), wanted, atol=2)
     finally:
@@ -487,12 +485,12 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         draw(v)
         panel = v.panels[0]
         graphic = panel.graphic
-        loaded = v._loaded
+        loaded = v.loader.loaded
         sliders(v, widgets, "Scale    Shared", "Per row")
         sliders(v, widgets, "Sort by", "group")
         sliders(v, widgets, "Color by", "Field", "group", "Colormap", "viz")
         assert panel.scale.independent and panel.mapping.field == "group"
-        assert v._loaded is loaded and panel.graphic is graphic
+        assert v.loader.loaded is loaded and panel.graphic is graphic
         assert list(panel.labels) == ["x", "y", "z"]
         assert "channel   7" in panel.describe(1, 0) and "30" in panel.describe(1, 0)
         xy = graphic.data.value[:12, :2].reshape(3, 4, 2)
@@ -542,7 +540,7 @@ def test_metadata_sort_missing_last_and_original_event_identity(widgets):
         draw(v)
         panel = v.panels[0]
         graphic = panel.graphic
-        loaded = v._loaded
+        loaded = v.loader.loaded
         v.color_by("units", "peak", mode="cyclic", limits=(0, 2 * np.pi))
         v.sort_by("units", "order")
         draw(v)
@@ -555,7 +553,7 @@ def test_metadata_sort_missing_last_and_original_event_identity(widgets):
         v.sort_by("units", "order", descending=True)
         assert list(panel.labels) == [7, 31, 9, 4]
         np.testing.assert_array_equal(graphic.edge_colors.value[:4], colors)
-        assert v._loaded is loaded and graphic is panel.graphic
+        assert v.loader.loaded is loaded and graphic is panel.graphic
         point(v)
         menu(v, widgets, icons.ICON_FA_SLIDERS, "Color by", "Colormap", "phase")
         assert panel.mapping.limits == (0, 2 * np.pi)
@@ -605,8 +603,13 @@ def test_shift_reads_marks_that_are_drawn_wider_than_they_last():
             assert i == 0 and "#0   1.00000 – 1.00200 s" in panel.describe(t, 0)
         assert panel.interval_hit(1 - 3 * pixel, y) is None
         beside, far = 3.1234 + 5 * pixel, 3.1234 + 9 * pixel
-        assert event.track.event_at(beside, 0, v.window.bounds, 6 * pixel) == 3.1234
-        assert event.track.event_at(far, 0, v.window.bounds, 6 * pixel) is None
+        assert (
+            event.track.event_at(event.primary.data, beside, 0, v.window.bounds, 6 * pixel)
+            == 3.1234
+        )
+        assert (
+            event.track.event_at(event.primary.data, far, 0, v.window.bounds, 6 * pixel) is None
+        )
         assert "3.12340 s" in sample.describe(beside, 0)
         assert "3.12340 s" not in sample.describe(far, 0)
     finally:
@@ -680,7 +683,7 @@ def test_interval_categories_share_one_read_and_preserve_original_ids():
         v.set_category_visible("sleep", "A", False)
         v.seek(7)
         draw(v)
-        assert sleep.bands is None and sleep.track.read_key not in v._results
+        assert sleep.bands is None and sleep.track.read_key not in v.loader.results
         v.show_categories("sleep")
         draw(v)
         assert sleep.track.interval_at(5) == (4, 7)
@@ -768,7 +771,7 @@ def test_interval_field_change_during_read_cannot_relabel_old_codes():
         assert panel.bands is None
         draw(v)
         np.testing.assert_array_equal(panel.bands.codes, [0, 0, 1])
-        assert panel.lanes == 2 and len(v._results) == 1
+        assert panel.lanes == 2 and len(v.loader.results) == 1
     finally:
         v.close()
 

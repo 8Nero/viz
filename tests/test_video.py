@@ -10,10 +10,10 @@ import av
 import numpy as np
 import pynapple as nap
 import pytest
+from asyncvideo import vr_async
 
 from viz import Video
-from viz.video import Decoder, _threaded
-from viz.viewer import frame_step
+from viz.video import Decoder, _threaded, frame_step
 
 
 def test_video_uses_presentation_times_and_hides_outside_coverage(tmp_path):
@@ -58,6 +58,7 @@ def test_movies_decode_on_several_cores(monkeypatch, tmp_path):
     decoder = Decoder(Video(path, t=[0, 0.1, 0.2]))
     try:
         decoder.want(2)
+        assert vr_async._reader_process is _note_threads
         index, planes, _ = decoder.take(Event(), wait=True)
     finally:
         decoder.close()
@@ -104,6 +105,25 @@ def test_pose_requires_frame_alignment_and_named_pairs(tmp_path):
     for edge in [("eye", "nose"), ("eye", "eye"), ("eye",)]:
         with pytest.raises(ValueError, match="pose parts|pair"):
             Video(path, pose.t, pose=pose, connections=[edge])
+
+
+def test_playback_catches_up_to_the_requested_frame(tmp_path):
+    class Reader:
+        colorspace = "rgb24"
+
+        def __getitem__(self, index):
+            frame = Future()
+            frame.set_result(np.full((1, 2, 2, 3), index, dtype=np.uint8))
+            return frame
+
+    path = tmp_path / "camera.mp4"
+    path.touch()
+    decoder = Decoder(Video(path, t=[0, 1]))
+    decoder.reader = Reader()
+    decoder.want(0)
+    decoder.want(1)
+    index, pixels, _ = decoder.take(Event(), wait=True)
+    assert index == 1 and (pixels == 1).all()
 
 
 def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypatch, tmp_path):
@@ -182,9 +202,11 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
 
     # A file that was away can come back.
     decoder = Decoder(Video(path, t=times))
+    original = vr_async._reader_process
     with monkeypatch.context() as patch:
         patch.setattr("asyncvideo.AsyncVideoReader", Mock(side_effect=FileNotFoundError))
         with pytest.raises(FileNotFoundError):
             decoder.want(0)
+        assert vr_async._reader_process is original
     decoder.want(0)
     assert opened == 4

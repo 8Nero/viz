@@ -1,29 +1,18 @@
-"""Clock, layout and coordinated presentation of a single time window."""
+"""Public viewer API, layer placement and presentation on the render thread."""
 
 import logging
 import math
-from collections import deque
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
-from itertools import pairwise
-from threading import Event
 from time import perf_counter
-from traceback import format_exc
 
 import numpy as np
 
-from .adapters import (
-    Abandoned,
-    Categories,
-    StateReader,
-    Track,
-    Window,
-    neighbor,
-    runs,
-    union,
-)
+from .adapters import Categories, StateReader, Track, neighbor, runs, union
+from .clock import Clock
+from .layout import Layout
+from .loader import WindowLoader, describe_error
 from .probe import Probe, ProbeSelection
+from .reductions import Window
 from .theme import (
     CYCLIC,
     HeatmapColors,
@@ -32,89 +21,14 @@ from .theme import (
     palette,
     row_palette,
 )
-from .video import Decoder, Video
+from .video import Video, frame_step
 
 logger = logging.getLogger(__name__)
 
 # fastplotlib redraws its ImGui figures on every tick, even when nothing has changed.
 FPS = 60.0  # its own cap, used while anything moves
 IDLE_FPS = 20.0  # once the clock, the loader and the user have rested for a second
-REST = 1.0, 10.0  # playback skips a failed source for 1 s, or 10 times its read if longer
 INPUT = "pointer_move", "pointer_down", "wheel", "key_down", "char", "resize"  # end a rest
-
-
-def _height(panel):
-    """A row of intervals or one event train starts slim."""
-    if panel.track.kind == "intervals":
-        # Splitting categories never resizes neighboring plots.
-        return 0.3 * len(panel.interval_layers)
-    if panel.track.kind == "events" and len(panel.track.labels) == 1:
-        return 0.5
-    return 1.0
-
-
-def _spans(weights, ratios):
-    """Allocate fractional lengths. The final edge must be exactly one."""
-    sizes = {item: weight * ratios.get(item, 1) for item, weight in weights.items()}
-    total = sum(sizes.values())
-    start = 0
-    for i, (item, size) in enumerate(sizes.items()):
-        end = 1 if i == len(sizes) - 1 else start + size / total
-        yield item, start, end
-        start = end
-
-
-def _read(requests, decoders, indices, window, cancelled, wait):
-    """Start all cameras before slicing signals. Only this worker waits for I/O.
-
-    A newer seek stops the wait for frames but keeps everything already done:
-    the signals and any frame that has arrived are still drawn at their true times.
-    Outside playback the signals never wait for a frame; it arrives with a later read.
-    A source that fails is reported by itself, so everything else still arrives.
-    """
-    failures = {}  # message, seconds that the attempt took, and traceback
-
-    def attempt(source, call, *args):
-        start = perf_counter()
-        try:
-            return call(*args)
-        except Abandoned:
-            raise  # nobody waits for this window any more
-        except Exception as exc:
-            failures[source] = _describe(exc), perf_counter() - start, format_exc()
-            exc.with_traceback(None)  # its frames hold the samples of this window
-
-    for name, index in indices.items():
-        attempt(name, decoders[name].want, index)
-    data = {key: attempt(key, read, window) for key, read in requests.items()}
-    frames = {name: attempt(name, decoders[name].take, cancelled, wait) for name in indices}
-    data = {key: result for key, result in data.items() if key not in failures}
-    frames = {name: taken for name, taken in frames.items() if taken is not None}
-    return data, frames, failures
-
-
-def _describe(exc):
-    return f"{type(exc).__name__} · {exc}"
-
-
-def frame_step(videos, center, forward):
-    """Time of the nearest frame, of any camera, that changes the pictures on display.
-
-    Going back from the middle of a frame skips that frame's own start, which would
-    leave the same pictures on screen.
-    """
-
-    def toward(t):
-        times = [neighbor(video.t, t, forward) for video in videos]
-        return (min if forward else max)((t for t in times if t is not None), default=None)
-
-    def shown(t):
-        return [video.index_at(t) for video in videos]
-
-    t = toward(center)
-    if not forward and t is not None and shown(t) == shown(center):
-        t = toward(t)
-    return t
 
 
 class Viewer:
@@ -181,30 +95,18 @@ class Viewer:
         if center is None:
             center = self.start + min(span, self.stop - self.start) / 2
         self.initial = center, span
-        self._speed = 1.0
-        self.loop = None
+        self._clock = Clock(self.start, self.stop, center, span)
         # Where anything was recorded. The overview strip leaves the rest as gaps.
         spans = [t.support for t in self.tracks if t.kind != "intervals"] + filmed
         self.coverage = union(spans or [(self.start, self.stop)])
         self._strip = None
-        self._past = deque(maxlen=50)  # time, zoom and loop of the views to go back to
         self._refit = None  # 'views' or 'ranges' to fit once the window has loaded
-        self._results = {}  # shared window results and any explicit reference clouds
-        # Message of each source that failed, by read key or camera, until it works again.
-        # With it the time from which playback tries again, or zero for the next read.
-        self._failures = {}
-        self._logged = set()  # names of the sources that are in the log since they failed
         self._fault = None  # an unexpected error while drawing
         self._reported = set()  # unexpected errors that are already in the log
-        self._reading = set()
-        self._anchor = None
-        self._loaded = None
-        self._pending = None
-        self._cancelled = Event()
         self._closed = False
         self._touched = self._drawn = perf_counter()
         self._fps = FPS
-        self.seek(center, span)
+        self._stalled = False
 
         # Import imgui-bundle before fastplotlib to select a single GLFW on macOS.
         from .controls import Controls
@@ -233,17 +135,14 @@ class Viewer:
             self.views[track.name].primary.slot = slot
         self._automatic = self.intervals[0] if len(self.intervals) == 1 else None
         self._auto_row = True
-        self.maximized = None
-        self._order = list(self.views.values())
-        self._ratios = {}, {}  # width and height multipliers follow their view
-        self.spatial_below = False
+        self.layout = Layout(self.views.values())
         self._place_automatic()
-        self._arrange()
-        self._decoders = {k: Decoder(v) for k, v in videos.items()}
-        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="viz")
+        self.layout.arrange()
+        self.loader = WindowLoader(videos)
         self.controls = Controls(self)
         self.figure.canvas.add_event_handler(self._on_close, "close")
-        self.figure.canvas.add_event_handler(self._on_input, *INPUT)
+        # Count input even when a divider drag consumes the event.
+        self.figure.canvas.add_event_handler(self._on_input, *INPUT, order=-101)
         self.figure.add_animations(self._animate)
         self.figure.show(autoscale=False, axes_visible=False)
 
@@ -285,82 +184,33 @@ class Viewer:
             view.set_theme(self.palette)
         self.controls.set_theme(self.palette)
 
-    def _arrange(self):
-        """Keep time plots full width and cameras and trajectories in a single row."""
-        from .views import Panel
+    @property
+    def time_panels(self):
+        return self.layout.time_panels
 
-        self.tiles, self.time_panels, self.spatial_panels = [], [], []
-        for view in self._order:
-            visible = view.shown and self.maximized in (None, view)
-            if visible != view.visible:
-                view.set_visible(visible)
-            if not visible:
-                continue
-            if isinstance(view, Panel):
-                if view.state is None:
-                    self.time_panels.append(view)
-                    continue
-                self.spatial_panels.append(view)
-            self.tiles.append(view)
+    @property
+    def spatial_panels(self):
+        return self.layout.spatial_panels
 
-        heights = {panel: _height(panel) for panel in self.time_panels}
-        if self.tiles:
-            # None denotes the entire spatial row, above or below the time plots.
-            share = 0.46 if len(heights) > 1 else 0.56
-            spatial = {None: sum(heights.values()) * share / (1 - share) or 1}
-            heights = heights | spatial if self.spatial_below else spatial | heights
-        self.dividers = {}
-        for panel, y, bottom in self._split(1, heights):
-            if panel is not None:
-                frame = panel.subplot.frame
-                frame.spacing["sides"] = 0
-                frame.rect = (0, y, 1, bottom - y)
-                continue
-            self.tile_bounds = y, bottom
-            for tile, x, right in self._split(0, dict.fromkeys(self.tiles, 1)):
-                frame = tile.subplot.frame
-                frame.spacing["sides"] = int(tile is not self.tiles[-1])
-                frame.rect = (x, y, right - x, bottom - y)
+    @property
+    def tiles(self):
+        return self.layout.tiles
 
-    def _split(self, axis, weights):
-        spans = list(_spans(weights, self._ratios[axis]))
-        for (a, start, pos), (b, _, end) in pairwise(spans):
-            self.dividers[axis, a, b] = start, pos, end
-        return spans
+    @property
+    def maximized(self):
+        return self.layout.maximized
 
-    def _resize(self, divider, bounds, ratios, delta):
-        """Scale just the adjacent pair relative to the start of a drag."""
-        axis, a, b = divider
-        start, pos, end = bounds
-        sizes = self._ratios[axis]
-        sizes[a] = ratios.get(a, 1) * (1 + delta / (pos - start))
-        sizes[b] = ratios.get(b, 1) * (1 - delta / (end - pos))
-        self._touched = perf_counter()
-        self._arrange()
+    @property
+    def spatial_below(self):
+        return self.layout.spatial_below
 
     def _move(self, view, index):
-        """Insert at a visible group index, leaving hidden and other views in place."""
-        group = self.tiles if view in self.tiles else self.time_panels
-        if group.index(view) == index:
-            return
-        ordered = group.copy()
-        ordered.remove(view)
-        ordered.insert(index, view)
-        replacements = dict(zip(group, ordered))
-        self._order = [replacements.get(item, item) for item in self._order]
-        self._relayout()
-
-    def _flip_spatial_row(self):
-        """Move the entire spatial row without changing the order of its views."""
-        self.spatial_below = not self.spatial_below
-        self._arrange()
+        if self.layout.move(view, index):
+            self._relayout()
 
     def reset_layout(self):
         """Restore the default sizes and order, keeping hidden views and the clock."""
-        self._order = list(self.views.values())
-        self._ratios = {}, {}
-        self.spatial_below = False
-        self.maximized = None
+        self.layout = Layout(self.views.values())
         self._relayout()
 
     def maximize(self, name=None):
@@ -368,8 +218,8 @@ class Viewer:
         view = self.views[str(name)] if name is not None else None
         if view is not None and not view.shown:
             raise ValueError("Show the view before maximizing it")
-        self.maximized = view
-        self._arrange()
+        self.layout.maximized = view
+        self.layout.arrange()
         self._present()
 
     def _place_automatic(self):
@@ -380,7 +230,7 @@ class Viewer:
         first = next(
             (
                 p
-                for p in self._order
+                for p in self.layout.order
                 if p in self.panels
                 and p.shown
                 and p.state is None
@@ -393,7 +243,7 @@ class Viewer:
             row = self.views[self._automatic.name]
             row.shown = all(p is row or p.state is not None for p in self.panels)
             if self.maximized is row and not row.shown:
-                self.maximized = None
+                self.layout.maximized = None
         self._move_automatic(first)
 
     def _move_automatic(self, destination):
@@ -480,7 +330,7 @@ class Viewer:
     def _layers_changed(self, panel):
         """Only a dedicated interval panel changes height with its layer count."""
         if panel.track.kind == "intervals":
-            self._arrange()
+            self.layout.arrange()
         self._present()
 
     def _pin(self, layer):
@@ -711,16 +561,14 @@ class Viewer:
     def _present(self, refresh=True):
         # Drop results for views that changed, including late completions.
         configured = {key for p in self.panels for key in p.readers(enabled_only=False)}
-        for key in self._results.keys() - configured:
-            del self._results[key]
-        for key in self._failures.keys() - configured - self.cameras.keys():
-            del self._failures[key]
+        loader = self.loader
+        loader.retain(configured)
         for panel in self.panels:
-            panel.present(self._results, self._failures, refresh)
+            panel.present(loader.results, loader.failures, refresh)
 
     def _relayout(self):
         self._place_automatic()
-        self._arrange()
+        self.layout.arrange()
         self._touched = perf_counter()
         self._present()
 
@@ -731,7 +579,7 @@ class Viewer:
             self._auto_row = False
         if view.shown == visible and self.maximized is None:
             return
-        self.maximized = None
+        self.layout.maximized = None
         view.shown = visible
         self._relayout()
 
@@ -755,7 +603,8 @@ class Viewer:
     def view_waiting(self, view):
         """Seconds that this view has waited for its sources, or for those that failed."""
         failed = {source for source, _, _ in self._failed(view)}
-        return 0.0 if self._reading.isdisjoint(failed or self._sources(view)) else self.waiting
+        sources = failed or self._sources(view)
+        return 0.0 if self.loader.reading.isdisjoint(sources) else self.waiting
 
     def overview(self, columns):
         """Recorded runs of the strip's pixel columns. Recompute only on resize."""
@@ -765,12 +614,12 @@ class Viewer:
 
     @property
     def playing(self):
-        return self._anchor is not None
+        return self._clock.playing
 
     @property
     def center(self):
         """The cursor in session seconds. Assigning it seeks."""
-        return self._center
+        return self._clock.center
 
     @center.setter
     def center(self, center):
@@ -779,7 +628,7 @@ class Viewer:
     @property
     def span(self):
         """The visible seconds. Assigning them zooms around the cursor."""
-        return self._span
+        return self._clock.span
 
     @span.setter
     def span(self, span):
@@ -788,29 +637,20 @@ class Viewer:
     @property
     def speed(self):
         """Playback speed as a multiple of real time. Assigning it never moves the cursor."""
-        return self._speed
+        return self._clock.speed
 
     @speed.setter
     def speed(self, speed):
-        if not math.isfinite(speed) or speed <= 0:
-            raise ValueError("Playback speed must be positive and finite")
-        if self.playing:
-            self._anchor = perf_counter(), self._clock()
-        self._speed = float(speed)
+        self._clock.speed = speed
 
     @property
     def loop(self):
         """The (start, end) session times that playback repeats, or None."""
-        return self._loop
+        return self._clock.loop
 
     @loop.setter
     def loop(self, bounds):
-        if bounds is not None:
-            lo, hi = (min(self.stop, max(self.start, float(t))) for t in bounds)
-            if not lo < hi:
-                raise ValueError("A loop needs a start before its end, within the data")
-            bounds = lo, hi
-        self._loop = bounds
+        self._clock.loop = bounds
 
     @property
     def pixels(self):
@@ -827,7 +667,7 @@ class Viewer:
     @property
     def waiting(self):
         """Seconds that the read in flight has been pending, or zero."""
-        return perf_counter() - self._requested if self._pending is not None else 0.0
+        return self.loader.waiting
 
     def _sources(self, view):
         """Read keys of a plot, or the key of a camera."""
@@ -844,11 +684,15 @@ class Viewer:
 
     def _failed(self, view):
         """Failed sources that this view needs now, each with its message and retry time."""
-        if not self._failures:
+        if not self.loader.failures:
             return []
         if view not in self.panels and view.video.index_at(self.center) in (None, view.index):
             return []  # the picture on screen is the right one
-        return [(k, *self._failures[k]) for k in self._sources(view) if k in self._failures]
+        return [
+            (k, *self.loader.failures[k])
+            for k in self._sources(view)
+            if k in self.loader.failures
+        ]
 
     def problem(self, view):
         """Why this view misses something, or None. The text stays during another try."""
@@ -869,13 +713,10 @@ class Viewer:
                     return f"{self._source_name(source, view)}: {text}"
         return None
 
-    def _try_again(self):
-        self._failures = {key: (text, 0) for key, (text, _) in self._failures.items()}
-
     @property
     def offset(self):
         """While scrubbing, project previous vertices at their actual timestamps."""
-        return self.center - self._loaded.center if self._loaded else 0.0
+        return self.center - self.loader.loaded.center if self.loader.loaded else 0.0
 
     @property
     def frame_indices(self):
@@ -892,11 +733,8 @@ class Viewer:
         if self._closed:
             return
         self._closed = True
-        self.pause()
-        # Serialize shutdown with initialization and any decode still in flight.
-        for decoder in self._decoders.values():
-            self._worker.submit(decoder.close)
-        self._worker.shutdown(wait=False)
+        self._clock.pause()
+        self.loader.close()
         # fastplotlib keeps closed figures. Let go of the callbacks that hold the data.
         self.figure.clear_animations()
         self.figure.remove_imgui_window("bottom")
@@ -912,40 +750,50 @@ class Viewer:
 
         fpl.loop.call_soon(self.close)
 
+    def _after_seek(self):
+        self.loader.cancel(self.span)
+        self.loader.retry()
+        self._fault = None
+        self._stalled = False
+
     def seek(self, center, span=None):
         """Move the cursor to a session time, optionally changing the visible duration."""
-        if not math.isfinite(center):
-            raise ValueError("Center must be finite")
-        if span is not None:
-            if not math.isfinite(span) or span <= 0:
-                raise ValueError("Span must be positive and finite")
-            self._span = float(span)
-        self._center = min(self.stop, max(self.start, float(center)))
-        self._cancelled.set()
-        # Stop a long read only when the next one is far cheaper. Pans still finish and draw.
-        if self._pending is not None and self._target.span > 2 * self.span:
-            self._target.abandoned.set()
-        self._try_again()
-        self._fault = None
-        self._stalled = False  # after an unexpected error, reads wait for the next seek
-        if self.playing:
-            self._anchor = perf_counter(), self.center
+        self._clock.seek(center, span)
+        self._after_seek()
 
     def jump(self, center, span=None):
         """Seek, and keep the present view for back()."""
-        here = self.center, self.span, self.loop
-        self.seek(center, span)  # a refused value leaves nothing to go back to
-        self._past.append(here)
+        self._clock.jump(center, span)
+        self._after_seek()
 
     def back(self):
         """Pause and return to the time, zoom and loop before the last jump or reset."""
-        while self._past and self._past[-1] == (self.center, self.span, self.loop):
-            self._past.pop()  # that jump changed nothing
-        if self._past:
-            self.pause()
-            center, span, self.loop = self._past.pop()
-            self.seek(center, span)
-            self._refit = self._refit or "ranges"  # a louder part may have widened them
+        if self._clock.back():
+            self._after_seek()
+            self._refit = self._refit or "ranges"
+
+    def _jump_event(self, track, row, forward):
+        """Use loaded events first. Looking beyond them can require disk access."""
+        layer = self.views[track.name].primary
+        data = layer.data
+        if data is not None and data.window.bounds[0] <= self.center <= data.window.bounds[1]:
+            t = neighbor(data.row_times(row), self.center, forward)
+            if t is not None:
+                self.jump(t)
+                return
+        self.loader.find_event(track, layer.reader.read_key, self.center, forward, row)
+
+    def _finish_event_jump(self):
+        lookup = self.loader.poll_event()
+        if lookup is None:
+            return
+        panel = self.views[lookup.name]
+        layer = panel.primary
+        if not panel.visible or not layer.enabled or layer.reader.read_key != lookup.key:
+            return
+        t = lookup.future.result()
+        if t is not None:
+            self.jump(t)
 
     def frame_time(self, forward, camera=None):
         """Time of the next or previous frame of one camera, even a hidden one.
@@ -960,118 +808,53 @@ class Viewer:
 
     def play(self, speed=1.0):
         """Play at a multiple of real time. At the end, restart from the loop or the start."""
-        self.speed = speed
-        if self.start == self.stop:
-            return
-        first = self.loop[0] if self.loop else self.start
-        self.seek(first if self.center == self.stop else self.center)
-        self._anchor = perf_counter(), self.center
+        self._clock.play(speed)
+        self._after_seek()
 
     def pause(self):
         if self.playing:
-            self._try_again()  # playback may have passed over a failed source
-        self._anchor = None
-        self._cancelled.set()
+            self.loader.retry()
+        self._clock.pause()
+        self.loader.cancel()
 
     def reset(self):
         """Restore the opening window and refit views when its samples arrive."""
-        self._past.append((self.center, self.span, self.loop))
-        self.pause()
+        self._clock.pause()
+        self.jump(*self.initial)
         self.loop = None
-        self.seek(*self.initial)
         self._refit = "views"
         for camera in self.cameras.values():
             camera.reset()
 
     def _poll(self):
-        completed, self._pending = self._pending, None
-        # A superseded result is still drawn at its own times (see offset). Only
-        # the clock ignores it, so a drag that seeks every frame never starves.
-        superseded = self._cancelled.is_set()
+        loader = self.loader
+        result = loader.poll(self._source_name)
+        if result is None:
+            return
         try:
-            data, frames, failures = completed.result()
-        except Abandoned:
-            return
-        for name, frame in frames.items():
-            self.cameras[name].update(*frame)
-        if self._loaded != self._target:
-            self._results = {k: v for k, v in self._results.items() if k.fixed}
-        self._results.update(data)
-        for source in data.keys() | frames.keys():
-            self._failures.pop(source, None)
-        for source, (text, took, trace) in failures.items():
-            name = self._source_name(source)
-            if name not in self._logged:  # once, until all its reads work
-                self._logged.add(name)
-                logger.error("Could not read %s\n%s", name, trace)
-            shortest, factor = REST
-            until = perf_counter() + max(shortest, factor * took)
-            self._failures[source] = text, 0 if superseded else until
-        self._logged &= set(map(self._source_name, self._failures))
-        self._present(refresh=False)
-        self._loaded = self._target
-        if superseded:
-            return
-        self._center = self._loaded.center
-        if self.center == self.stop:
-            self.pause()
-
-    def _clock(self):
-        """Session time of playback now. Reaching the end of a loop returns to its start."""
-        now = perf_counter()
-        wall, start = self._anchor
-        t = start + self.speed * (now - wall)
-        if self.loop and start < self.loop[1] <= t:
-            lo, hi = self.loop
-            t = lo + (t - hi) % (hi - lo)
-            self._anchor = now, t
-        return min(self.stop, t)
-
-    def _schedule(self):
-        target = self.window
-        requests = self._requests()
-        fresh = target == self._loaded
-        done = self._results.keys() | self._failures.keys()
-        if self.playing and fresh and requests.keys() <= done:
-            target = Window(self._clock(), self.span, target.pixels)
-            fresh = target == self._loaded
-        # A failed source waits for the next seek. Playback tries it again after a rest.
-        now = perf_counter()
-        resting = {
-            source
-            for source, (_, until) in self._failures.items()
-            if until and (now < until or not self.playing)
-        }
-        requests = {
-            key: read
-            for key, read in requests.items()
-            if key not in resting and (key not in self._results or not (fresh or key.fixed))
-        }
-        changed = {}
-        for name, camera in self.cameras.items():
-            index = camera.video.index_at(target.center)
-            if camera.visible and name not in resting and index not in (None, camera.index):
-                changed[name] = index
-        if self._loaded is None and requests:
-            changed = {}  # opening a movie takes a while, so show the signals first
-        # A camera can still be catching up after the signals have settled.
-        if fresh and not changed and not requests:
-            return
-        self._reading = requests.keys() | changed.keys()
-        self._target = target = replace(target, abandoned=Event())
-        self._requested = perf_counter()
-        self._cancelled = Event()
-        wait = self.playing or not requests
-        self._pending = self._worker.submit(
-            _read, requests, self._decoders, changed, target, self._cancelled, wait
-        )
+            for name, frame in result.frames.items():
+                self.cameras[name].update(*frame)
+            self._present(refresh=False)
+        except Exception:
+            # A draw can fail halfway through applying a window. Discard every
+            # partial placement so a seek back cannot reuse another time's data.
+            loader.invalidate()
+            for panel in self.panels:
+                panel.clear()
+            raise
+        # A newer seek still displays the completed vertices at their true
+        # times, but must never move the clock backwards.
+        if not loader.cancelled.is_set():
+            self._clock.center = result.window.center
+            if self.center == self.stop:
+                self.pause()
 
     def _report(self, exc):
         """Show an unexpected error until the next seek and log each distinct one once.
 
         A frame that fails usually fails again on the next draw.
         """
-        self._fault = _describe(exc)
+        self._fault = describe_error(exc)
         if self._fault not in self._reported:
             self._reported.add(self._fault)
             logger.error("Could not draw the figure", exc_info=exc)
@@ -1087,36 +870,43 @@ class Viewer:
             self._advance()
         except Exception as exc:
             self._report(exc)
-            self._stalled = not self._cancelled.is_set()  # a newer seek still gets its read
+            # A newer seek still gets its read.
+            self._stalled = not self.loader.cancelled.is_set()
             self.pause()
 
     def _advance(self):
         if self._closed:
             return
-        # Let a playback request complete before sampling the clock again. Seeks
-        # invalidate that request and coalesce to the latest desired window.
-        if self._pending is not None and self._pending.done():
-            self._poll()
+        loader = self.loader
+        self._finish_event_jump()
+        self._poll()
         # A read of another window that still runs would widen the ranges again.
-        if self._refit and self._pending is None and self._loaded == self.window:
+        if self._refit and not loader.busy and loader.loaded == self.window:
             fit, self._refit = self._refit, None
             for panel in self.panels:
                 if panel.track.kind == "trace":
                     panel.refit() if fit == "views" else panel.refit_range()
-        if self._pending is None and not self._stalled:
-            self._schedule()
-        for camera in self.cameras.values():
-            camera.sync(self.center)
-        for panel in self.time_panels:
-            panel.subplot.x_range = (self.offset - self.span / 2, self.offset + self.span / 2)
-            if panel.interval_layers:
-                panel.resize_bands()
+        # Sample playback only after the previous window has finished.
+        if not loader.busy and not self._stalled:
+            loader.schedule(self.window, self._requests(), self.cameras, self._clock)
+        self._sync_views()
         # Draw less often while idle. The first frame after a rest is up to 50 ms late.
-        busy = self.playing or self._pending is not None or perf_counter() - self._touched < 1
+        busy = self.playing or loader.busy or perf_counter() - self._touched < 1
         fps = FPS if busy else IDLE_FPS
         if fps != self._fps:
             self._fps = fps
             self.figure.canvas.set_update_mode("ondemand", max_fps=fps)
+
+    def _sync_views(self):
+        """Place the loaded data at its true time, including during a seek."""
+        for camera in self.cameras.values():
+            camera.sync(self.center)
+        half = self.span / 2
+        bounds = self.offset - half, self.offset + half
+        for panel in self.time_panels:
+            panel.subplot.x_range = bounds
+            if panel.interval_layers:
+                panel.resize_bands()
 
 
 def show(

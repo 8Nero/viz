@@ -404,10 +404,12 @@ The viewer keeps the original float64 timestamps in seconds. Rounding a frame ti
 
 ```mermaid
 flowchart TB
-    commands["Python API · ImGui · keyboard"] --> clock["Viewer clock<br/>center, span, playback speed"]
-    clock -->|"visible interval + pixel width"| signals["Pynapple adapters<br/>slice samples, events and epochs"]
-    clock -->|"window or trail + cursor"| pairs["TsdFrame adapter<br/>select paired columns"]
-    clock -->|"center time"| frames["Video adapter<br/>select frame by timestamp"]
+    commands["Python API · ImGui · keyboard"] --> clock["Clock<br/>center, span, playback speed"]
+    clock --> loader["WindowLoader<br/>one worker per viewer"]
+    layout["Layout<br/>visible panels and pixel width"] --> loader
+    loader -->|"visible interval + pixel width"| signals["Pynapple adapters<br/>slice samples, events and epochs"]
+    loader -->|"window or trail + cursor"| pairs["TsdFrame adapter<br/>select paired columns"]
+    loader -->|"center time"| frames["Video adapter<br/>select frame by timestamp"]
     frames <-->|"frame index / decoded planes"| reader["asyncvideo<br/>one reader per video"]
     subgraph figure["fastplotlib.Figure"]
         plots["Time panels<br/>one camera and scale per panel"]
@@ -426,11 +428,13 @@ flowchart TB
 
 The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. It resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs.
 
-The worker reads only sources with visible consumers. Placements with the same source and view settings share one result and keep separate graphics. Reordering or recoloring loaded layers reuses the current window. The render thread applies results only to placements that still match the request.
+The [viewer](../src/viz/viewer.py) snapshots the readers for visible layers. The [loader](../src/viz/loader.py) sends them to a single worker. Each result carries the window used to calculate its coordinates. The render thread applies results only to placements that still match the request. If an upload fails partway through, the viewer clears the partial plots and reads the window again on the next seek.
+
+Placements with the same source and view settings share one result and keep separate graphics. Reordering or recoloring loaded layers reuses the current window. Shift inspection uses the loaded samples. For a raster, **N** and **P** search the loaded row first. If the event lies beyond the window, the worker queries the original unit. A newer seek cancels the jump.
 
 | View | Data read and retained |
 |---|---|
-| Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. Dense bins keep extrema in time order. |
+| Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. Dense bins keep extrema in time order. The trace scale subtracts the fitted midpoint before packing float64 values into float32 vertices. |
 | Image | Selected columns in source order. The worker reduces dense windows in blocks and keeps bin values and validity for inspection. Each placement updates one RGBA image. |
 | Trajectory | Two original columns. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. |
 | Events | Each visible train or the merged `TsGroup` slice, with original IDs and duplicate timestamps. |
@@ -441,7 +445,7 @@ The worker reads only sources with visible consumers. Placements with the same s
 
 Each camera opens one [asyncvideo](https://pypi.org/project/asyncvideo/) reader on first use. viz turns on its [decoder threads](../README.md#movies), so most formats decode on several cores. The reader checks the frame count against the supplied timestamps. Within coverage, `t.searchsorted(center, side="right") - 1` selects the last frame at or before the cursor. Outside the first and last recorded timestamps the image is hidden.
 
-- **Play.** The worker requests changed frames together, then slices the time plots. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue.
+- **Play.** The worker requests changed frames together, then slices the time plots. If a previous frame is still decoding, the worker waits for the requested frame before advancing playback. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue.
 - **Scrub.** The plots move immediately, keeping loaded samples at their true times. A newer seek stops the worker from waiting for frames, and from reducing a window more than twice as long as the new one. Completed results still appear as you drag. Outside playback the signals of a seek never wait for a frame, and the first window appears before the movies open.
 - **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`. An amber border appears after 0.4 s.
 - **Errors.** A source that cannot be read shows the reason in its own view, and its name in any other view that it overlays. If its own view is hidden, bring it back from the **+** menu to read the reason. Everything else goes on, including playback. The message stays until the source works again. The next seek or pause tries it once more. Playback does so after a second, or after ten times as long as the failed attempt took if that is longer. A movie that is damaged or has the wrong number of frames is not opened again, so correct it and open a new viewer. viz logs the first failure of a source and stays quiet until it works, while asyncvideo prints each frame that fails. An unexpected error while drawing appears at the top of the window until the next seek, and may pause playback.

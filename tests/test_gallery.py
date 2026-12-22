@@ -22,8 +22,8 @@ def session(request):
         yield viewer
     finally:
         viewer.close()
-        viewer._worker.shutdown(wait=True)
-        assert all(d.reader is None for d in viewer._decoders.values())
+        viewer.loader.worker.shutdown(wait=True)
+        assert all(d.reader is None for d in viewer.loader.decoders.values())
 
 
 @pytest.mark.parametrize("session", ["ibl"], indirect=True)
@@ -168,7 +168,7 @@ def test_lfp_native_and_wide_windows(session):
     session.seek(600.5, span=60)
     draw(session)
     # Two extrema for every bin that the window touches, then the separator.
-    window = session._loaded
+    window = session.loader.loaded
     first, last = (math.floor(edge / (window.span / window.pixels)) for edge in window.bounds)
     assert panel.graphic.data.buffer.draw_range[1] == 16 * (2 * (last - first + 1) + 1)
     traces = panel.graphic

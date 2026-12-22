@@ -20,6 +20,22 @@ def test_ticks_stay_on_session_time_at_high_zoom():
     assert not list(ticks(0, 1, 40, 76))
 
 
+def test_unlocked_stack_expands_around_the_manual_midpoint():
+    scale = TraceScale.fixed(0, 100)
+    scale.locked = False
+    scale.include(-20, 11, stacked=True)
+    assert scale.center == 50
+    assert scale.center - scale.spacing / 2 <= -20
+
+
+def test_float32_samples_can_have_a_midpoint_between_representable_values():
+    low, high = 1e9, 1e9 + 64
+    data = np.array([[[0, low], [1, high]]], dtype=np.float32)
+    scale = TraceScale.fixed(low, high)
+    xy = scale.project(data, [0])
+    np.testing.assert_array_equal(xy[0, :2, 1], [-0.5, 0.5])
+
+
 def test_y_ticks_use_data_values_at_the_drawn_positions():
     scale = TraceScale.fixed(90, 110)
     for gain in (0.5, 1, 4):

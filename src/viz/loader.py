@@ -1,0 +1,202 @@
+"""Read one window at a time and retain only results with matching consumers."""
+
+import logging
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, replace
+from threading import Event
+from time import perf_counter
+from traceback import format_exc
+
+from .adapters import ReadKey
+from .reductions import Abandoned, Window
+from .video import Decoder
+
+logger = logging.getLogger(__name__)
+REST = 1.0, 10.0  # playback skips a failed source for 1 s, or 10 times its read if longer
+
+
+@dataclass(frozen=True)
+class WindowResult:
+    """A completed read always travels with the origin of its vertices."""
+
+    window: Window
+    data: dict
+    frames: dict
+    failures: dict
+
+
+@dataclass(frozen=True)
+class EventLookup:
+    name: str
+    key: ReadKey
+    future: Future
+
+
+def _read(requests, decoders, indices, window, cancelled, wait):
+    """Start all cameras before slicing signals. Only this worker waits for I/O.
+
+    A newer seek stops the wait for frames but keeps everything already done:
+    the signals and any frame that has arrived are still drawn at their true times.
+    Outside playback the signals never wait for a frame; it arrives with a later read.
+    A source that fails is reported by itself, so everything else still arrives.
+    """
+    failures = {}  # message, seconds that the attempt took, and traceback
+
+    def attempt(source, call, *args):
+        start = perf_counter()
+        try:
+            return call(*args)
+        except Abandoned:
+            raise  # nobody waits for this window any more
+        except Exception as exc:
+            failures[source] = describe_error(exc), perf_counter() - start, format_exc()
+            exc.with_traceback(None)  # its frames hold the samples of this window
+
+    for name, index in indices.items():
+        attempt(name, decoders[name].want, index)
+    data = {key: attempt(key, read, window) for key, read in requests.items()}
+    frames = {name: attempt(name, decoders[name].take, cancelled, wait) for name in indices}
+    data = {key: result for key, result in data.items() if key not in failures}
+    frames = {name: taken for name, taken in frames.items() if taken is not None}
+    return WindowResult(window, data, frames, failures)
+
+
+def describe_error(exc):
+    return f"{type(exc).__name__} · {exc}"
+
+
+class WindowLoader:
+    """One worker owns all disk access and the lifetime of the decoders.
+
+    The render thread schedules work, consumes completed windows and decides
+    when to retry a failed read. Worker calls receive snapshots of the inputs.
+    """
+
+    def __init__(self, videos):
+        self.decoders = {name: Decoder(video) for name, video in videos.items()}
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="viz")
+        self.loaded = None
+        self.results = {}
+        self.pending = None
+        self.cancelled = Event()
+        self.reading = set()
+        self._navigation = None
+        # Keep each failure visible until a successful retry. Zero means try now.
+        self.failures = {}
+        self._logged = set()
+
+    def close(self):
+        self.cancel()
+        for decoder in self.decoders.values():
+            self.worker.submit(decoder.close)
+        self.worker.shutdown(wait=False)
+
+    def cancel(self, span=None):
+        """Stop waiting for video. Let pans finish but abandon costly zoomed-out reads."""
+        self.cancelled.set()
+        if self.pending is not None and span is not None and self.target.span > 2 * span:
+            self.target.abandoned.set()
+        if self._navigation is not None:
+            self._navigation.future.cancel()
+            self._navigation = None
+
+    def find_event(self, track, key, center, forward, row):
+        """Read the selected unit on the same worker as the window slices."""
+        self.cancel()
+        future = self.worker.submit(track.neighbor, center, forward, row)
+        self._navigation = EventLookup(track.name, key, future)
+
+    def poll_event(self):
+        """Hand a completed lookup to the viewer once, unless a seek superseded it."""
+        lookup = self._navigation
+        if lookup is not None and lookup.future.done():
+            self._navigation = None
+            return lookup
+        return None
+
+    def retry(self):
+        self.failures = {key: (text, 0) for key, (text, _) in self.failures.items()}
+
+    def invalidate(self):
+        """A partially presented window cannot be reused on a later seek."""
+        self.loaded = None
+        self.results.clear()
+
+    def retain(self, configured):
+        """Discard late completions for readers that are no longer configured."""
+        for key in self.results.keys() - configured:
+            del self.results[key]
+        for key in self.failures.keys() - configured - self.decoders.keys():
+            del self.failures[key]
+
+    @property
+    def busy(self):
+        return self.pending is not None or self._navigation is not None
+
+    @property
+    def waiting(self):
+        return perf_counter() - self.requested if self.pending is not None else 0.0
+
+    def schedule(self, target, requests, cameras, clock):
+        """Fill missing layers first. Only advance playback after a complete window."""
+        fresh = target == self.loaded
+        done = self.results.keys() | self.failures.keys()
+        if clock.playing and fresh and requests.keys() <= done:
+            target = Window(clock.sample(), target.span, target.pixels)
+            fresh = target == self.loaded
+        # A failed source waits for the next seek. Playback tries it again after a rest.
+        now = perf_counter()
+        resting = {
+            source
+            for source, (_, until) in self.failures.items()
+            if until and (now < until or not clock.playing)
+        }
+        requests = {
+            key: read
+            for key, read in requests.items()
+            if key not in resting and (key not in self.results or not (fresh or key.fixed))
+        }
+        changed = {}
+        for name, camera in cameras.items():
+            index = camera.video.index_at(target.center)
+            if camera.visible and name not in resting and index not in (None, camera.index):
+                changed[name] = index
+        if self.loaded is None and requests:
+            changed = {}  # opening a movie takes a while, so show the signals first
+        # A camera can still be catching up after the signals have settled.
+        if fresh and not changed and not requests:
+            return
+        self.reading = requests.keys() | changed.keys()
+        self.target = target = replace(target, abandoned=Event())
+        self.requested = perf_counter()
+        self.cancelled = Event()
+        wait = clock.playing or not requests
+        self.pending = self.worker.submit(
+            _read, requests, self.decoders, changed, target, self.cancelled, wait
+        )
+
+    def poll(self, source_name):
+        """Merge reads belonging to this window, preserving fixed reference data."""
+        if self.pending is None or not self.pending.done():
+            return None
+        completed, self.pending = self.pending, None
+        try:
+            result = completed.result()
+        except Abandoned:
+            return None
+        if self.loaded != result.window:
+            self.results = {k: v for k, v in self.results.items() if k.fixed}
+        self.loaded = result.window
+        self.results.update(result.data)
+        for source in result.data.keys() | result.frames.keys():
+            self.failures.pop(source, None)
+        for source, (text, took, trace) in result.failures.items():
+            name = source_name(source)
+            if name not in self._logged:  # once, until all its reads work
+                self._logged.add(name)
+                logger.error("Could not read %s\n%s", name, trace)
+            shortest, factor = REST
+            until = perf_counter() + max(shortest, factor * took)
+            self.failures[source] = text, 0 if self.cancelled.is_set() else until
+        self._logged &= set(map(source_name, self.failures))
+        return result

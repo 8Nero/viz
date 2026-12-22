@@ -9,7 +9,7 @@ from imgui_bundle import imgui
 
 import viz
 from tests._offscreen import draw, log_reads, menu, point, send, sliders
-from viz import views
+from viz import overlays
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -17,13 +17,13 @@ pytestmark = pytest.mark.usefixtures("offscreen")
 @pytest.fixture
 def labels(monkeypatch):
     result = []
-    original = views._tick_label
+    original = overlays._tick_label
 
     def record(draw, colors, text, x, y, *args):
         result.append((text, x, y))
         original(draw, colors, text, x, y, *args)
 
-    monkeypatch.setattr(views, "_tick_label", record)
+    monkeypatch.setattr(overlays, "_tick_label", record)
     return result
 
 
@@ -73,7 +73,7 @@ def test_plates_cover_pale_data_and_shift_dims_the_other_rows(theme, veiled):
         v.set_heatmap("image", palette="viridis", limits=(0, 1))
         draw(v)
         image = np.asarray(v.figure.canvas.draw())
-        x, y = views.LABEL
+        x, y = overlays.LABEL
         plate = image[y + 7, x - 3, :3].astype(int)
         assert abs(plate - image[-1, -1, :3]).max() < 60  # the bar has the same surface
         _, top, _, height = v.panels[1].subplot.viewport.rect
@@ -163,7 +163,7 @@ def test_shift_follows_sorted_subset_with_one_reading_and_no_new_reads(monkeypat
     )
     tips, markers, bars = [], [], []
     monkeypatch.setattr(imgui, "set_tooltip", tips.append)
-    monkeypatch.setattr(views, "_marker", lambda draw, pt, colors: markers.append(pt))
+    monkeypatch.setattr(overlays, "marker", lambda draw, pt, colors: markers.append(pt))
     v = viz.show({"raw": data}, center=1, span=2, guides="bars")
     try:
         v.set_columns("raw", ["a", "c"])
@@ -172,14 +172,14 @@ def test_shift_follows_sorted_subset_with_one_reading_and_no_new_reads(monkeypat
         v.set_scale("raw", "independent")
         draw(v)
         panel = v.panels[0]
-        original = panel._amplitude_bar
+        original = overlays.amplitude_bar
 
-        def record(draw, rect, lift, row=None):
+        def record(panel, draw, rect, lift, row=None):
             if row is not None:
                 bars.append((row, panel.scale.row(panel.data_order[row]).center))
-            original(draw, rect, lift, row)
+            original(panel, draw, rect, lift, row)
 
-        monkeypatch.setattr(panel, "_amplitude_bar", record)
+        monkeypatch.setattr(overlays, "amplitude_bar", record)
         rect = panel.subplot.viewport.rect
         _, _, width, height = rect
         point(v, width * 0.56, height * 0.25)
@@ -293,7 +293,7 @@ def test_heatmap_row_ids_and_sparse_event_inspection(monkeypatch, labels):
         assert "image a" in tips[-1] and "Mean" not in tips[-1]
         point(v, 0.4 * w, h * 1.75)
         assert tips[-1].startswith("spikes 8  ·  0.75000 s")
-        assert len(v.panels[1].primary.data) == 4
+        assert len(v.panels[1].primary.data.times) == 4
     finally:
         v.close()
 
@@ -340,7 +340,7 @@ def test_trajectory_axes_follow_the_spatial_camera_and_current_point(labels, mon
         area = v.panels[0].subplot
         area.camera.local.x += 2
         markers = []
-        monkeypatch.setattr(views, "_marker", lambda draw, pt, *args: markers.append(pt))
+        monkeypatch.setattr(overlays, "marker", lambda draw, pt, *args: markers.append(pt))
         point(v, 100, 100)
         labels.clear()
         send(v, "key_down", key="Shift", modifiers=("Shift",))

@@ -17,7 +17,7 @@ def test_two_interval_sets_share_time_but_navigate_independently():
     try:
         draw(v)
         sleep, behavior = v.time_panels
-        assert not v.cameras and not v._decoders
+        assert not v.cameras and not v.loader.decoders
         assert (v.start, v.center, v.stop, v.span) == (0, 300, 600, 600)
         assert sleep.lanes == 1 and behavior.lanes == 4
         assert "stage   REM" in sleep.describe(300, 0)
@@ -55,7 +55,7 @@ def test_category_and_filter_are_local_and_preserve_layout(widgets):
         sleep, behavior = v.time_panels
         stages, actions = sleep.track.groups, behavior.track.groups
         sizes = [p.subplot.viewport.rect for p in v.time_panels]
-        assert not v.cameras and not v._decoders
+        assert not v.cameras and not v.loader.decoders
         assert stages.field == "stage" and actions.field == "action"
         loaded = behavior.bands
         sliders(v, widgets, "Color by", "Field", "location", y=500)

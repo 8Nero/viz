@@ -93,8 +93,8 @@ def test_filtered_raster_preserves_ids_colors_sorting_and_events(sources, probe)
         assert list(a.labels) == ["d", "c"] and list(b.labels) == [35, 8, 21]
         assert "LFP d" in a.describe(1, 0) and "8 a.u." in a.describe(1, 0)
         assert "Units 21" in b.describe(1, 2)
-        assert b.primary.data[:, 0].tolist() == [-1, 0, 0, 0, 0.5, 1]
-        rows = -b.primary.data[:, 1].astype(int)
+        assert b.primary.data.xy[:, 0].tolist() == [-1, 0, 0, 0, 0.5, 1]
+        rows = -b.primary.data.xy[:, 1].astype(int)
         assert set(rows) == {1, 3}
         np.testing.assert_equal(b.graphic.data.value[:6, 1], -b.positions[rows])
         np.testing.assert_equal(b.graphic.edge_colors.buffer.data[:6], b.row_colors[rows])
@@ -104,7 +104,7 @@ def test_filtered_raster_preserves_ids_colors_sorting_and_events(sources, probe)
         assert v.center == 1.5
         v.sort_by("Units", None)
         assert list(b.labels) == [8, 21, 35]
-        rows = -b.primary.data[:, 1].astype(int)
+        rows = -b.primary.data.xy[:, 1].astype(int)
         np.testing.assert_equal(b.graphic.data.value[: len(rows), 1], -b.positions[rows])
         v.set_heatmap("LFP")
         draw(v)
@@ -330,7 +330,7 @@ def test_linked_demo_uses_recorded_contacts_in_both_views(widgets, monkeypatch):
         assert v.selected_contacts(link.probe) == (32,)
         assert frame.track.fields["contact_id"].iat[frame.order[0]] == 32
         assert list(group.labels) == [31]
-        assert group.primary.data.shape[0] > 0
+        assert len(group.primary.data.times) > 0
         highlighted = []
         monkeypatch.setattr(
             frame, "highlight_rows", lambda mask: highlighted.append(mask.tolist())
@@ -364,6 +364,6 @@ def test_pending_event_subset_cannot_replace_new_selection(sources, probe):
         assert units.primary.data is None and not units.graphic.visible
         draw(v)
         assert list(units.labels) == [35]
-        assert units.primary.data[:, 1].tolist() == [-3, -3, -3]
+        assert units.primary.data.xy[:, 1].tolist() == [-3, -3, -3]
     finally:
         v.close()

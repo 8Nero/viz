@@ -89,7 +89,8 @@ class TraceScale:
             return
         self._fitted = True
         if stacked:
-            peak = max(abs(low), abs(high))
+            # Unlocking manual limits can leave a nonzero row midpoint.
+            peak = max(abs(low - self.center), abs(high - self.center))
             if 2 * peak > self.span:
                 self.span = 2.2 * peak
         else:
@@ -149,8 +150,10 @@ class TraceScale:
         """Transform a shared, unmodified trace to this panel's row coordinates."""
         xy = np.empty((len(data), data.shape[1] + 1, 2), dtype=np.float32)
         xy[:, -1] = np.nan
-        np.take(data, order, axis=0, out=xy[:, :-1])
-        y = xy[:, :, 1]
+        xy[:, :-1, 0] = data[order, :, 0]
+        # A midpoint can fall between adjacent float32 values. Center in
+        # float64 on the copy made by indexing, then pack the result for the GPU.
+        y = data[order, :, 1].astype(np.float64, copy=False)
         if self.independent:
             y -= np.array([self.row(i).center for i in order])[:, None]
             y /= np.array([self.row(i).spacing for i in order])[:, None]
@@ -158,6 +161,7 @@ class TraceScale:
             y -= self.center
             y /= self.spacing
         y -= np.arange(len(data))[:, None]
+        xy[:, :-1, 1] = y
         return xy
 
     def bar(self, row_height, max_height):
