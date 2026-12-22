@@ -19,7 +19,6 @@ from .theme import (
     IntervalColors,
     check_color,
     palette,
-    row_palette,
 )
 from .video import Video, frame_step
 
@@ -41,9 +40,8 @@ class Viewer:
         center=None,
         span=None,
         theme="dark",
-        scales=False,
         units=None,
-        guides=None,
+        guides="none",
         probes=None,
     ):
         if not isinstance(objects, Mapping) or not objects:
@@ -83,7 +81,7 @@ class Viewer:
         }
         self._theme = theme
         self.palette = palette(theme)
-        self.guides = guides if guides is not None else ("bars" if scales else "none")
+        self.guides = guides
         filmed = [(v.t[0], v.t[-1]) for v in videos.values()]
         bounds = [t.bounds for t in self.tracks if t.bounds is not None] + filmed
         if not bounds:
@@ -161,15 +159,6 @@ class Viewer:
         if mode not in ("none", "bars", "axes"):
             raise ValueError("guides must be 'none', 'bars' or 'axes'")
         self._guides = mode
-
-    @property
-    def scales(self):
-        """Whether scale bars are active. Kept for callers using the boolean API."""
-        return self.guides == "bars"
-
-    @scales.setter
-    def scales(self, visible):
-        self.guides = "bars" if visible else "none"
 
     @property
     def theme(self):
@@ -265,10 +254,6 @@ class Viewer:
         if kinds and panel.track.kind not in kinds:
             raise ValueError(f"Expected a panel for {' or '.join(kinds)}")
         return panel
-
-    def layer_issue(self, panel, source, kind=None):
-        """Return the reason a layer is incompatible, or None if it can be added."""
-        return self.layer_option(panel, source, kind)[1]
 
     def layer_option(self, panel, source, kind=None):
         """Resolve the placement kind or explain why the source cannot be placed."""
@@ -545,18 +530,18 @@ class Viewer:
         """Order the rows by metadata, or restore source order with field=None."""
         self._panel(panel, "trace", "events").sort_by(field, descending)
 
-    def color_by(self, panel, field, *, palette=None, mode=None, limits=None):
+    def color_by(self, panel, field, *, palette="viz", limits=None):
         """Color rows by metadata, or restore defaults with field=None.
 
         A palette determines how to map values. Cyclic palettes default to one
-        turn in radians. Mode-only calls keep the original data-range behavior.
+        turn in radians.
         """
         dest = self._panel(panel, "trace", "events")
         if dest.heatmap:
             raise ValueError("Image colors apply to values across all rows")
         if palette in CYCLIC and limits is None:
             limits = (0, math.tau)
-        dest.color_by(field, row_palette(mode, palette), limits)
+        dest.color_by(field, palette, limits)
 
     def _present(self, refresh=True):
         # Drop results for views that changed, including late completions.
@@ -606,7 +591,7 @@ class Viewer:
             return 0.0
         failed = {source for source, _, _ in self._failed(view)}
         sources = failed or self._sources(view)
-        return 0.0 if self.loader.reading.isdisjoint(sources) else self.waiting
+        return 0.0 if self.loader.reading.isdisjoint(sources) else self.loader.waiting
 
     def overview(self, columns):
         """Recorded runs of the strip's pixel columns. Recompute only on resize."""
@@ -665,11 +650,6 @@ class Viewer:
     @property
     def window(self):
         return Window(self.center, self.span, self.pixels)
-
-    @property
-    def waiting(self):
-        """Seconds that the read in flight has been pending, or zero."""
-        return self.loader.waiting
 
     def _sources(self, view):
         """Read keys of a plot, or the key of a camera."""
@@ -917,16 +897,15 @@ def show(
     center=None,
     span=None,
     theme="dark",
-    scales=False,
     units=None,
-    guides=None,
+    guides="none",
     probes=None,
 ):
     """Show named Pynapple objects and videos. Times are in seconds.
 
     The window opens on the first 10 s unless you pass a center or a span.
-    Choose a dark or light theme. Guides ('none', 'bars' or 'axes') override
-    scales=True, the shorthand for bars. Units label traces without rescaling data.
+    Choose a dark or light theme and guides ('none', 'bars' or 'axes').
+    Units label traces without rescaling data.
     Map frame and unit group names to the same Probe in probes to link their rows.
     """
     return Viewer(
@@ -934,7 +913,6 @@ def show(
         center=center,
         span=span,
         theme=theme,
-        scales=scales,
         units=units,
         guides=guides,
         probes=probes,

@@ -8,7 +8,7 @@ import pytest
 from imgui_bundle import imgui
 
 import viz
-from tests._offscreen import draw, log_reads, menu, open_viewer, point, send, sliders
+from tests._offscreen import describe, draw, log_reads, menu, open_viewer, point, send, sliders
 from viz import overlays
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -94,14 +94,14 @@ def test_switch_guides_in_place_and_label_time_only_once(widgets, labels):
     with pytest.raises(ValueError, match="guides"):
         viz.show({"a": data}, center=1, span=2, guides="grid")
     with open_viewer(
-        {"a": data, "b": data}, center=1, span=2, scales=True, units={"a": "V"}
+        {"a": data, "b": data}, center=1, span=2, guides="bars", units={"a": "V"}
     ) as v:
         draw(v)
         assert v.guides == "bars"
         rects = [p.subplot.viewport.rect for p in v.panels]
         window, reads = v.window, log_reads(v)
         send(v, "key_down", key="a")
-        assert v.guides == "axes" and not v.scales
+        assert v.guides == "axes"
         assert any(text.endswith(" V") for text, _, _ in labels)
         assert all(y > rects[1][1] for text, _, y in labels if text.endswith(" s"))
         assert any(text.endswith(" s") for text, _, _ in labels)
@@ -111,13 +111,11 @@ def test_switch_guides_in_place_and_label_time_only_once(widgets, labels):
         for edge in (image[0, :w], image[h - 1, :w], image[:h, 0], image[:h, w - 1]):
             assert np.median(edge[:, 0]) > 45
         send(v, "key_down", key="s")
-        assert v.scales
+        assert v.guides == "bars"
         menu(v, widgets, "###menu", "Guides", "Boxed axes")
         assert v.guides == "axes"
         send(v, "key_down", key="a")
         assert v.guides == "none"
-        v.scales = True
-        assert v.guides == "bars"
         assert rects == [p.subplot.viewport.rect for p in v.panels]
         assert v.window == window and not reads
 
@@ -130,15 +128,15 @@ def test_units_are_display_labels_only(widgets):
     ) as v:
         draw(v)
         a, b, c = v.panels
-        assert "2 a.u." in a.describe(1, 0) and "2 px" in b.describe(1, 0)
+        assert "2 a.u." in describe(a, 1, 0) and "2 px" in describe(b, 1, 0)
         v.add_layer("a", source="b")
-        assert "2 px" in a.describe(1, 0)
+        assert "2 px" in describe(a, 1, 0)
         v.remove_layer("a", "b")
-        assert "2 a.u." in a.describe(1, 0)
-        assert "3 V" in c.describe(1, 0)
+        assert "2 a.u." in describe(a, 1, 0)
+        assert "3 V" in describe(c, 1, 0)
         v.set_heatmap("c")
         draw(v)
-        assert "3 V" in c.describe(1, 0)
+        assert "3 V" in describe(c, 1, 0)
         sliders(v, widgets)
         assert "Y unit" not in widgets
 

@@ -4,16 +4,16 @@ Explore Pynapple signals, events, intervals and timestamped videos in one fastpl
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/viewer-light.png">
-  <img src="docs/images/viewer-dark.png" alt="A speed trace, five stacked channels, spikes and trial bands with one amber cursor">
+  <img src="docs/images/viewer-dark.png" alt="A figure-eight path above a speed trace with colored bands, six stacked signals, spikes of twelve units and single events, all at one amber cursor">
 </picture>
 
 ## Run locally
 
-From the repository root, use Python 3.12+ and uv to install viz in editable mode and open a synthetic Lorenz trajectory.
+From the repository root, use Python 3.12+ and uv to install viz in editable mode and open a synthetic session with every Pynapple type that viz draws.
 
 ```sh
 uv sync --locked
-uv run --locked examples/lorenz.py
+uv run --locked examples/quickstart.py
 ```
 
 Press **Space** to play, drag to pan, scroll to zoom and hold **Shift** to inspect. Press **?** for shortcuts or **R** to reset.

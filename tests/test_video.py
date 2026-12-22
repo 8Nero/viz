@@ -12,14 +12,13 @@ import pynapple as nap
 import pytest
 from asyncvideo import vr_async
 
+from tests._offscreen import FakeReader
 from viz import Video
 from viz.video import Decoder, _threaded, frame_step
 
 
-def test_video_uses_presentation_times_and_hides_outside_coverage(tmp_path):
-    path = tmp_path / "movie.mp4"
-    path.touch()  # Constructing a Video must not try to decode the file.
-    movie = Video(path, t=[10, 10.03, 10.03, 10.1])
+def test_video_uses_presentation_times_and_hides_outside_coverage(mp4_path):
+    movie = Video(mp4_path, t=[10, 10.03, 10.03, 10.1])
     assert [movie.index_at(t) for t in (9, 10, 10.02, 10.03, 10.1, 11)] == [
         None,
         0,
@@ -30,7 +29,7 @@ def test_video_uses_presentation_times_and_hides_outside_coverage(tmp_path):
     ]
     for bad_times in ([], [[1]], [1, np.nan], [2, 1]):
         with pytest.raises(ValueError):
-            Video(path, t=bad_times)
+            Video(mp4_path, t=bad_times)
 
 
 def _note_threads(**kwargs):
@@ -74,10 +73,8 @@ def test_a_stream_without_a_decoder_does_not_stop_the_others(monkeypatch):
     assert streams[0].codec_context.thread_type == "AUTO"
 
 
-def test_steps_across_cameras(tmp_path):
-    path = tmp_path / "movie.mp4"
-    path.touch()
-    slow, fast = Video(path, t=[0, 1, 2]), Video(path, t=[0.5, 1.5])
+def test_steps_across_cameras(mp4_path):
+    slow, fast = Video(mp4_path, t=[0, 1, 2]), Video(mp4_path, t=[0.5, 1.5])
     # Every frame of either camera is a stop. The fast camera is hidden after 1.5 s.
     assert frame_step([slow, fast], 0.2, True) == 0.5 and frame_step([fast], 9, True) is None
     stops, t = [], 1.7
@@ -88,77 +85,50 @@ def test_steps_across_cameras(tmp_path):
     assert frame_step([slow], 1.7, False) == 0
 
 
-def test_pose_requires_frame_alignment_and_named_pairs(tmp_path):
-    path = tmp_path / "movie.mp4"
-    path.touch()
+def test_pose_requires_frame_alignment_and_named_pairs(mp4_path):
     pose = nap.TsdFrame(t=[1, 2], d=[[0, 1], [2, 3]], columns=["eye_x", "eye_y"])
     with pytest.raises(TypeError, match="TsdFrame"):
-        Video(path, pose.t, pose=pose.d)
+        Video(mp4_path, pose.t, pose=pose.d)
     for times in ([1], [1, 2.01]):
         with pytest.raises(ValueError, match="timestamps"):
-            Video(path, times, pose=pose)
+            Video(mp4_path, times, pose=pose)
     for columns in (["x", "y"], ["a_x", "b_y"], ["eye_x", "eye_x"]):
         with pytest.raises(ValueError, match="column"):
-            Video(path, pose.t, pose=nap.TsdFrame(t=pose.t, d=pose.d, columns=columns))
+            Video(mp4_path, pose.t, pose=nap.TsdFrame(t=pose.t, d=pose.d, columns=columns))
     with pytest.raises(ValueError, match="require"):
-        Video(path, pose.t, connections=[("eye", "nose")])
+        Video(mp4_path, pose.t, connections=[("eye", "nose")])
     for edge in [("eye", "nose"), ("eye", "eye"), ("eye",)]:
         with pytest.raises(ValueError, match="pose parts|pair"):
-            Video(path, pose.t, pose=pose, connections=[edge])
+            Video(mp4_path, pose.t, pose=pose, connections=[edge])
 
 
-def test_playback_catches_up_to_the_requested_frame(tmp_path):
-    class Reader:
-        colorspace = "rgb24"
-
-        def __getitem__(self, index):
-            frame = Future()
-            frame.set_result(np.full((1, 2, 2, 3), index, dtype=np.uint8))
-            return frame
-
-    path = tmp_path / "camera.mp4"
-    path.touch()
-    decoder = Decoder(Video(path, t=[0, 1]))
-    decoder.reader = Reader()
+def test_playback_catches_up_to_the_requested_frame(mp4_path):
+    decoder = Decoder(Video(mp4_path, t=[0, 1]))
+    decoder.reader = FakeReader((2, 2, 2, 3))
     decoder.want(0)
     decoder.want(1)
     index, pixels, _ = decoder.take(Event(), wait=True)
     assert index == 1 and (pixels == 1).all()
 
 
-def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypatch, tmp_path):
-    futures = {}
-
-    class Reader:
-        shape = (5, 2, 2, 3)
-        colorspace = "rgb24"
-
-        def __getitem__(self, index):
-            futures[index] = Future()
-            return futures[index]
-
-        def shutdown(self, wait):
-            pass
-
-    opened = 0
+def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypatch, mp4_path):
+    opened = []
 
     def open_reader(*args, **kwargs):
-        nonlocal opened
-        opened += 1
-        return Reader()
+        opened.append(FakeReader((5, 2, 2, 3), instant=False))
+        return opened[-1]
 
     monkeypatch.setattr("asyncvideo.AsyncVideoReader", open_reader)
-    path = tmp_path / "camera.mp4"
-    path.touch()
     times = np.arange(5.0)
     pose = nap.TsdFrame(
         t=times, d=np.column_stack([times / 5, times / 4]), columns=["eye_x", "eye_y"]
     )
-    decoder = Decoder(Video(path, t=times, pose=pose))
+    decoder = Decoder(Video(mp4_path, t=times, pose=pose))
     idle = Event()
     decoder.want(1)
     decoder.want(3)  # a newer cursor position must not supersede frame 1
-    assert list(futures) == [1]
+    requests, futures = decoder.reader.requests, decoder.reader.futures
+    assert requests == [1]
     assert decoder.take(idle, wait=False) is None
     futures[1].set_result(np.zeros((1, 2, 2, 3), dtype=np.uint8))
     index, pixels, overlay = decoder.take(idle, wait=False)
@@ -166,12 +136,12 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
     points, lines = overlay
     np.testing.assert_allclose(points, [[0.2, 0.25]])
     assert not len(lines)
-    assert list(futures) == [1, 3]  # the latest position starts as soon as 1 is taken
+    assert requests == [1, 3]  # the latest position starts as soon as 1 is taken
 
     # A damaged frame matters only while it is the wanted one.
     decoder.want(2)
     futures[3].set_exception(RuntimeError("damaged"))
-    assert decoder.take(idle, wait=False) is None and list(futures) == [1, 3, 2]
+    assert decoder.take(idle, wait=False) is None and requests == [1, 3, 2]
     futures[2].set_exception(RuntimeError("damaged"))
     with pytest.raises(RuntimeError, match="damaged"):
         decoder.take(idle, wait=False)
@@ -180,7 +150,7 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
     damaged = Future()
     damaged.set_exception(RuntimeError("damaged"))
     with monkeypatch.context() as patch:
-        patch.setattr(Reader, "__getitem__", lambda *_: damaged)
+        patch.setattr(FakeReader, "__getitem__", lambda *_: damaged)
         decoder.want(0)
         decoder.want(1)
         with pytest.raises(RuntimeError, match="damaged"):
@@ -192,16 +162,16 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
     with pytest.raises(RuntimeError, match="camera.mp4 has ended"):
         decoder.take(idle, wait=True)
     decoder.want(4)
-    assert opened == 2 and decoder.take(idle, wait=False) is None
+    assert len(opened) == 2 and decoder.take(idle, wait=False) is None
 
-    decoder = Decoder(Video(path, t=times[:4]))
+    decoder = Decoder(Video(mp4_path, t=times[:4]))
     for _ in range(2):
         with pytest.raises(ValueError, match="5 frames but 4 timestamps"):
             decoder.want(0)
-    assert opened == 3  # another try would fail the same way
+    assert len(opened) == 3  # another try would fail the same way
 
     # A file that was away can come back.
-    decoder = Decoder(Video(path, t=times))
+    decoder = Decoder(Video(mp4_path, t=times))
     original = vr_async._reader_process
     with monkeypatch.context() as patch:
         patch.setattr("asyncvideo.AsyncVideoReader", Mock(side_effect=FileNotFoundError))
@@ -209,4 +179,4 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
             decoder.want(0)
         assert vr_async._reader_process is original
     decoder.want(0)
-    assert opened == 4
+    assert len(opened) == 4

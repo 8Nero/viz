@@ -7,13 +7,16 @@ import pynapple as nap
 import pytest
 
 from tests._offscreen import (
+    describe,
     drag,
     draw,
     menu,
     open_viewer,
     pending_read,
+    rgb,
     right_click,
     send,
+    shade,
     sliders,
 )
 from viz.adapters import FrameReader
@@ -42,14 +45,14 @@ def test_heatmap_export_native_cells_transparency_bands_and_reuse(frame):
         assert image.interpolation == "nearest"
         assert not panel.subplot.controller.enabled and not panel.subplot.camera.maintain_aspect
         texture = image.data
-        assert panel.shade.visible
+        assert shade(panel).visible
         for theme in ("dark", "light"):
             v.theme = theme
             draw(v)
             pixels = v.figure.export_numpy()[:, :, :3]
             _, _, width, height = panel.subplot.viewport.rect
             rows = pixels[[int(height * i / 6) for i in (1, 3, 5)]]
-            background = list(bytes.fromhex(v.palette.surface[1:]))
+            background = rgb(v.palette.surface)
             # The first and last cells are clipped to their support boundaries.
             mask = np.any(rows[0] != background, axis=1)
             edges = np.flatnonzero(np.diff(mask, prepend=False, append=False))
@@ -61,7 +64,7 @@ def test_heatmap_export_native_cells_transparency_bands_and_reuse(frame):
             np.testing.assert_array_equal(rows[1, x], background)
             blank = np.flatnonzero(np.all(rows[1, : int(width * 3 / 8)] == background, axis=1))
             assert blank[-1] == pytest.approx(2.5 * width / 8, abs=1)
-            band = list(bytes.fromhex(v.palette.interval[1:]))
+            band = rgb(v.palette.interval)
             coverage = np.flatnonzero(np.all(pixels[: int(height)] == band, axis=2).any(axis=0))
             np.testing.assert_allclose(coverage[[0, -1]], [width / 4, 7 * width / 8], atol=1)
         v.seek(6, 2)
@@ -87,22 +90,22 @@ def test_column_selection_sort_inspection_and_switches(frame):
         v.set_scale("signal", "independent")
         v.color_by("signal", "priority")
         draw(v)
-        traces, bands = panel.graphic, panel.shade
+        traces, bands = panel.graphic, shade(panel)
         assert list(panel.labels) == ["c", "a"]
-        assert "signal c" in panel.describe(1, 0) and "-2 V" in panel.describe(1, 0)
+        assert "signal c" in describe(panel, 1, 0) and "-2 V" in describe(panel, 1, 0)
         v.set_heatmap("signal")
         draw(v)
         heat = panel.heatmap
         assert heat.mapping.limits == (-4, 4)
-        assert not traces.visible and panel.shade is bands
-        assert "signal c" in panel.describe(0.8, 0) and "-2 V" in panel.describe(0.8, 0)
-        assert "1.000000 s" in panel.describe(0.8, 0)
-        assert "#0" in panel.describe(1, 1)
-        assert "mean" in panel.describe(1, 1).lower()
+        assert not traces.visible and shade(panel) is bands
+        assert "signal c" in describe(panel, 0.8, 0) and "-2 V" in describe(panel, 0.8, 0)
+        assert "1.000000 s" in describe(panel, 0.8, 0)
+        assert "#0" in describe(panel, 1, 1)
+        assert "mean" in describe(panel, 1, 1).lower()
         data = heat.data
         v.sort_by("signal", "priority", descending=True)
         assert list(panel.labels) == ["a", "c"] and heat.data is data
-        assert "1 V" in panel.describe(1, 0)
+        assert "1 V" in describe(panel, 1, 0)
         v.seek(6)
         draw(v)
         assert heat.mapping.limits == (-4, 4)
@@ -113,14 +116,14 @@ def test_column_selection_sort_inspection_and_switches(frame):
         assert panel.state.data.current == (6, 9, 3)
         v.set_heatmap("signal", statistic="rms")
         draw(v)
-        assert panel.shade.visible and panel.heatmap.mapping.limits == (0, 9)
+        assert shade(panel).visible and panel.heatmap.mapping.limits == (0, 9)
         v.set_traces("signal")
         draw(v)
         assert (v.center, v.span) == (6, 2)
-        assert panel.graphic is traces and panel.shade.visible
+        assert panel.graphic is traces and shade(panel).visible
         assert panel.scale.independent and panel.mapping.field == "priority"
         assert list(panel.labels) == ["a", "c"]
-        assert "signal c" in panel.describe(6, 1) and "7 V" in panel.describe(6, 1)
+        assert "signal c" in describe(panel, 6, 1) and "7 V" in describe(panel, 6, 1)
         v.set_columns("signal")
         draw(v)
         assert list(panel.labels) == ["a", "c", "b"]
@@ -185,7 +188,7 @@ def test_menu_remembers_image_options_per_panel_but_refits_automatic_limits(fram
         v.set_heatmap("signal", statistic="rms", palette="inferno", limits=(0, 5))
         v.sort_by("signal", "priority")
         draw(v)
-        bands = signal.shade
+        bands = shade(signal)
         sliders(v, widgets, "View", "Traces")
         v.set_columns("signal", ["a", "c"])
         sliders(v, widgets, "View", "Image")
@@ -195,7 +198,7 @@ def test_menu_remembers_image_options_per_panel_but_refits_automatic_limits(fram
             "inferno",
             (0, 5),
         )
-        assert list(signal.labels) == ["c", "a"] and signal.shade is bands
+        assert list(signal.labels) == ["c", "a"] and shade(signal) is bands
         assert other.heatmap is None and (v.center, v.span) == (1, 2)
 
         v.refit("signal")
@@ -273,7 +276,7 @@ def test_many_channels_share_reads_across_styles_and_ignore_late_results(monkeyp
         draw(v)
         assert reads == [("mean", None), ("mean", None), ("rms", (0, 319))]
         assert list(a.labels) == [319, 0]
-        info = a.describe(5, 0)
+        info = describe(a, 5, 0)
         assert "RMS" in info and " – " in info and "first 319" in info
         assert np.nanmax(a.primary.data.values) > 30000  # square in floating point
         v.set_layer_visible("first", "first", False)
@@ -348,11 +351,11 @@ def test_sparse_bins_only_color_observed_pixels_after_resize():
         draw(v)
         assert panel.graphic is graphic
         image = v.figure.export_numpy()[100, :, :3]
-        background = list(bytes.fromhex(v.palette.surface[1:]))
+        background = rgb(v.palette.surface)
         observed = np.flatnonzero(np.any(image != background, axis=1))
         # The window begins 0.6 pixels into a bin. The last partial bin
         # covers the final pixel center, and the invalid bin stays blank.
         np.testing.assert_array_equal(observed, [0, 39, 315, 399])
         np.testing.assert_array_equal(image[0], image[39])
-        assert "0.100000 – 0.102500 s" in panel.describe(0.1003, 0)
-        assert "Mean" not in panel.describe(0.5051, 0)
+        assert "0.100000 – 0.102500 s" in describe(panel, 0.1003, 0)
+        assert "Mean" not in describe(panel, 0.5051, 0)

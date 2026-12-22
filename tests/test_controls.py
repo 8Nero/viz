@@ -11,6 +11,7 @@ from imgui_bundle import imgui
 import viz
 from tests._offscreen import (
     click,
+    describe,
     drag,
     draw,
     log_reads,
@@ -18,7 +19,9 @@ from tests._offscreen import (
     open_viewer,
     point,
     send,
+    shade,
     sliders,
+    strike,
 )
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -44,8 +47,7 @@ def move_panel(viewer, widgets, view, x, y, *, cancel=False):
     send(viewer, "pointer_move", x=x, y=y, button=0, buttons=(1,))
     assert viewer.layout.order == order
     if cancel:
-        send(viewer, "key_down", key="Escape")
-        send(viewer, "key_up", key="Escape")
+        strike(viewer, "Escape")
     send(viewer, "pointer_up", x=x, y=y, button=1, buttons=())
     draw(viewer)
     assert viewer.controls._moving is None
@@ -63,9 +65,9 @@ def test_grip_inserts_without_seeking_or_moving_hidden_panels(widgets):
         assert v.time_panels == [a, c, d]
         move_panel(v, widgets, a, 200, 735)
         assert v.time_panels == [c, d, a] and v.layout.order[1] is b
-        assert c.shade.visible and a.shade is None and not epochs.visible
+        assert shade(c).visible and shade(a) is None and not epochs.visible
         move_panel(v, widgets, a, 250, 40)
-        assert v.time_panels == [a, c, d] and a.shade.visible
+        assert v.time_panels == [a, c, d] and shade(a).visible
         assert v.window == window and not reads
 
 
@@ -163,8 +165,7 @@ def test_resize_reorder_and_maximize_keep_time_and_hidden_views(widgets):
             send(v, "pointer_move", x=400, y=original + 80, button=0, buttons=(1,))
             assert b.subplot.frame.rect[1] == pytest.approx(original + 80)
             if cancel:
-                send(v, "key_down", key="Escape")
-                send(v, "key_up", key="Escape")
+                strike(v, "Escape")
                 assert b.subplot.frame.rect[1] == pytest.approx(original)
             send(v, "pointer_up", x=400, y=original + 80, button=1, buttons=())
 
@@ -172,16 +173,16 @@ def test_resize_reorder_and_maximize_keep_time_and_hidden_views(widgets):
         assert v.time_panels == [b, a] and a.subplot.frame.rect[3] == pytest.approx(
             original + 80
         )
-        assert b.shade.visible and a.shade is None
+        assert shade(b).visible and shade(a) is None
         point(v, 250, original + 70)
         menu(v, widgets, icons.ICON_FA_EXPAND)
-        assert v.time_panels == [a] and a.shade is None
+        assert v.time_panels == [a] and shade(a) is None
         assert "trials" in b.layers and not hidden.visible and not trials.visible
         point(v)
         menu(v, widgets, icons.ICON_FA_COMPRESS)
-        assert v.time_panels == [b, a] and b.shade.visible and not hidden.visible
+        assert v.time_panels == [b, a] and shade(b).visible and not hidden.visible
         sliders(v, widgets, "Layout", "Reset layout")
-        assert v.time_panels == [a, b] and a.shade.visible and not trials.visible
+        assert v.time_panels == [a, b] and shade(a).visible and not trials.visible
         assert b.subplot.frame.rect[1] == pytest.approx(original)
         assert v.window == window and a.primary.data is loaded and not reads
 
@@ -317,7 +318,6 @@ def test_palette_selects_mapping_and_preserves_missing_rows():
         original = panel.mapping
         for invalid in (
             {"palette": "missing"},
-            {"palette": "phase", "mode": "linear"},
             {"palette": "tab10", "limits": (0, 1)},
         ):
             with pytest.raises(ValueError):
@@ -395,7 +395,7 @@ def test_row_color_range_edits_and_view_switches(widgets):
         metadata={"angle##": [15, 160, 315], "type": ["a", "a", "b"]},
     )
     with open_viewer({"Compass": frame}, center=1, span=2) as v:
-        v.color_by("Compass", "angle##", mode="cyclic", limits=(0, 360))
+        v.color_by("Compass", "angle##", palette="phase", limits=(0, 360))
         draw(v)
         point(v)
         panel = v.panels[0]
@@ -411,10 +411,8 @@ def test_row_color_range_edits_and_view_switches(widgets):
             click(v, widgets[field])
             for char in number:
                 send(v, "char", data=char)
-            send(v, "key_down", key="+")
-            send(v, "key_up", key="+")
-            send(v, "key_down", key="Enter")
-            send(v, "key_up", key="Enter")
+            strike(v, "+")
+            strike(v, "Enter")
 
         enter("High", "10")
         menu(v, widgets, "Apply limits")  # disabled while High is below Low
@@ -464,7 +462,7 @@ def test_menu_puts_a_check_mark_on_the_shown_views(widgets):
         assert checked("b") and not checked("a")
 
 
-def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypatch, tmp_path):
+def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypatch, mp4_path):
     from imgui_bundle import imgui
 
     entries, tips, help_text = {}, [], []
@@ -477,10 +475,8 @@ def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypa
     monkeypatch.setattr(imgui, "menu_item", record)
     monkeypatch.setattr(imgui, "set_item_tooltip", tips.append)
     monkeypatch.setattr(imgui, "text_wrapped", help_text.append)
-    path = tmp_path / "later.mp4"
-    path.touch()
     objects = {
-        "East": viz.Video(path, t=[10, 11]),
+        "East": viz.Video(mp4_path, t=[10, 11]),
         "Compass": nap.TsdFrame(t=[0, 1, 2], d=[[1, 2], [2, 3], [3, 4]]),
         "Pulses": nap.Ts(t=[0, 2]),
     }
@@ -522,14 +518,12 @@ def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypa
         assert v.views["Compass"].scale.gain == 1
 
 
-def test_column_search_keeps_original_positions_and_skips_reads(widgets, monkeypatch, tmp_path):
+def test_column_search_keeps_original_positions_and_skips_reads(widgets, monkeypatch, mp4_path):
     count = 360
     names = [f"Sensor {i}" for i in range(count)]
     names[0] = names[-1] = "pair"
     frame = nap.TsdFrame(t=[0, 1, 2], d=np.arange(3 * count).reshape(3, count), columns=names)
-    path = tmp_path / "outside.mp4"
-    path.touch()
-    video = viz.Video(path, t=[5, 6])
+    video = viz.Video(mp4_path, t=[5, 6])
     with open_viewer({"Readings": frame, "Later": video}, center=1, span=2) as v:
         panel = v.panels[0]
         v.set_scale("Readings", "independent")
@@ -546,7 +540,7 @@ def test_column_search_keeps_original_positions_and_skips_reads(widgets, monkeyp
         send(v, "key_down", key="Alt", modifiers=("Alt",))
         menu(v, widgets, last)
         send(v, "key_up", key="Alt")
-        assert panel.columns == (359,) and last in panel.describe(1, 0)
+        assert panel.columns == (359,) and last in describe(panel, 1, 0)
         read.assert_called_once()
         assert not read.call_args.args[2]  # no camera requests
         v.set_scale("Readings", "independent", locked=True)

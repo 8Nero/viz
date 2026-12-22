@@ -14,8 +14,6 @@ def demo(recording="ibl"):
     import viz
     from tests.data import gallery
 
-    if recording not in PRESETS:
-        raise ValueError(f"Unknown recording {recording!r}")
     session = getattr(gallery, recording)()
     viewer = viz.show(session, guides="bars", **PRESETS[recording])
     if recording == "ibl":

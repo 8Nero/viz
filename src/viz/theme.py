@@ -186,20 +186,6 @@ ROW_MAPS = {
 }
 
 
-def row_palette(mode, palette):
-    """A colormap implies its mapping. Legacy mode-only calls use the first palette."""
-    if palette is None:
-        if mode is None:
-            mode = "categorical"
-        if mode not in ROW_MAPS:
-            raise ValueError("Choose categorical, linear or cyclic colors")
-        return ROW_MAPS[mode][0]
-    actual = row_mode(palette)
-    if mode is not None and mode != actual:
-        raise ValueError(f"{palette!r} requires {actual} colors")
-    return palette
-
-
 def row_mode(palette):
     for mode, names in ROW_MAPS.items():
         if palette in names:

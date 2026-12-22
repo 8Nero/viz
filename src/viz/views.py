@@ -313,20 +313,9 @@ class Panel(View):
         return (self.state or self.primary).graphic
 
     @property
-    def bands(self):
-        return self.primary.data if self.track.kind == "intervals" else None
-
-    @property
     def interval_layers(self):
         """Keep filtered layers available so their categories can be restored."""
         return tuple(layer for layer in self.layers.values() if isinstance(layer, BandLayer))
-
-    @property
-    def shade(self):
-        """First interval mesh behind the data, if present."""
-        return next(
-            (layer.graphic for layer in self.interval_layers if layer is not self.primary), None
-        )
 
     @property
     def jump_targets(self):
@@ -619,11 +608,8 @@ class Panel(View):
         heat = self.heatmap
         return Hover(t, row, heat.cell_at(t, row) if heat else None)
 
-    def describe(self, t, row):
-        """One time and value per trace, plus the original metadata and bands."""
-        return self.describe_hover(self.hover_at(t, row), self.samples_at(t, row))
-
     def describe_hover(self, hover, samples, focus=None, event=None):
+        """One time and value per trace, plus the original metadata and bands."""
         t, row, cell = hover
         info = []
         if self.primary.enabled and self.primary not in samples:

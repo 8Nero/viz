@@ -17,6 +17,7 @@ import pytest
 
 import viz
 from tests._offscreen import (
+    FakeReader,
     click,
     drag,
     draw,
@@ -25,8 +26,11 @@ from tests._offscreen import (
     open_viewer,
     pending_read,
     point,
+    rgb,
     send,
+    shade,
     sliders,
+    strike,
 )
 from viz.adapters import Track
 from viz.reductions import Abandoned, Window
@@ -323,15 +327,6 @@ def test_backspace_returns_through_jumps_and_fits_the_traces_again():
         assert (viewer.center, scale.gain, scale.locked, scale.span) == (5, 1, False, quiet)
 
 
-def strike(viewer, key, *characters, modifiers=()):
-    """What a window sends for a key: its place on a US keyboard, then what it types."""
-    canvas = viewer.figure.canvas
-    canvas.submit_event({"event_type": "key_down", "key": key, "modifiers": modifiers})
-    for character in characters:
-        canvas.submit_event({"event_type": "char", "data": character, "modifiers": modifiers})
-    send(viewer, "key_up", key=key)
-
-
 def test_printable_shortcuts_follow_the_typed_character():
     with open_viewer({"signal": nap.Tsd(t=[0, 10], d=[0, 1])}, center=5, span=2) as viewer:
         draw(viewer)
@@ -499,8 +494,7 @@ def test_bar_scrubs_and_takes_exact_times(widgets):
         # Punctuation reaches viz even while ImGui has the keyboard.
         send(viewer, "key_down", key=".")
         assert viewer.center == pytest.approx(start + 12 * pixel, abs=1e-9)
-        send(viewer, "key_down", key="Enter")
-        send(viewer, "key_up", key="Enter")
+        strike(viewer, "Enter")
         assert viewer.center == 18000.0004
 
 
@@ -586,8 +580,7 @@ def test_typed_time_must_be_finite(widgets, text):
         draw(viewer)  # the field takes the keyboard one frame after it opens
         for char in text:
             send(viewer, "char", data=char)
-        send(viewer, "key_down", key="Enter")
-        send(viewer, "key_up", key="Enter")
+        strike(viewer, "Enter")
         assert viewer.center == 4 and not viewer.controls.transport._editing
 
 
@@ -612,7 +605,7 @@ def test_a_failed_draw_is_logged_once_and_the_next_one_works(monkeypatch, caplog
                 canvas.draw()
             message = np.asarray(canvas.draw())[26:50, :, :3].astype(int)
         assert viewer.error == "RuntimeError · broken"
-        red = list(bytes.fromhex(viewer.palette.error[1:]))
+        red = rgb(viewer.palette.error)
         assert (abs(message - red).max(axis=2) < 30).sum() > 50  # whichever part failed
         assert [r.name for r in caplog.records] == ["viz.viewer"]
         caplog.clear()  # expected here, while the fixture fails on any other
@@ -680,7 +673,7 @@ def red(viewer, panel):
     """How many rows of pixels in this view hold text in the color of errors."""
     left, top, width, height = map(int, panel.subplot.viewport.rect)
     image = np.asarray(viewer.figure.canvas.draw())[top : top + height, left : left + width]
-    color = list(bytes.fromhex(viewer.palette.error[1:]))
+    color = rgb(viewer.palette.error)
     close = abs(image[..., :3].astype(int) - color).max(axis=2) < 30
     assert not close[:, :5].any() and not close[:, -5:].any()  # the text ends inside the view
     return int(close.any(axis=1).sum())
@@ -965,8 +958,8 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
         signal, events, epochs = viewer.panels
         height = signal.subplot.viewport.rect[3]
         # The only interval set starts as bands behind the top plot, without a row.
-        assert signal.shade.indices.buffer.draw_range == (0, 2)
-        assert events.shade is None and not epochs.visible
+        assert shade(signal).indices.buffer.draw_range == (0, 2)
+        assert shade(events) is None and not epochs.visible
 
         x, y, width, tall = events.subplot.viewport.rect
         point(viewer, x + width / 2, y + tall / 2)
@@ -981,7 +974,7 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
         # Without a row, the interval set still takes jumps.
         viewer.seek(2, span=1)
         draw(viewer)
-        assert signal.shade.indices.buffer.draw_range == (0, 1)
+        assert shade(signal).indices.buffer.draw_range == (0, 1)
         press(viewer, "n")
         assert viewer.center == 5
 
@@ -1011,38 +1004,20 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
             draw(viewer)
             assert not reads
             assert events.graphic.data.buffer.draw_range == (0, 3)
-            np.testing.assert_array_equal(epochs.bands.ids, [0])
+            np.testing.assert_array_equal(epochs.primary.data.ids, [0])
             # The bands move to whichever plot of data is on top.
-            assert events.shade.visible and epochs.shade is None
+            assert shade(events).visible and shade(epochs) is None
             viewer.show("signal")
             draw(viewer)
-            assert signal.shade.visible and "epochs" not in events.layers
+            assert shade(signal).visible and "epochs" not in events.layers
             assert scene_sizes() == before and not reads
 
 
 @pytest.fixture
-def rgb_camera(monkeypatch, tmp_path):
-    requests = []
-
-    class Reader:
-        shape = (3, 12, 16, 3)
-        colorspace = "rgb24"
-        closed = False
-
-        def __getitem__(self, index):
-            requests.append(index)
-            ready = Future()
-            ready.set_result(np.full((1, 12, 16, 3), index, dtype=np.uint8))
-            return ready
-
-        def shutdown(self, wait):
-            self.closed = True
-
-    reader = Reader()
+def rgb_camera(monkeypatch, mp4_path):
+    reader = FakeReader((3, 12, 16, 3))
     monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: reader)
-    path = tmp_path / "camera.mp4"
-    path.touch()
-    yield path, requests
+    yield mp4_path, reader.requests
     assert reader.closed
 
 
@@ -1176,7 +1151,7 @@ def test_video_pose_skips_missing_points_and_incident_lines(rgb_camera):
             draw(v)
             image = v.figure.export_numpy()[: int(height), :, :3]
             for color in (v.palette.accent, v.palette.comparisons[0]):
-                assert np.any(np.all(image == list(bytes.fromhex(color[1:])), axis=2))
+                assert np.any(np.all(image == rgb(color), axis=2))
             x, y = int(width / 2), round(2.5 * height / 12)
             assert image[y - 2 : y + 3, x].any()
             assert not image[y + 5 :, x].any()  # no extra nose-to-tail line
@@ -1222,7 +1197,7 @@ def test_intervals_alone_and_coalesced_seeks():
         draw(viewer)
         assert requests == [5, 9.5]
         assert viewer.center == 9.5
-        np.testing.assert_array_equal(panel.bands.ids, [2])
+        np.testing.assert_array_equal(panel.primary.data.ids, [2])
         viewer.seek(7)
         draw(viewer)
         assert not panel.graphic.visible
@@ -1323,7 +1298,7 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
     }
     with open_viewer(inputs, center=5, span=10, units={"signal": "mV"}) as viewer:
         draw(viewer)
-        assert viewer.theme == "dark" and not viewer.scales
+        assert viewer.theme == "dark" and viewer.guides == "none"
         signal, events, epochs = viewer.panels
         assert signal.scale.center == pytest.approx(10, abs=0.001)
         assert signal.unit == "mV"
@@ -1335,12 +1310,12 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
             left, top, width, height = (round(v) for v in panel.subplot.viewport.rect)
             corner = np.asarray(canvas.draw())[top + height - 50 : top + height]
             # A selected interval's amber outline also has a bright red channel.
-            rgb = corner[:, left + width - 120 : left + width, :3]
-            return np.count_nonzero(np.all(rgb > 215, axis=2))
+            pixels = corner[:, left + width - 120 : left + width, :3]
+            return np.count_nonzero(np.all(pixels > 215, axis=2))
 
         assert not epochs.visible and not bar(signal) and not bar(events)
         press(viewer, "s")
-        assert viewer.scales
+        assert viewer.guides == "bars"
         for width in (940, 460):
             canvas.set_logical_size(width, 420)
             draw(viewer)
@@ -1363,7 +1338,7 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
         press(viewer, "t")
         assert np.asarray(canvas.draw())[40, 10, 0] < 60
         press(viewer, "s")
-        assert not viewer.scales and not any(map(bar, viewer.panels))
+        assert viewer.guides == "none" and not any(map(bar, viewer.panels))
         assert (viewer.center, viewer.span) == (5, 10)
 
 
@@ -1373,7 +1348,7 @@ def test_gain_targets_hovered_stack_and_reset_refits_both_panels():
         "raw": nap.TsdFrame(t=t, d=np.column_stack([t, -t])),
         "other": nap.Tsd(t=[0, 1, 2, 3], d=[0, 1, 0, 100]),
     }
-    with open_viewer(inputs, center=0.5, span=1, scales=True, theme="light") as viewer:
+    with open_viewer(inputs, center=0.5, span=1, guides="bars", theme="light") as viewer:
         draw(viewer)
         stack, other = viewer.panels
         opening = other.scale.spacing

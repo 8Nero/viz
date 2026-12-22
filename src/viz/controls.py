@@ -361,7 +361,7 @@ class Controls(ImguiWindow):
             viewer.loop = bounds
 
     def _scales(self):
-        self.viewer.scales = not self.viewer.scales
+        self.viewer.guides = "none" if self.viewer.guides == "bars" else "bars"
 
     def _axes(self):
         self.viewer.guides = "none" if self.viewer.guides == "axes" else "axes"
@@ -717,7 +717,7 @@ class Controls(ImguiWindow):
                 if rows:
                     inspect_panel(hovered, pointer, viewer.window, hit)
 
-        host = time_bar_host(panels, viewer.scales)
+        host = time_bar_host(panels, viewer.guides == "bars")
         over_key = False
         for panel in panels:
             panel.overlay(

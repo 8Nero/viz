@@ -47,7 +47,7 @@ N and P follow the pointed event row, then the selected interval layer. Anywhere
 
 Hold **Shift** to align a vertical guide across time plots. In a stack, the pointed row gets a thicker line. With overlaid lines, the closest line on screen is highlighted and its reading comes first. The amber dot marks the nearest original sample, which can be slightly to the side of the guide. A lone sample or event answers from up to 6 pixels away. The readout gives the original channel, sample time, value and metadata. Gaps and nonfinite samples leave that reading blank. Release Shift to clear the highlight.
 
-Hold **Shift** over a band to shade that epoch across all time plots, including the panel under the pointer. In a dedicated interval panel, the band also gets a bright outline. Over a camera, Shift shows the displayed frame number and timestamp.
+Hold **Shift** over a band to shade that epoch in its own color across all time plots, including the panel under the pointer. In a dedicated interval panel, the band also gets a bright outline. Where bands overlap, **Layers → Jump and loop** chooses which set answers. Over a camera, Shift shows the displayed frame number and timestamp.
 
 A lone interval set initially shades the first available data plot. With several sets, each starts in its own panel. See [layer placement](#layers-on-a-shared-timeline) to change this.
 
@@ -75,18 +75,18 @@ In Python, call `viewer.maximize(name)` on a visible view, `viewer.maximize()` t
 Choose **+ → Guides** or switch directly with the keyboard. Guides draw inside the panels. Switching modes preserves the plot size, time alignment, fitted ranges and interval positions.
 
 - **None** is the Python default. Shift still brings up a temporary amplitude bar for stacked traces.
-- **Scale bars** (**S**) show a duration such as 500 ms on the lowest data plot. A trace panel with a shared range has an amplitude bar in the lower right. Hold Shift over a stack to see the bar for one channel. The gallery starts in this mode.
+- **Scale bars** (**S**) show a duration such as 500 ms on the lowest data plot. A trace panel with a shared range has an amplitude bar in the lower right. The gallery starts in this mode.
 - **Boxed axes** (**A**) frame each time plot or trajectory. Time ticks line up across panels, with session seconds on the bottom plot. A single trace has numeric Y ticks that follow its fit and gain. A stack has one tick per channel labeled with its original ID, skipping ticks when space is tight. Trajectory ticks follow the spatial camera. Video stays clear.
 
-Press the active shortcut again to hide the guides. In Python, pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`. The older `scales=True` and `viewer.scales = True` select bars. An explicit `guides` argument takes precedence.
+Press the active shortcut again to hide the guides. In Python, pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`.
 
-![Boxed Lorenz projections above independently scaled x, y and z traces with the y sample highlighted](images/guides.png)
+![A boxed trajectory above time plots with aligned ticks, with one speed sample read under the pointer](images/guides.png)
 
 | Data | Reference |
 |---|---|
 | One trace | A vertical amplitude bar or numeric Y ticks. Values use the stored numbers and default to `a.u.` for unknown units. |
 | Stacked traces | With **Shared**, one corner bar applies to every channel. With **Per row**, hold Shift in bar mode to see the scale of one channel. In either mode, Shift shows the sample value. Alt-click a column in **Columns** to see its own numeric axis in boxed mode. |
-| Image | A gradient beside the panel name shows the shared color scale. Shift outlines a valid cell and highlights its row. |
+| Image | A gradient beside the panel name shows the shared color scale. Shift outlines a valid cell, highlights its row and reads the statistic, value and sample time or bin bounds. |
 | Events | An event exactly at the cursor is drawn over the line. Hold Shift to highlight the original unit's row and enlarge its nearest visible event. Silent rows keep their IDs. |
 | Intervals | An amber outline marks the band at the cursor. Shift-hover a band to read its ID, bounds, duration and metadata. |
 | Trajectory | An amber dot marks the current sample. Hold Shift to enlarge it and see its time, column labels and values. |
@@ -132,9 +132,9 @@ if __name__ == "__main__":
 
 ### Layers on a shared timeline
 
-Drag the **six-dot grip** from a single trace or interval panel to the center of a compatible plot. Release when **+ Add trace** or **+ Add bands** appears in teal. The grip adds the named source only. Dropping an existing hidden layer shows it again, and dropping automatic bands on their current plot pins them there.
+[Drag the grip](#panel-layout) of a single trace or interval panel to the middle of a compatible plot. Release when **+ Add trace** or **+ Add bands** appears. The grip adds the named source only. Dropping an existing hidden layer shows it again, and dropping automatic bands on their current plot pins them there.
 
-**Layers → Add layer** lists compatible sources, including hidden panels. The menu appears only when there is a source to add. To see why a drop is unavailable, drag the grip over the target.
+**Layers → Add layer** lists compatible sources, including hidden panels. The menu appears only when there is a source to add.
 
 [Preview a layer drop](images/layer-drop.png)
 
@@ -152,7 +152,7 @@ viewer.add_layer("licks", source="trials", kind="bands")
 viewer.group_intervals("trials", "choice")
 ```
 
-Click **trials** in the **raw** legend. Uncheck **Show on raw** to hide the bands there while keeping them on **licks**. Under **Filter across panels**, uncheck a choice to hide those trials everywhere, including during navigation. **Show all** restores the categories and leaves each panel's visibility setting alone.
+Click **trials** in the **raw** legend. Uncheck **Show on raw** to hide the bands there while keeping them on **licks**. Under **Filter across panels**, uncheck a choice to [filter those trials](#interval-categories) everywhere. Each panel keeps its own visibility setting.
 
 The first explicit placement of a lone interval set replaces automatic placement. Click **Pin here** beside the automatic layer to keep it on this plot before adding it elsewhere. Toggling or recoloring those bands also pins them. From then on, hiding a panel leaves other placements alone. Show the interval set from **+** to inspect it in a dedicated row. An automatic overlay shrinks to a strip while this row is open. Adding an existing placement a second time has no effect.
 
@@ -181,7 +181,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 
 - **Columns** lets you select a subset when the rows get too small. Alt-click a column to isolate it. In Python, pass original labels to `viewer.set_columns(name, columns)` or `viewer.set_heatmap(name, columns=columns)`. The first label goes at the top. **Sort by** applies a metadata order to the selection. Restore all columns with `viewer.set_columns(name)`. The menu distinguishes duplicate labels by position. Python selections require unambiguous labels.
 - **Cells** center on regular timestamps, meet halfway between neighbors and stop at support boundaries. A clock counts as regular when at least half of the time steps in and around the window are within half a step of their median, and a longer step leaves a gap. When samples are closer than a pixel or timestamps are irregular, each pixel-width bin covers a fixed interval of session time. The first and last bins use only samples inside the window. Duplicate timestamps contribute separately. Empty bins and channels with no finite values in a bin reveal the background. Zero has a color.
-- **Mean** averages finite samples per channel in each bin. Choose **RMS** for the root mean square when opposite signs would cancel. A single sample then shows its magnitude. Hold Shift to inspect the original label, metadata, statistic, value and sample time or bin bounds.
+- **Mean** averages finite samples per channel in each bin. Choose **RMS** for the root mean square when opposite signs would cancel. A single sample then shows its magnitude.
 - **Values** and **Colormap** sit together in panel settings. Click the gradient for direct access. Expand **Manual limits** to enter exact bounds. Automatic colors use a zero-centered Coolwarm scale when the values cross zero, and Viridis over their own range otherwise. **Fit visible values**, `viewer.refit(name)` or **R** clears manual limits and refits the range.
 
 Returning to **Image** through **View** restores that panel's statistic, palette and manual limits. With automatic limits, the first finite window after returning sets one range for all rows. It holds during playback, seeks and palette changes. Calling `viewer.set_heatmap(name)` directly uses the Python defaults for any omitted display settings.
@@ -192,9 +192,7 @@ For a fixed RMS range, use `viewer.set_heatmap("Image", statistic="rms", limits=
 
 In a `TsdFrame` panel, choose **View → Trajectory**. Click **X** or **Y** to choose a column. The first visit uses the first two unambiguous labels in source order. Choosing the other axis’s column swaps the pair. **View → Traces** or `viewer.set_traces(name)` restores the trace settings and layers. Returning through **View → Trajectory** restores this panel's axes, trail, reference and aspect setting.
 
-The [Lorenz example](../examples/lorenz.py) shows the last three seconds of a trajectory against the full simulation. Both dots mark the same sample. Blue bands behind the traces show when x is positive.
-
-![Two Lorenz projections above the three coordinates with shared interval bands.](images/lorenz.png)
+The [quickstart example](../examples/quickstart.py) draws the [last four seconds of a path](images/viewer-dark.png) over the path of the whole session. The dot marks the position at the cursor.
 
 For a frame with columns `x`, `y` and `z`, these calls add a single projection alongside the traces.
 
@@ -208,7 +206,7 @@ viewer.set_state_space("Path", "x", "z", reference=data.time_support, trail=3)
 - **Reference** adds a faint cloud from an optional `IntervalSet`. Pick an interval set from the session or pin the visible window. **Full support** reads both columns for the entire recording, as in the small example above. Use a shorter epoch for a large recording. The default skips the cloud.
 - **Equal aspect** keeps the same scale on both axes. Turn it off or pass `equal_aspect=False` for columns in different units.
 
-Drag or scroll over the trajectory to pan or zoom its camera. The camera holds its position during playback and seeks. Choose **Fit camera** or call `viewer.refit(name)` to fit just this trajectory and its reference at the current time. Press **R** to restore the opening time window and refit all views.
+Drag or scroll over the trajectory to pan or zoom its camera. The camera holds its position during playback and seeks. Choose **Fit camera** or call `viewer.refit(name)` to fit just this trajectory and its reference at the current time.
 
 Integer labels work too. For a frame with default columns, use `viewer.set_state_space("path", x=0, y=1)`. Sorting the trace rows leaves these labels unchanged.
 
@@ -243,19 +241,18 @@ viewer.sort_by("units", "order")
 viewer.color_by("units", "peak", palette="twilight", limits=(0, 2 * np.pi))
 ```
 
-For descending order, pass `descending=True`. Pass `None` as the field to restore source order or default colors. Without a palette or mode, `viewer.color_by` uses categorical colors. Existing calls with `mode="linear"` or `mode="cyclic"` alone still use the finite data range. When choosing a cyclic palette directly, pass `limits` for any period other than 0–2π.
+For descending order, pass `descending=True`. Pass `None` as the field to restore source order or default colors. Without a palette, `viewer.color_by` uses categorical colors. With a cyclic palette, pass `limits` for any period other than 0–2π.
 
 ### Interval categories
 
-Click an interval panel’s name or sliders to open its controls. For an overlay, click its name in the legend. The **categories** or **colors** item under **Layers** opens the same popup even when the bands are hidden.
+Open these controls from the interval panel or from an overlay's name in a legend. The **categories** or **colors** item under **Layers** opens the same popup even when the bands are hidden.
 
 - Give each epoch one label in an `IntervalSet` [metadata field](https://pynapple.org/generated/pynapple.IntervalSet.set_info.html). Viz selects `label` or `category` automatically when exactly one of those fields is present. Use **Category** to choose a different field for labels, colors and filtering. **None** clears the labels and preserves the metadata.
 - **View → Single row** shows all epochs together. **Rows by category** gives each visible category its own row in the same panel. Switching views keeps the current filters, colors and panel sizes.
-- **Shift-hover** a band or strip to shade its time span with its displayed color. The tint covers every visible time plot and clears when you release Shift or leave the band. Where bands overlap, **Layers → Jump and loop** gives the selected set priority.
 - **Category labels** shows the label where the full text fits. On a short or narrow panel the legend collapses to the panel name.
 - **Color by → Field** changes color independently. Try **location** to see where each action took place, or **Duration** to compare bout lengths. Pick a **Colormap** from the previews. Choose **Category** to restore the action colors.
 - **Filter** hides categories across all placements, including inspection, jumps and loops. The legend shows them in grey with a hollow dot. **Show all** restores them. Filtering keeps the original interval IDs. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
-- Right-click a band or image strip and choose **Fit interval** to frame its original bounds, even if part of it is offscreen. Press **Backspace** to go back.
+- Right-click a band or image strip and choose **Fit interval** to frame its original bounds, even if part of it is offscreen.
 
 To label and filter behavior bouts by action while coloring them by location, use separate fields.
 
@@ -406,7 +403,7 @@ Placements with the same source and view settings share one result and keep sepa
 
 | View | Data read and retained |
 |---|---|
-| Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. Dense bins keep extrema in time order. The trace scale subtracts the fitted midpoint before packing float64 values into float32 vertices. |
+| Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. The trace scale subtracts the fitted midpoint before packing float64 values into float32 vertices. |
 | Image | Selected columns in source order. The worker reduces dense windows in blocks and keeps bin values and validity for inspection. Each placement updates one RGBA image. |
 | Trajectory | Two original columns. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. |
 | Events | Each visible train or the merged `TsGroup` slice, with original IDs and duplicate timestamps. |
@@ -421,7 +418,7 @@ Version 0.1.2 has no decoder thread setting, so [video.py](../src/viz/video.py) 
 
 - **Play.** The worker requests changed frames together, then slices the time plots. If a previous frame is still decoding, the worker waits for the requested frame before advancing playback. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue.
 - **Scrub.** The plots move immediately, keeping loaded samples at their true times. A newer seek stops the worker from waiting for frames, and from reducing a window more than twice as long as the new one. Completed results still appear as you drag. Outside playback the signals of a seek never wait for a frame, and the first window appears before the movies open.
-- **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`. An amber border appears after 0.4 s.
+- **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`.
 - **Errors.** A source that cannot be read shows the reason in its own view, and its name in any other view that it overlays. If its own view is hidden, bring it back from the **+** menu to read the reason. Everything else goes on, including playback. The message stays until the source works again. The next seek or pause tries it once more. Playback does so after a second, or after ten times as long as the failed attempt took if that is longer. A movie that is damaged or has the wrong number of frames is not opened again, so correct it and open a new viewer. viz logs the first failure of a source and stays quiet until it works, while asyncvideo prints each frame that fails. An unexpected error while drawing appears at the top of the window until the next seek, and may pause playback.
 - **Loop.** Playback that reaches the end of the loop returns to its start. N and P move a loop around one interval along. Any other seek past that end leaves the loop set, and playback from there runs on to the end of the data. Playing from the end of the data starts over at the loop, or at the start without one.
 - **Rest.** fastplotlib redraws an ImGui figure on every tick. After one second with no input, playback or pending read, the figure drops from 60 to 20 frames per second. Any input restores the full rate, so the first frame after a rest can be up to 50 ms late.
@@ -441,4 +438,4 @@ Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run 
 
 The [offscreen fixture](../tests/conftest.py) selects the backend before fastplotlib loads and fails on logged drawing or input errors. Use [`open_viewer` and `draw`](../tests/_offscreen.py) to close figures reliably and wait for the requested window. `viewer.figure.canvas.draw()` includes ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
 
-For a desktop check, run `uv run --locked examples/lorenz.py`. In **x × y**, choose **View → Image**. Drag **Coordinates** above the image using the grip, then try **S**, **A**, **T** and **+**. Check that Shift brings the bar to the selected row, that gain updates its size, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from the **+** menu. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames with Shift. The offscreen suite cannot check native window focus, trackpad feel or display scaling.
+For a desktop check, run `uv run --locked examples/quickstart.py`. In **position**, choose **View → Image**. Drag **signals** above the image using the grip, then try **S**, **A**, **T** and **+**. Check that Shift brings the bar to the selected row, that gain updates its size, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from the **+** menu. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames with Shift. The offscreen suite cannot check native window focus, trackpad feel or display scaling.

@@ -1,13 +1,52 @@
-"""Shared draw loop and pointer helpers for offscreen rendering checks."""
+"""Shared draw loop, input helpers and a fake video reader for the test suite."""
 
+from concurrent.futures import Future
 from contextlib import contextmanager
 from threading import Event
 from time import monotonic, sleep
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 
 import viz
+
+
+class FakeReader:
+    """Answer each request with a flat image of its index, unless the test answers later."""
+
+    colorspace = "rgb24"
+    closed = False
+
+    def __init__(self, shape, instant=True):
+        self.shape, self.instant = shape, instant
+        self.requests, self.futures = [], {}
+
+    def __getitem__(self, index):
+        self.requests.append(index)
+        frame = self.futures[index] = Future()
+        if self.instant:
+            frame.set_result(np.full((1, *self.shape[1:]), index, dtype=np.uint8))
+        return frame
+
+    def shutdown(self, wait):
+        self.closed = True
+
+
+def rgb(color):
+    """The bytes of a #rrggbb theme color, to compare with rendered pixels."""
+    return list(bytes.fromhex(color[1:]))
+
+
+def shade(panel):
+    """The first interval mesh behind the data of a panel, or None."""
+    layers = (layer for layer in panel.interval_layers if layer is not panel.primary)
+    return next((layer.graphic for layer in layers), None)
+
+
+def describe(panel, t, row):
+    """The hover text of a panel at a time and a displayed row."""
+    return panel.describe_hover(panel.hover_at(t, row), panel.samples_at(t, row))
 
 
 def open_viewer(objects, **options):
@@ -82,6 +121,15 @@ def send(viewer, kind, **fields):
     canvas.submit_event({"event_type": kind, "modifiers": (), **fields})
     canvas._process_events()  # the offscreen canvas has no loop to flush them
     draw(viewer)
+
+
+def strike(viewer, key, *characters, modifiers=()):
+    """What a window sends for a key: its place on a US keyboard, then what it types."""
+    canvas = viewer.figure.canvas
+    canvas.submit_event({"event_type": "key_down", "key": key, "modifiers": modifiers})
+    for character in characters:
+        canvas.submit_event({"event_type": "char", "data": character, "modifiers": modifiers})
+    send(viewer, "key_up", key=key)
 
 
 def drag(viewer, y, first, *rest):

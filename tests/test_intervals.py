@@ -7,7 +7,18 @@ import pynapple as nap
 import pytest
 from imgui_bundle import imgui
 
-from tests._offscreen import click, draw, menu, open_viewer, point, right_click, send, sliders
+from tests._offscreen import (
+    click,
+    describe,
+    draw,
+    menu,
+    open_viewer,
+    point,
+    right_click,
+    send,
+    sliders,
+    strike,
+)
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -55,28 +66,26 @@ def test_two_interval_sets_share_time_but_navigate_independently(annotations):
     assert not v.cameras and not v.loader.decoders
     assert (v.start, v.center, v.stop, v.span) == (0, 300, 600, 600)
     assert sleep.lanes == 1 and behavior.lanes == 4
-    assert "stage   REM" in sleep.describe(300, 0)
-    assert "action   Rest" in behavior.describe(300, 0)
+    assert "stage   REM" in describe(sleep, 300, 0)
+    assert "action   Rest" in describe(behavior, 300, 0)
 
     # The same bout continues across the transition from REM to NREM.
     v.seek(300, span=60)
     draw(v)
-    np.testing.assert_array_equal(sleep.bands.ids, [2, 3, 4])
-    np.testing.assert_array_equal(behavior.bands.ids, [4])
-    np.testing.assert_allclose(behavior.bands.bounds, [[-30, 30]])
-    assert "location   Nest" in behavior.describe(320, 0)
+    np.testing.assert_array_equal(sleep.primary.data.ids, [2, 3, 4])
+    np.testing.assert_array_equal(behavior.primary.data.ids, [4])
+    np.testing.assert_allclose(behavior.primary.data.bounds, [[-30, 30]])
+    assert "location   Nest" in describe(behavior, 320, 0)
     point(v, y=100)
-    send(v, "key_down", key="n")
-    send(v, "key_up", key="n")
-    assert v.center == 318 and "stage   NREM" in sleep.describe(v.center, 0)
+    strike(v, "n")
+    assert v.center == 318 and "stage   NREM" in describe(sleep, v.center, 0)
     point(v, y=500)
-    send(v, "key_down", key="n")
-    send(v, "key_up", key="n")
-    assert v.center == 362 and "action   Explore" in behavior.describe(v.center, 0)
+    strike(v, "n")
+    assert v.center == 362 and "action   Explore" in describe(behavior, v.center, 0)
 
     v.seek(201, span=10)
     draw(v)
-    assert "stage   Wake" in sleep.describe(201, 0)
+    assert "stage   Wake" in describe(sleep, 201, 0)
     assert not behavior.graphic.visible and behavior.track.interval_at(201) is None
     assert behavior.track.neighbor(201, True) == 207
 
@@ -86,10 +95,10 @@ def test_category_and_filter_are_local_and_preserve_layout(annotations, widgets)
     stages, actions = sleep.track.groups, behavior.track.groups
     sizes = [p.subplot.viewport.rect for p in v.time_panels]
     assert stages.field == "stage" and actions.field == "action"
-    loaded = behavior.bands
+    loaded = behavior.primary.data
     sliders(v, widgets, "Color by", "Field", "location", y=500)
     assert behavior.interval_colors.categories.field == "location" and actions.field == "action"
-    assert stages.field == "stage" and behavior.bands is loaded
+    assert stages.field == "stage" and behavior.primary.data is loaded
     click(v, ((200, 100), (200, 100)))
     widgets.clear()
     sliders(v, widgets, "View", "Rows by category", y=100)
@@ -99,7 +108,7 @@ def test_category_and_filter_are_local_and_preserve_layout(annotations, widgets)
     assert sizes == [p.subplot.viewport.rect for p in v.time_panels]
     assert len(stages.starts) == 4
     assert sleep.track.interval_at(300) is None
-    assert actions.shown.all() and behavior.bands is loaded
+    assert actions.shown.all() and behavior.primary.data is loaded
     assert behavior.track.interval_at(300) == pytest.approx((264, 362 - 1e-6))
     menu(v, widgets, "Show all")
     assert stages.shown.all() and sleep.lanes == 3
@@ -110,8 +119,8 @@ def test_category_and_filter_are_local_and_preserve_layout(annotations, widgets)
     assert behavior.track.groups.names == ("Arena", "Nest", "Feeder")
     assert behavior.interval_colors.categories is None and behavior.lanes == 3
     assert behavior.track.groups.field == "location"
-    assert "action   Rest" in behavior.describe(300, 0)
-    assert "location   Nest" in behavior.describe(300, 0)
+    assert "action   Rest" in describe(behavior, 300, 0)
+    assert "location   Nest" in describe(behavior, 300, 0)
     sliders(v, widgets, "Category", "action", y=500)
     assert behavior.track.groups.field == "action" and stages.field == "stage"
     assert sizes == [p.subplot.viewport.rect for p in v.time_panels]
@@ -134,7 +143,7 @@ def test_interval_labels_and_legend_follow_available_space(annotations, widgets)
     sliders(v, widgets, "Category labels")
     assert not layer.show_labels and behavior.primary.show_labels
     assert not read_text()[1]
-    assert "#3" in sleep.describe(300, 0)
+    assert "#3" in describe(sleep, 300, 0)
 
     # Drag the divider up, then restore the full key without resetting the labels.
     y = behavior.subplot.frame.rect[1]
@@ -191,5 +200,5 @@ def test_fit_uses_the_pointed_row_and_original_bounds(annotations, widgets):
     assert v.center == pytest.approx((start + end) / 2)
     assert v.span == pytest.approx(1.16 * (end - start))
     assert sleep.track.interval_at(v.center) is not None
-    assert "#4" in behavior.describe(300, 0)
-    assert "·   98 s" in behavior.describe(300, 0)
+    assert "#4" in describe(behavior, 300, 0)
+    assert "·   98 s" in describe(behavior, 300, 0)

@@ -8,6 +8,7 @@ from imgui_bundle import imgui
 import viz
 from tests._offscreen import (
     click,
+    describe,
     drag,
     draw,
     menu,
@@ -104,8 +105,8 @@ def test_filtered_raster_preserves_ids_colors_sorting_and_events(sources, probe)
         draw(v)
         assert v.selected_contacts(probe) == (20, 40)
         assert list(a.labels) == ["d", "c"] and list(b.labels) == [35, 8, 21]
-        assert "LFP d" in a.describe(1, 0) and "8 a.u." in a.describe(1, 0)
-        assert "Units 21" in b.describe(1, 2)
+        assert "LFP d" in describe(a, 1, 0) and "8 a.u." in describe(a, 1, 0)
+        assert "Units 21" in describe(b, 1, 2)
         assert b.primary.data.xy[:, 0].tolist() == [-1, 0, 0, 0, 0.5, 1]
         rows = -b.primary.data.xy[:, 1].astype(int)
         assert set(rows) == {1, 3}

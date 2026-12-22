@@ -6,7 +6,17 @@ import numpy as np
 import pytest
 
 import proto
-from tests._offscreen import closing_viewer, drag, draw, log_reads, menu, right_click, sliders
+from tests._offscreen import (
+    closing_viewer,
+    describe,
+    drag,
+    draw,
+    log_reads,
+    menu,
+    right_click,
+    shade,
+    sliders,
+)
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -41,7 +51,7 @@ def test_ibl_camera_layout_keeps_frames_and_licks(session, widgets):
     sliders(session, widgets, "Layout", "Spatial views below", x=150)
     assert events.subplot.frame.rect[1] == 0
     assert session.frame_indices == frames and events.primary.data is licks
-    assert events.shade.visible and session.window == window and not reads
+    assert shade(events).visible and session.window == window and not reads
 
 
 @pytest.mark.parametrize("session", ["ibl"], indirect=True)
@@ -52,10 +62,10 @@ def test_ibl_three_cameras_and_trial_clock(session, widgets):
     session.hide("trials")
     draw(session)
     assert not events.layers["trials"].strip
-    assert events.shade.indices.buffer.draw_range == (0, 4) and not trials.visible
+    assert shade(events).indices.buffer.draw_range == (0, 4) and not trials.visible
     session.show("trials")
     draw(session)
-    np.testing.assert_array_equal(trials.bands.ids, [0, 1, 2, 3])
+    np.testing.assert_array_equal(trials.primary.data.ids, [0, 1, 2, 3])
     assert trials.lanes == 1 and trials.track.groups is None
     epochs = trials.track.source
     assert len(epochs) == 569 and not len(epochs.metadata_columns)
@@ -74,14 +84,14 @@ def test_ibl_three_cameras_and_trial_clock(session, widgets):
     menu(session, widgets, "Fit interval")
     assert session.center == pytest.approx(epochs.values[0].mean())
     assert session.frame_indices == {"left": 538, "body": 267, "right": 1346}
-    assert trials.bands is events.layers["trials"].data
+    assert trials.primary.data is events.layers["trials"].data
 
     session.seek(19, span=0.4)
     draw(session)
     assert not trials.graphic.visible
     session.seek(19, span=36)
     draw(session)
-    assert trials.graphic.indices.buffer.draw_range[1] == len(trials.bands.ids) > 4
+    assert trials.graphic.indices.buffer.draw_range[1] == len(trials.primary.data.ids) > 4
     # Fixture teardown closes the window with a distant seek in flight.
     session.seek(6000)
     session.figure.canvas.draw()
@@ -94,7 +104,7 @@ def test_head_direction_video_ends_early(session):
     metadata = units.track.source.metadata
     assert list(units.labels) == list(metadata.sort_values("order", kind="stable").index)
     assert units.mapping.field == "peak" and units.mapping.limits == (0, 2 * np.pi)
-    assert f"units {units.labels[0]}" in units.describe(15, 0)
+    assert f"units {units.labels[0]}" in describe(units, 15, 0)
     state = manifold.state
     assert state.reference.data.buffer.draw_range == (0, 11952)
     assert state.graphic.data.buffer.draw_range == (0, 100)
@@ -157,7 +167,7 @@ def test_dlc_reuses_texture_and_pose_graphics(session, widgets):
 def test_lfp_native_and_wide_windows(session):
     panel = session.panels[0]
     assert len(panel.labels) == 16
-    assert "channel   10" in panel.describe(600.5, 10)
+    assert "channel   10" in describe(panel, 600.5, 10)
     assert not np.array_equal(panel.row_colors[0], panel.row_colors[10])
     # 1,251 inclusive samples plus a NaN separator for each channel.
     assert panel.graphic.data.buffer.draw_range == (0, 16 * 1252)
@@ -172,7 +182,7 @@ def test_lfp_native_and_wide_windows(session):
     draw(session)
     heatmap = panel.heatmap
     assert heatmap.data.times is None and heatmap.data.limits[0] >= 0
-    assert "RMS" in panel.describe(600.5, 10) and "channel   10" in panel.describe(600.5, 10)
+    assert "RMS" in describe(panel, 600.5, 10) and "channel   10" in describe(panel, 600.5, 10)
     assert session.window == window
     texture = panel.graphic.data
     session.seek(600.5, span=1)

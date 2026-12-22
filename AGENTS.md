@@ -9,12 +9,12 @@ From the repository root, use Python 3.12+ and uv.
 ```sh
 uv sync --locked
 uv run --locked pytest -q -rs
-uv run --locked examples/lorenz.py
+uv run --locked examples/quickstart.py
 ```
 
 Use synthetic data for [examples](examples/README.md) and regression tests. Gallery tests skip missing [recordings](tests/data/README.md) individually. Keep presets in [proto.py](proto.py) and loaders in [tests/data/gallery.py](tests/data/gallery.py). Run a prepared session with `uv run --locked proto.py ibl`.
 
-For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)`](tests/_offscreen.py) to wait for the requested window. In standalone checks, set `RENDERCANVAS_FORCE_OFFSCREEN=1` before importing fastplotlib. `figure.canvas.draw()` includes ImGui. `figure.export_numpy()` captures scene graphics alone. See [testing](docs/viewer.md#testing) for CPU-only and desktop checks.
+For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)`](tests/_offscreen.py) to wait for the requested window. In standalone checks, set `RENDERCANVAS_FORCE_OFFSCREEN=1` before importing fastplotlib. See [testing](docs/viewer.md#testing) for image captures, CPU-only runs and desktop checks.
 
 ## Where changes belong
 

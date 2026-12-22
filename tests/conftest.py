@@ -6,6 +6,14 @@ import pytest
 
 
 @pytest.fixture
+def mp4_path(tmp_path):
+    """An empty file. A Video only checks that its path exists until a frame is needed."""
+    path = tmp_path / "camera.mp4"
+    path.touch()
+    return path
+
+
+@pytest.fixture
 def widgets(monkeypatch):
     """Record the real hit target of each widget by label, whatever the font or layout."""
     from imgui_bundle import imgui

@@ -4,7 +4,17 @@ import numpy as np
 import pynapple as nap
 import pytest
 
-from tests._offscreen import drag, draw, open_viewer, pending_read, send, sliders
+from tests._offscreen import (
+    drag,
+    draw,
+    open_viewer,
+    pending_read,
+    rgb,
+    send,
+    shade,
+    sliders,
+    strike,
+)
 from viz.adapters import StateReader
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -27,14 +37,14 @@ def test_switching_preserves_time_trace_settings_and_band_placement(features):
     ) as v:
         a, b, _ = v.panels
         v.sort_by("a", "rank")
-        v.color_by("a", "rank", mode="cyclic")
+        v.color_by("a", "rank", palette="phase", limits=(0, 2))
         v.set_scale("a", "independent")
         draw(v)
         traces = a.graphic
-        assert a.state is None and a.shade.visible
+        assert a.state is None and shade(a).visible
         v.set_state_space("a", "third", "first")
         draw(v)
-        assert v.time_panels == [b] and b.shade.visible and a.shade is None
+        assert v.time_panels == [b] and shade(b).visible and shade(a) is None
         assert b.primary.data is not a.state.data
         assert not traces.visible and a.subplot.camera.maintain_aspect
         assert a.state.data.current == (3, -3, 3)
@@ -47,7 +57,7 @@ def test_switching_preserves_time_trace_settings_and_band_placement(features):
             v.set_state_space("a", 0, "third")
         v.set_traces("a")
         draw(v)
-        assert a.graphic is traces and traces.visible and a.shade.visible
+        assert a.graphic is traces and traces.visible and shade(a).visible
         assert not a.subplot.controller.enabled and not a.subplot.camera.maintain_aspect
         assert list(a.labels) == ["second", "third", "first"]
         assert a.scale.independent and a.mapping.field == "rank"
@@ -83,7 +93,7 @@ def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
         panel, epochs = v.panels
         v.set_state_space("features", 0, 1, reference=frame.time_support, equal_aspect=False)
         draw(v)
-        assert epochs.visible and panel.shade is None
+        assert epochs.visible and shade(panel) is None
         area = panel.subplot
         ranges = area.x_range, area.y_range
         assert np.ptp(ranges[0]) / np.ptp(ranges[1]) == pytest.approx(1000)
@@ -99,7 +109,7 @@ def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
         assert not v.playing and (area.x_range, area.y_range) == ranges
         v.set_traces("features")
         draw(v)
-        assert not epochs.visible and panel.shade.visible
+        assert not epochs.visible and shade(panel).visible
 
 
 def test_menu_restores_trajectory_settings_and_fits_just_this_camera(features, widgets):
@@ -138,7 +148,7 @@ def test_export_has_equal_aspect_no_bridge_or_time_cursor_and_a_marker():
     frame = nap.TsdFrame(
         t=[0, 2, 6, 8], d=[[-4, -4], [-2, -2], [2, 2], [4, 4]], time_support=support
     )
-    with open_viewer({"xy": frame}, center=4, span=8, scales=True) as v:
+    with open_viewer({"xy": frame}, center=4, span=8, guides="bars") as v:
         v.set_state_space("xy", 0, 1)
         draw(v)
         panel = v.views["xy"]
@@ -147,7 +157,7 @@ def test_export_has_equal_aspect_no_bridge_or_time_cursor_and_a_marker():
         _, _, w, h = area.viewport.rect
         assert np.ptp(area.x_range) / w == pytest.approx(np.ptp(area.y_range) / h)
         assert not state.marker.visible and not v.time_panels
-        surface = list(bytes.fromhex(v.palette.surface[1:]))
+        surface = rgb(v.palette.surface)
         for image in (v.figure.export_numpy(), v.figure.canvas.draw()):
             middle = np.asarray(image)[int(h / 2) - 10 : int(h / 2) + 10, :, :3]
             assert np.all(middle == surface)
@@ -162,7 +172,7 @@ def test_export_has_equal_aspect_no_bridge_or_time_cursor_and_a_marker():
             assert state.graphics == graphics
             image = v.figure.export_numpy()[:, :, :3]
             for color in (v.palette.accent, v.palette.trace):
-                assert np.any(np.all(image == list(bytes.fromhex(color[1:])), axis=2))
+                assert np.any(np.all(image == rgb(color), axis=2))
         v.seek(5, span=0.01)
         draw(v)
         assert not any(g.visible for g in state.graphics)
@@ -256,8 +266,7 @@ def test_corner_and_spatial_gestures_leave_the_clock_alone(features, widgets):
         assert (v.center, v.span) == (4.5, 4)
         v.seek(8, span=2)
         draw(v)
-        send(v, "key_down", key="r")
-        send(v, "key_up", key="r")
+        strike(v, "r")
         assert (v.center, v.span) == (4.5, 4)
         assert (camera.local.x, camera.width) == pytest.approx((x, width))
         assert not camera.maintain_aspect and state.reader.columns == ("third", "second")
