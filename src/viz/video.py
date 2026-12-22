@@ -87,6 +87,7 @@ class Decoder:
         self.reader = None
         self.inflight = None
         self.wanted = None
+        self.broken = None  # why the movie did not open, unless another try may work
 
     def want(self, index):
         self.wanted = index
@@ -94,21 +95,32 @@ class Decoder:
             self._start(index)
 
     def _start(self, index):
+        if self.broken is not None:
+            raise self.broken
         if self.reader is None:
-            from asyncvideo import AsyncVideoReader, vr_async
-
-            # A version without this name still opens movies, but decodes them on one core.
-            read = getattr(vr_async, "_reader_process", None)
-            read = read.args[0] if isinstance(read, partial) else read  # wrapped before
-            vr_async._reader_process = partial(_threaded, read)
-            # Don't send the timestamps. That would block here until the new process has
-            # imported the main script and can read them.
-            self.reader = AsyncVideoReader(self.video.path, mp_context="spawn", buffer_size=30)
-            count, times = self.reader.shape[0], len(self.video.t)
-            if count != times:
-                self.close()
-                raise ValueError(f"{self.video.path} has {count} frames but {times} timestamps")
+            try:
+                self._open()
+            except OSError:
+                raise  # the file may come back, for example on a network drive
+            except Exception as exc:
+                self.broken = exc
+                raise
         self.inflight = index, self.reader[index]
+
+    def _open(self):
+        from asyncvideo import AsyncVideoReader, vr_async
+
+        # A version without this name still opens movies, but decodes them on one core.
+        read = getattr(vr_async, "_reader_process", None)
+        read = read.args[0] if isinstance(read, partial) else read  # wrapped before
+        vr_async._reader_process = partial(_threaded, read)
+        # Don't send the timestamps. That would block here until the new process has
+        # imported the main script and can read them.
+        self.reader = AsyncVideoReader(self.video.path, mp_context="spawn", buffer_size=30)
+        count, times = self.reader.shape[0], len(self.video.t)
+        if count != times:
+            self.close()
+            raise ValueError(f"{self.video.path} has {count} frames but {times} timestamps")
 
     def take(self, cancelled, wait):
         """Return (index, pixels, pose) for the completed decode, else None."""
@@ -117,7 +129,11 @@ class Decoder:
         index, future = self.inflight
         # Never cancel the Future directly or wait indefinitely for a dead worker.
         deadline = monotonic() + 30
+        process = getattr(self.reader, "_worker", None)
         while not future.done():
+            if process is not None and not process.is_alive():
+                self.close()  # asyncvideo would never answer
+                raise RuntimeError(f"The process that reads {self.video.path.name} has ended")
             if not wait or cancelled.is_set():
                 return None
             if monotonic() > deadline:
@@ -126,7 +142,13 @@ class Decoder:
             wait_for([future], timeout=0.02)
 
         self.inflight = None
-        frames = future.result()
+        try:
+            frames = future.result()
+        except Exception:
+            if self.wanted == index:
+                raise
+            self._start(self.wanted)  # nobody needs the frame that failed any more
+            return self.take(cancelled, wait)  # but report a movie that keeps failing
         if self.wanted is not None and self.wanted != index:
             self._start(self.wanted)
         # A newer seek may already be in flight. Pair the pose with this frame.

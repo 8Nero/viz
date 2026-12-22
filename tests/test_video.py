@@ -4,6 +4,7 @@ from concurrent.futures import Future
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import av
 import numpy as np
@@ -119,7 +120,14 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
         def shutdown(self, wait):
             pass
 
-    monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: Reader())
+    opened = 0
+
+    def open_reader(*args, **kwargs):
+        nonlocal opened
+        opened += 1
+        return Reader()
+
+    monkeypatch.setattr("asyncvideo.AsyncVideoReader", open_reader)
     path = tmp_path / "camera.mp4"
     path.touch()
     times = np.arange(5.0)
@@ -140,5 +148,43 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
     assert not len(lines)
     assert list(futures) == [1, 3]  # the latest position starts as soon as 1 is taken
 
-    with pytest.raises(ValueError, match="5 frames but 4 timestamps"):
-        Decoder(Video(path, t=times[:4])).want(0)
+    # A damaged frame matters only while it is the wanted one.
+    decoder.want(2)
+    futures[3].set_exception(RuntimeError("damaged"))
+    assert decoder.take(idle, wait=False) is None and list(futures) == [1, 3, 2]
+    futures[2].set_exception(RuntimeError("damaged"))
+    with pytest.raises(RuntimeError, match="damaged"):
+        decoder.take(idle, wait=False)
+
+    # Playback has always moved on when a frame fails, yet a damaged movie is reported.
+    damaged = Future()
+    damaged.set_exception(RuntimeError("damaged"))
+    with monkeypatch.context() as patch:
+        patch.setattr(Reader, "__getitem__", lambda *_: damaged)
+        decoder.want(0)
+        decoder.want(1)
+        with pytest.raises(RuntimeError, match="damaged"):
+            decoder.take(idle, wait=True)
+
+    # asyncvideo never answers once its process has ended. The next try starts another.
+    decoder.reader._worker = SimpleNamespace(is_alive=lambda: False)
+    decoder.want(4)
+    with pytest.raises(RuntimeError, match="camera.mp4 has ended"):
+        decoder.take(idle, wait=True)
+    decoder.want(4)
+    assert opened == 2 and decoder.take(idle, wait=False) is None
+
+    decoder = Decoder(Video(path, t=times[:4]))
+    for _ in range(2):
+        with pytest.raises(ValueError, match="5 frames but 4 timestamps"):
+            decoder.want(0)
+    assert opened == 3  # another try would fail the same way
+
+    # A file that was away can come back.
+    decoder = Decoder(Video(path, t=times))
+    with monkeypatch.context() as patch:
+        patch.setattr("asyncvideo.AsyncVideoReader", Mock(side_effect=FileNotFoundError))
+        with pytest.raises(FileNotFoundError):
+            decoder.want(0)
+    decoder.want(0)
+    assert opened == 4

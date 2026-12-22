@@ -638,6 +638,319 @@ def test_a_failed_draw_is_logged_once_and_the_next_one_works(monkeypatch, caplog
         viewer.close()
 
 
+def settle(viewer, done=lambda: True):
+    """Draw until the window has loaded, whether or not every source could be read."""
+    for _ in range(500):
+        viewer.figure.canvas.draw()
+        if viewer._pending is None and viewer._loaded == viewer.window and done():
+            return
+        if viewer._pending is not None:
+            viewer._pending.exception(timeout=5)
+    pytest.fail("Window never finished loading")
+
+
+@pytest.fixture
+def failing(monkeypatch):
+    """A healthy trace above a larger one whose reads fail while broken is set. Log those."""
+    t = np.arange(0, 100, 0.01)
+    signals = {"good": nap.Tsd(t=t, d=np.sin(t)), "bad": nap.Tsd(t=t, d=5 * np.sin(t))}
+    viewer = viz.show(signals, center=50, span=10)
+    broken, reads, read = Event(), [], viewer.tracks[1].read
+    gone = OSError("disk gone")  # one object, as for a movie that is not opened again
+
+    def fail(window):
+        reads.append(window.center)
+        if broken.is_set():
+            raise gone
+        return read(window)
+
+    viewer.tracks[1].read = fail
+    yield viewer, broken, reads
+    viewer.close()
+
+
+def red(viewer, panel):
+    """How many rows of pixels in this view hold text in the color of errors."""
+    left, top, width, height = map(int, panel.subplot.viewport.rect)
+    image = np.asarray(viewer.figure.canvas.draw())[top : top + height, left : left + width]
+    color = list(bytes.fromhex(viewer.palette.error[1:]))
+    close = abs(image[..., :3].astype(int) - color).max(axis=2) < 30
+    assert not close[:, :5].any() and not close[:, -5:].any()  # the text ends inside the view
+    return int(close.any(axis=1).sum())
+
+
+def logged(caplog):
+    """Names of the sources that the log says could not be read, then forget them."""
+    names = [record.args[0] for record in caplog.records]
+    caplog.clear()  # expected here, while the fixture fails on any other
+    return names
+
+
+def test_a_failed_read_stays_in_its_view_until_a_seek_works(failing, caplog, monkeypatch):
+    viewer, broken, reads = failing
+    monkeypatch.setattr("viz.viewer.REST", (0, 0))  # only playback tries again by itself
+    good, bad = viewer.panels
+    viewer.add_layer("good", source="bad")
+    draw(viewer)
+    ranges = good.scale.span, bad.scale.span
+    broken.set()
+    for center in (20, 30, viewer.stop):
+        viewer.seek(center)
+        assert viewer.error is None  # not known for this window yet
+        settle(viewer)
+        assert viewer.error == "bad: OSError · disk gone"
+        assert viewer.problem(bad) == "OSError · disk gone"  # below its own name
+        assert viewer.problem(good) == "bad: OSError"  # short, above healthy data
+        assert good.graphic.visible and not bad.graphic.visible and red(viewer, bad)
+        assert (good.scale.span, bad.scale.span) == ranges
+    count = len(reads)
+    settle(viewer)
+    assert len(reads) == count  # at rest, nothing is read again
+    viewer.remove_layer("good", "bad")
+    settle(viewer)
+    assert viewer.problem(good) is None and not red(viewer, good)
+    viewer.hide("bad")
+    assert viewer.error is None
+    viewer.show("bad")
+    assert logged(caplog) == ["bad"]  # once
+    broken.clear()
+    viewer.seek(41)
+    draw(viewer)
+    assert bad.graphic.visible and viewer.problem(bad) is None and not red(viewer, bad)
+    assert bad.scale.span == ranges[1]
+    broken.set()
+    viewer.seek(42)
+    settle(viewer)
+    assert logged(caplog) == ["bad"]
+
+
+def test_a_failed_read_does_not_keep_the_window_of_the_others(failing, caplog):
+    viewer, broken, _ = failing
+    draw(viewer)
+    broken.set()
+    viewer.seek(20)
+    settle(viewer)
+    window = weakref.ref(viewer.panels[0].primary.data)
+    gc.disable()  # a traceback and its frames form a cycle, which would wait for this
+    try:
+        viewer.seek(30)
+        settle(viewer)
+        assert window() is None
+    finally:
+        gc.enable()
+    logged(caplog)
+
+
+def test_an_error_belongs_to_the_read_that_the_view_needs(caplog):
+    t = np.arange(0, 10, 0.1)
+    frame = nap.TsdFrame(t=t, d=np.column_stack((np.cos(t), np.sin(t))))
+    viewer = viz.show({"raw": frame, "copy": frame}, center=5, span=4)
+    try:
+        viewer.hide("raw")  # one object under two names, of which one is on screen
+        draw(viewer)
+        copy = viewer.views["copy"]
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("viz.adapters._read_heatmap", Mock(side_effect=OSError("disk gone")))
+            for columns in ([0], [0, 1]):
+                viewer.set_columns("copy", columns)
+                viewer.set_heatmap("copy")
+                settle(viewer)
+                assert viewer.error == "copy: OSError · disk gone"
+            assert logged(caplog) == ["raw"]  # once for both choices of columns
+            viewer.set_traces("copy")
+            settle(viewer)
+            assert viewer.error is None and copy.graphic.visible
+        viewer.set_heatmap("copy")  # not read since, so the old error says nothing
+        draw(viewer)
+        assert viewer.problem(copy) is None and copy.primary.data is not None
+    finally:
+        viewer.close()
+
+
+def test_playback_goes_on_past_a_failed_read_and_tries_it_again(failing, caplog, monkeypatch):
+    viewer, broken, reads = failing
+    good, bad = viewer.panels
+
+    def advance():
+        for _ in range(6):
+            viewer.figure.canvas.draw()
+            if viewer._pending is not None:
+                viewer._pending.exception(timeout=5)
+
+    draw(viewer)
+    broken.set()
+    monkeypatch.setattr("viz.viewer.REST", (1e9, 0))
+    viewer.seek(20)
+    viewer.play()
+    advance()
+    assert viewer.error == "bad: OSError · disk gone" and red(viewer, bad)
+    reads.clear()
+    before = viewer._loaded.center
+    advance()
+    assert viewer.playing and viewer._loaded.center > before and good.graphic.visible
+    assert not reads and viewer.error  # the failed source rests, and its error stays
+    viewer.add_layer("bad", source="good")
+    with pending_read(viewer, viewer.tracks[0]):
+        # Nobody reads the failed source now, so its view does not say "Trying again…".
+        assert viewer.view_waiting(good) > 0 and viewer.view_waiting(bad) == 0
+    viewer.pause()
+    settle(viewer)
+    assert reads == [viewer.center]  # playback had passed over this window
+    monkeypatch.setattr("viz.viewer.REST", (0, 0))
+    viewer.play()
+    advance()
+    broken.clear()
+    advance()
+    assert viewer.playing and viewer.error is None and bad.graphic.visible
+    logged(caplog)
+
+
+@pytest.mark.parametrize("took, rest", [(0.01, 1), (0.2, 2)])
+def test_a_failed_source_rests_in_playback(failing, caplog, monkeypatch, took, rest):
+    viewer, _, _ = failing
+    draw(viewer)
+    now, ends = perf_counter(), []
+    monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
+
+    def fail(window):
+        nonlocal now
+        now += took
+        ends.append(now)
+        raise OSError("disk gone")
+
+    viewer.tracks[1].read = fail
+    viewer.play()
+    for _ in range(60):
+        now += 0.1  # the healthy source and the drawing take their time too
+        viewer.figure.canvas.draw()
+        viewer._pending.exception(timeout=5)
+    gaps = np.diff(ends) - took
+    assert len(gaps) > 1 and (gaps >= rest).all() and (gaps < rest + 0.35).all()
+    logged(caplog)
+
+
+def test_an_error_stays_while_a_slow_read_tries_again(failing, caplog):
+    viewer, broken, reads = failing
+    good, bad = viewer.panels
+    draw(viewer)
+    broken.set()
+    viewer.seek(19)
+    with pending_read(viewer, viewer.tracks[1]):
+        viewer.seek(20)
+    viewer.figure.canvas.draw()
+    assert viewer.problem(bad)  # a drag shows it before the last read is done
+    settle(viewer)
+    plain = red(viewer, bad)
+    viewer.seek(30)
+    with pending_read(viewer, viewer.tracks[1]):
+        assert viewer.error is None and red(viewer, bad) == plain
+        viewer._requested -= 1  # as if the read had been running for a second
+        assert red(viewer, bad) > plain  # Trying again…
+        viewer.seek(35)  # the read in flight fails for a window nobody wants any more
+    settle(viewer)
+    assert reads[-1] == 35 and viewer.error == "bad: OSError · disk gone"
+    logged(caplog)
+
+
+def test_a_long_error_wraps_inside_its_view_and_names_an_overlay(caplog):
+    t = np.linspace(0, 10, 101)
+    inputs = {
+        "left": nap.TsdFrame(t=t, d=np.column_stack((np.cos(t), np.sin(t)))),
+        "right": nap.TsdFrame(t=t, d=np.column_stack((np.cos(t), np.sin(t)))),
+        "epochs": nap.IntervalSet([1, 6], [3, 9]),
+        "events": nap.Ts(t=[1, 2, 3]),
+    }
+    inputs["same"] = inputs["rest"] = nap.IntervalSet([4], [5])  # one object, two names
+    viewer = viz.show(inputs, center=5, span=10)
+    long = "file read failed, filename = '/recordings/" + "session/" * 60 + "lfp.h5'"
+    try:
+        draw(viewer)
+        left, right, epochs, events, *_ = viewer.panels
+        viewer.set_state_space("left", 0, 1, reference=inputs["epochs"])
+        viewer.set_state_space("right", 0, 1)
+        assert left.subplot.viewport.rect[2] <= 640
+        for reader in (left.state.reader, viewer.tracks[2], *viewer.tracks[4:]):
+            reader.read = Mock(side_effect=OSError(long))
+        left.state.reader.read_reference = left.state.reader.read
+        for source in ("epochs", "rest"):
+            viewer.add_layer("events", source=source)
+        viewer.seek(6)
+        settle(viewer)
+        assert viewer.problem(left) == f"OSError · {long}"
+        assert viewer.problem(events) == "epochs: OSError, rest: OSError"
+        assert red(viewer, left) > 14 and red(viewer, events)  # more than one line
+        assert not red(viewer, right)
+        viewer.figure.canvas.set_logical_size(300, 400)
+        settle(viewer)
+        assert left.subplot.viewport.rect[2] <= 150 and red(viewer, left) > 40
+        assert sorted(logged(caplog)) == ["epochs", "left", "same"]
+    finally:
+        viewer.close()
+
+
+def test_a_viewer_closes_during_a_read_that_fails(failing):
+    viewer, broken, _ = failing
+    draw(viewer)
+    broken.set()
+    viewer.seek(20)
+    with pending_read(viewer, viewer.tracks[1]):
+        viewer.close()
+    viewer._worker.shutdown(wait=True)
+
+
+def test_a_broken_movie_leaves_the_signals_alone(rgb_camera, monkeypatch, caplog):
+    path, _ = rgb_camera
+    reader, late = asyncvideo.AsyncVideoReader(), Future()
+
+    def read(index, get=type(reader).__getitem__):
+        future = get(reader, index)
+        if index == 1:
+            future = Future()
+            future.set_exception(RuntimeError("damaged"))
+        return late if index == 2 else future
+
+    monkeypatch.setattr(type(reader), "__getitem__", lambda self, index: read(index))
+    camera, signal = viz.Video(path, t=[1, 1.5, 2]), nap.Tsd(t=[0, 3], d=[0, 1])
+    viewer = viz.show({"camera": camera, "signal": signal}, center=1, span=1)
+    try:
+        view = viewer.cameras["camera"]
+        with monkeypatch.context() as patch:
+            patch.setattr("asyncvideo.AsyncVideoReader", Mock(side_effect=OSError("away")))
+            settle(viewer, lambda: viewer.error)
+            assert viewer.error == "camera: OSError · away"
+            assert viewer.panels[0].graphic.visible
+        viewer.seek(1)
+        draw(viewer)
+        assert logged(caplog) == ["camera"]
+        viewer.seek(1.6)
+        settle(viewer, lambda: viewer.error)
+        assert viewer.error == "camera: RuntimeError · damaged" and red(viewer, view)
+        assert viewer.panels[0].graphic.visible and view.index == 0
+        # Back at the picture on screen, or outside the recording, nothing is missing.
+        for center in (1.1, 2.5):
+            viewer.seek(center)
+            settle(viewer)
+            assert viewer.problem(view) is None and not red(viewer, view)
+        viewer.seek(1.6)
+        settle(viewer, lambda: viewer.error)
+        plain = red(viewer, view)
+        viewer.seek(2)
+        for _ in range(9):
+            viewer.figure.canvas.draw()
+            if viewer._reading == {"camera"}:
+                break
+            viewer._pending.exception(timeout=5)  # the signals of this window
+        viewer._requested -= 1  # as if this frame had taken a second so far
+        assert red(viewer, view) > plain  # Trying again…
+        late.set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        settle(viewer, lambda: viewer.frame_indices["camera"] == 2)
+        assert viewer.error is None and not viewer._failures  # forgotten once it works
+        assert logged(caplog) == ["camera"]
+    finally:
+        viewer.close()
+        viewer._worker.shutdown(wait=True)
+
+
 def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
     from imgui_bundle import icons_fontawesome_6 as icons
 

@@ -9,10 +9,12 @@ from dataclasses import replace
 from itertools import pairwise
 from threading import Event
 from time import perf_counter
+from traceback import format_exc
 
 import numpy as np
 
 from .adapters import (
+    Abandoned,
     Categories,
     StateReader,
     Track,
@@ -37,6 +39,7 @@ logger = logging.getLogger(__name__)
 # fastplotlib redraws its ImGui figures on every tick, even when nothing has changed.
 FPS = 60.0  # its own cap, used while anything moves
 IDLE_FPS = 20.0  # once the clock, the loader and the user have rested for a second
+REST = 1.0, 10.0  # playback skips a failed source for 1 s, or 10 times its read if longer
 INPUT = "pointer_move", "pointer_down", "wheel", "key_down", "char", "resize"  # end a rest
 
 
@@ -67,16 +70,31 @@ def _read(requests, decoders, indices, window, cancelled, wait):
     A newer seek stops the wait for frames but keeps everything already done:
     the signals and any frame that has arrived are still drawn at their true times.
     Outside playback the signals never wait for a frame; it arrives with a later read.
+    A source that fails is reported by itself, so everything else still arrives.
     """
+    failures = {}  # message, seconds that the attempt took, and traceback
+
+    def attempt(source, call, *args):
+        start = perf_counter()
+        try:
+            return call(*args)
+        except Abandoned:
+            raise  # nobody waits for this window any more
+        except Exception as exc:
+            failures[source] = _describe(exc), perf_counter() - start, format_exc()
+            exc.with_traceback(None)  # its frames hold the samples of this window
+
     for name, index in indices.items():
-        decoders[name].want(index)
-    data = {key: read(window) for key, read in requests.items()}
-    frames = {}
-    for name in indices:
-        taken = decoders[name].take(cancelled, wait)
-        if taken is not None:
-            frames[name] = taken
-    return data, frames
+        attempt(name, decoders[name].want, index)
+    data = {key: attempt(key, read, window) for key, read in requests.items()}
+    frames = {name: attempt(name, decoders[name].take, cancelled, wait) for name in indices}
+    data = {key: result for key, result in data.items() if key not in failures}
+    frames = {name: taken for name, taken in frames.items() if taken is not None}
+    return data, frames, failures
+
+
+def _describe(exc):
+    return f"{type(exc).__name__} · {exc}"
 
 
 def frame_step(videos, center, forward):
@@ -172,6 +190,11 @@ class Viewer:
         self._past = deque(maxlen=50)  # time, zoom and loop of the views to go back to
         self._refit = None  # 'views' or 'ranges' to fit once the window has loaded
         self._results = {}  # shared window results and any explicit reference clouds
+        # Message of each source that failed, by read key or camera, until it works again.
+        # With it the time from which playback tries again, or zero for the next read.
+        self._failures = {}
+        self._logged = set()  # names of the sources that are in the log since they failed
+        self._fault = None  # an unexpected error while drawing
         self._reported = set()  # unexpected errors that are already in the log
         self._reading = set()
         self._anchor = None
@@ -690,8 +713,10 @@ class Viewer:
         configured = {key for p in self.panels for key in p.readers(enabled_only=False)}
         for key in self._results.keys() - configured:
             del self._results[key]
+        for key in self._failures.keys() - configured - self.cameras.keys():
+            del self._failures[key]
         for panel in self.panels:
-            panel.present(self._results, refresh)
+            panel.present(self._results, self._failures, refresh)
 
     def _relayout(self):
         self._place_automatic()
@@ -727,11 +752,10 @@ class Viewer:
             for key, read in panel.readers().items()
         }
 
-    def panel_waiting(self, panel):
-        """A camera or newly shown row should not mark an up-to-date plot as late."""
-        if self._pending is not None and not self._reading.isdisjoint(panel.readers()):
-            return self.waiting
-        return 0.0
+    def view_waiting(self, view):
+        """Seconds that this view has waited for its sources, or for those that failed."""
+        failed = {source for source, _, _ in self._failed(view)}
+        return 0.0 if self._reading.isdisjoint(failed or self._sources(view)) else self.waiting
 
     def overview(self, columns):
         """Recorded runs of the strip's pixel columns. Recompute only on resize."""
@@ -805,6 +829,49 @@ class Viewer:
         """Seconds that the read in flight has been pending, or zero."""
         return perf_counter() - self._requested if self._pending is not None else 0.0
 
+    def _sources(self, view):
+        """Read keys of a plot, or the key of a camera."""
+        if view in self.panels:
+            return view.readers()
+        return [key for key, camera in self.cameras.items() if camera is view]
+
+    def _source_name(self, source, view=None):
+        """The input behind a source. One object can have two names, so ask its view first."""
+        if source in self.cameras:
+            return self.cameras[source].name
+        placed = [layer.track for layer in view.layers.values()] if view in self.panels else []
+        return next(t.name for t in (*placed, *self.tracks) if id(t.source) == source.source)
+
+    def _failed(self, view):
+        """Failed sources that this view needs now, each with its message and retry time."""
+        if not self._failures:
+            return []
+        if view not in self.panels and view.video.index_at(self.center) in (None, view.index):
+            return []  # the picture on screen is the right one
+        return [(k, *self._failures[k]) for k in self._sources(view) if k in self._failures]
+
+    def problem(self, view):
+        """Why this view misses something, or None. The text stays during another try."""
+        failed = {self._source_name(key, view): text for key, text, _ in self._failed(view)}
+        own = failed.pop(view.name, None)
+        # A long text about an overlay would hide the healthy data below it.
+        others = ", ".join(f"{k}: {text.partition(' · ')[0]}" for k, text in failed.items())
+        return "\n".join(filter(None, (own, others))) or None
+
+    @property
+    def error(self):
+        """Why drawing or a visible source failed since the last seek or pause, or None."""
+        if self._fault is not None:
+            return self._fault
+        for view in self.views.values():
+            for source, text, until in self._failed(view) if view.visible else ():
+                if until:
+                    return f"{self._source_name(source, view)}: {text}"
+        return None
+
+    def _try_again(self):
+        self._failures = {key: (text, 0) for key, (text, _) in self._failures.items()}
+
     @property
     def offset(self):
         """While scrubbing, project previous vertices at their actual timestamps."""
@@ -858,8 +925,9 @@ class Viewer:
         # Stop a long read only when the next one is far cheaper. Pans still finish and draw.
         if self._pending is not None and self._target.span > 2 * self.span:
             self._target.abandoned.set()
-        self.error = None
-        self._stalled = False  # a failed read waits for the next seek
+        self._try_again()
+        self._fault = None
+        self._stalled = False  # after an unexpected error, reads wait for the next seek
         if self.playing:
             self._anchor = perf_counter(), self.center
 
@@ -900,6 +968,8 @@ class Viewer:
         self._anchor = perf_counter(), self.center
 
     def pause(self):
+        if self.playing:
+            self._try_again()  # playback may have passed over a failed source
         self._anchor = None
         self._cancelled.set()
 
@@ -919,21 +989,26 @@ class Viewer:
         # the clock ignores it, so a drag that seeks every frame never starves.
         superseded = self._cancelled.is_set()
         try:
-            data, frames = completed.result()
-            for name, frame in frames.items():
-                self.cameras[name].update(*frame)
-            if self._loaded != self._target:
-                self._results = {k: v for k, v in self._results.items() if k.fixed}
-            self._results.update(data)
-            self._present(refresh=False)
-        except Exception as exc:
-            if superseded:
-                return
-            logger.exception("Could not display the window at %.6f s", self._target.center)
-            self.error = f"{type(exc).__name__} · {exc}"
-            self._stalled = True
-            self.pause()
+            data, frames, failures = completed.result()
+        except Abandoned:
             return
+        for name, frame in frames.items():
+            self.cameras[name].update(*frame)
+        if self._loaded != self._target:
+            self._results = {k: v for k, v in self._results.items() if k.fixed}
+        self._results.update(data)
+        for source in data.keys() | frames.keys():
+            self._failures.pop(source, None)
+        for source, (text, took, trace) in failures.items():
+            name = self._source_name(source)
+            if name not in self._logged:  # once, until all its reads work
+                self._logged.add(name)
+                logger.error("Could not read %s\n%s", name, trace)
+            shortest, factor = REST
+            until = perf_counter() + max(shortest, factor * took)
+            self._failures[source] = text, 0 if superseded else until
+        self._logged &= set(map(self._source_name, self._failures))
+        self._present(refresh=False)
         self._loaded = self._target
         if superseded:
             return
@@ -956,25 +1031,33 @@ class Viewer:
         target = self.window
         requests = self._requests()
         fresh = target == self._loaded
-        if self.playing and fresh and requests.keys() <= self._results.keys():
+        done = self._results.keys() | self._failures.keys()
+        if self.playing and fresh and requests.keys() <= done:
             target = Window(self._clock(), self.span, target.pixels)
             fresh = target == self._loaded
+        # A failed source waits for the next seek. Playback tries it again after a rest.
+        now = perf_counter()
+        resting = {
+            source
+            for source, (_, until) in self._failures.items()
+            if until and (now < until or not self.playing)
+        }
         requests = {
             key: read
             for key, read in requests.items()
-            if key not in self._results or not (fresh or key.fixed)
+            if key not in resting and (key not in self._results or not (fresh or key.fixed))
         }
         changed = {}
         for name, camera in self.cameras.items():
             index = camera.video.index_at(target.center)
-            if camera.visible and index is not None and index != camera.index:
+            if camera.visible and name not in resting and index not in (None, camera.index):
                 changed[name] = index
         if self._loaded is None and requests:
             changed = {}  # opening a movie takes a while, so show the signals first
         # A camera can still be catching up after the signals have settled.
         if fresh and not changed and not requests:
             return
-        self._reading = set(requests)
+        self._reading = requests.keys() | changed.keys()
         self._target = target = replace(target, abandoned=Event())
         self._requested = perf_counter()
         self._cancelled = Event()
@@ -988,9 +1071,9 @@ class Viewer:
 
         A frame that fails usually fails again on the next draw.
         """
-        self.error = f"{type(exc).__name__} · {exc}"
-        if self.error not in self._reported:
-            self._reported.add(self.error)
+        self._fault = _describe(exc)
+        if self._fault not in self._reported:
+            self._reported.add(self._fault)
             logger.error("Could not draw the figure", exc_info=exc)
 
     def _animate(self, figure):
@@ -1004,7 +1087,7 @@ class Viewer:
             self._advance()
         except Exception as exc:
             self._report(exc)
-            self._stalled = True
+            self._stalled = not self._cancelled.is_set()  # a newer seek still gets its read
             self.pause()
 
     def _advance(self):

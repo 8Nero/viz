@@ -93,6 +93,12 @@ def _quads(subplot, graphic, bounds, low, high, color):
     return graphic
 
 
+def wrapped_text(draw, position, color, text, wrap):
+    """Match the size that calc_text_size gives for the same wrap width."""
+    font = imgui.get_font(), imgui.get_font_size()
+    draw.add_text(*font, position, u32(color), text, wrap_width=wrap)
+
+
 def _centered(draw, rect, color, text):
     left, top, width, height = rect
     size = imgui.calc_text_size(text)
@@ -237,6 +243,23 @@ class View:
         draw.add_text((x, y), u32(color), self.name)
         draw.pop_clip_rect()
         return x, min(x + size.x, left + width), y
+
+    def show_problem(self, draw, text, waiting):
+        """Say why a read failed, below the name and legend or beside the name in a slim row."""
+        left, top, width, height = self.subplot.viewport.rect
+        slim = height < 56  # too low for two lines below the name
+        side = LABEL[0] + (imgui.calc_text_size(self.name).x + 16 if slim else 0)
+        wrap = max(40, width - 2 * side)
+        size = imgui.calc_text_size(text, wrap_width=wrap)
+        x = left + max(LABEL[0], (width - size.x) / 2)
+        y = top + max(LABEL[1] if slim else 28, (height - size.y) / 2)
+        if waiting > GRACE:
+            text += "\nTrying again…"  # below, so that the message stays where it is
+            size = imgui.calc_text_size(text, wrap_width=wrap)
+        draw.push_clip_rect((left, top), (left + width, top + height))
+        _plate(draw, x, y, size, self.colors)
+        wrapped_text(draw, (x, y), self.colors.error, text, wrap)
+        draw.pop_clip_rect()
 
 
 class Layer:
@@ -834,14 +857,16 @@ class StateSpace:
         t, a, b = self.data.current
         return f"{t:.6f} s\nX  ·  {x}   {number(a)}\nY  ·  {y}   {number(b)}"
 
-    def overlay(self, hovered, waiting, axes):
+    def overlay(self, hovered, waiting, problem, axes):
         draw = imgui.get_background_draw_list()
         area = self.subplot.viewport
         if axes:
             low, high = self.subplot.x_range
             _box(draw, self.panel, (low + high) / 2, high - low)
         ink = u32(self.panel.colors.hint)
-        if waiting > GRACE:
+        if problem:
+            self.panel.show_problem(draw, problem, waiting)
+        elif waiting > GRACE:
             _centered(draw, area.rect, ink, "Loading…")
         elif self.data is not None and self.data.bounds is None:
             _centered(draw, area.rect, ink, "No data in view")
@@ -1159,7 +1184,7 @@ class Panel(View):
             self.scale.locked = locked
         self._plot_traces(self._loaded_traces)
 
-    def present(self, results, refresh=False):
+    def present(self, results, failures, refresh=False):
         """Resolve live placements against one window, including after a late read."""
         if self.state is not None:
             self.state.present(results if self.visible else {})
@@ -1186,10 +1211,12 @@ class Panel(View):
             changed |= isinstance(layer, TraceLayer)
         if self.visible and self.track.kind == "trace" and self.heatmap is None:
             # Changing contributors refits the union, while panning only expands it.
-            traces = self._loaded_traces
-            names = tuple(layer.name for layer in traces)
+            # A trace that could not be read keeps its share, or the others would jump.
+            traces = [layer for layer in self.time_layers if isinstance(layer, TraceLayer)]
+            failed = {t.name for t in traces if t.enabled and t.reader.read_key in failures}
+            names = tuple(t.name for t in traces if t.data is not None or t.name in failed)
             if changed or names != self._fitted:
-                self._plot_traces(traces, refit=names != self._fitted)
+                self._plot_traces(self._loaded_traces, refit=names != self._fitted)
                 self._fitted = names
 
     def resize_bands(self):
@@ -1395,7 +1422,7 @@ class Panel(View):
         draw.pop_clip_rect()
         imgui.set_tooltip(self._describe(hover, samples, focus, event))
 
-    def overlay(self, offset, span, waiting, guides, lift, inspected_row):
+    def overlay(self, offset, span, waiting, problem, guides, lift, inspected_row):
         # The ImGui background sits above the plots and below hover tooltips.
         draw = imgui.get_background_draw_list()
         rect = self.subplot.viewport.rect
@@ -1411,9 +1438,14 @@ class Panel(View):
         ink = u32(self.colors.hint)
         if not len(self.labels):
             kind = "units" if self.track.is_group else "channels"
-            _centered(draw, rect, ink, f"No {kind} selected")
+            if problem:
+                self.show_problem(draw, problem, waiting)
+            else:
+                _centered(draw, rect, ink, f"No {kind} selected")
             return
-        if waiting > GRACE:
+        if problem:
+            self.show_problem(draw, problem, waiting)
+        elif waiting > GRACE:
             _centered(draw, rect, ink, "Loading…")
         else:
             loaded = [
@@ -1592,12 +1624,14 @@ class Camera(View):
                 if show != graphic.visible:
                     graphic.visible = show
 
-    def overlay(self, hovered):
+    def overlay(self, hovered, waiting, problem):
         area = self.subplot.viewport
         left, top, width, height = area.rect
         draw = imgui.get_background_draw_list()
         late = perf_counter() - self.caught_up > GRACE
-        if self.wanted is None or (late and self.graphic is None):
+        if problem:
+            self.show_problem(draw, problem, waiting)
+        elif self.wanted is None or (late and self.graphic is None):
             status = "Outside recording" if self.wanted is None else "Loading frame…"
             _centered(draw, area.rect, u32(self.colors.hint), status)
         elif late:

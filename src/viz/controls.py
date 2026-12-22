@@ -18,7 +18,7 @@ from . import theme
 from .probe_window import ProbeWindow, drag_total
 from .scales import visible_time
 from .theme import u32
-from .views import LABEL, PLATE, TIME_BAR, time_bar_host, timeline
+from .views import LABEL, PLATE, TIME_BAR, time_bar_host, timeline, wrapped_text
 
 
 def _gain_panels(viewer):
@@ -661,13 +661,18 @@ class Controls(ImguiWindow):
         """Draw against the clock used for this frame, even if input seeks ahead."""
         viewer = self.viewer
         io = imgui.get_io()
-        if viewer.error is not None:
+        if viewer._fault is not None:
             # Drawn first, because any part below may be the one that fails.
             front = imgui.get_foreground_draw_list()
-            size = imgui.calc_text_size(viewer.error)
+            wrap = max(200, io.display_size.x - 20)
+            size = imgui.calc_text_size(viewer._fault, wrap_width=wrap)
             x = max(10, (io.display_size.x - size.x) / 2)
-            front.add_rect_filled((x - 8, 26), (x + size.x + 8, 50), u32(self.colors.raised), 4)
-            front.add_text((x, 31), u32(self.colors.error), viewer.error)
+            bottom = min(36 + size.y, io.display_size.y - self.BAR_HEIGHT)
+            low, high = (x - 8, 26), (x + size.x + 8, bottom)
+            front.push_clip_rect(low, high)
+            front.add_rect_filled(low, high, u32(self.colors.raised), 4)
+            wrapped_text(front, (x, 31), self.colors.error, viewer._fault, wrap)
+            front.pop_clip_rect()
         self._typing = io.want_text_input
         self._color_clicked = False
         self._settings_clicked = False
@@ -706,7 +711,8 @@ class Controls(ImguiWindow):
                 continue
             over_title = self._view_title(camera, camera is hovered)
             camera.subplot.controller.enabled = not capture and not over_title
-            camera.overlay(camera is hovered)
+            waiting, problem = viewer.view_waiting(camera), viewer.problem(camera)
+            camera.overlay(camera is hovered, waiting, problem)
             if camera is hovered:
                 self._camera = name
         for panel in viewer.spatial_panels:
@@ -714,7 +720,8 @@ class Controls(ImguiWindow):
             panel.subplot.controller.enabled = not capture and not over_title
             panel.state.overlay(
                 panel is hovered,
-                viewer.panel_waiting(panel),
+                viewer.view_waiting(panel),
+                viewer.problem(panel),
                 viewer.guides == "axes",
             )
         self._time_plots(hovered if hovered in viewer.time_panels else None)
@@ -758,7 +765,8 @@ class Controls(ImguiWindow):
             panel.overlay(
                 viewer.offset,
                 span,
-                viewer.panel_waiting(panel),
+                viewer.view_waiting(panel),
+                viewer.problem(panel),
                 viewer.guides,
                 TIME_BAR if panel is host else 0,
                 row if panel is hovered and guide_x is not None else None,
