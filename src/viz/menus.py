@@ -119,7 +119,7 @@ class PanelMenus:
         if (
             not layer.enabled
             or layer.panel.layers.get(layer.name) is not layer
-            or (track.groups and not track.groups.shown[track.groups.codes[row]])
+            or not track.interval_visible(row)
         ):
             imgui.close_current_popup()
             return
@@ -132,7 +132,7 @@ class PanelMenus:
     def _layout_menu(self, view):
         v = self.viewer
         tiles = v.tiles
-        if v.maximized or len(tiles) + len(v.time_panels) < 2:
+        if v.maximized or v.layout.visible_count < 2:
             return
         imgui.separator()
         if not imgui.begin_menu("Layout"):
@@ -715,7 +715,7 @@ class PanelMenus:
         if imgui.button("Show all"):
             self.viewer.show_categories(layer.name)
             imgui.close_current_popup()
-        swatches = layer.swatches if layer.owner.interval_colors.indices is None else ()
+        swatches = layer.category_swatches
         for code in self._picker(groups.names, "categories"):
             changed, visible = imgui.checkbox(
                 widget_label(groups.names[code], "category", code), bool(groups.shown[code])

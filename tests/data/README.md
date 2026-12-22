@@ -1,6 +1,6 @@
 # Interactive test recordings
 
-The five [pynaviz examples](https://pynapple-org.github.io/pynaviz/examples.html) use four sessions. [Restore the session](#restore-the-data) you want to explore, then run the [gallery launcher](../../proto.py) from the project root. For example, `uv run --locked proto.py ibl` opens three cameras, licks and trial intervals. Use `uv run --locked proto.py dlc` for [pose tracking on video](../../docs/viewer.md#video-pose-overlays). The other sessions are `head_direction` and `lfp`.
+The [pynaviz examples](https://pynapple-org.github.io/pynaviz/examples.html) use four sessions. [Restore a session](#restore-the-data), then run the [gallery launcher](../../proto.py) from the project root with `uv run --locked proto.py ibl`. Replace `ibl` with `head_direction`, `lfp` or `dlc` for the other presets.
 
 To inspect the inputs, start a Python prompt with the local loaders in scope.
 
@@ -22,7 +22,7 @@ For a notebook started at the project root, use `from tests.data.gallery import 
 |---|---|---|
 | `head_direction()` | 13 units, 2D Isomap projection and seekable MP4 | 10–20 s for spikes, trajectory and video |
 | `lfp()` | Memory-mapped 16-channel EEG with channel and group metadata | 600–601 s, then zoom out to 60 s |
-| `dlc()` | Four tracked body parts and the open-field MP4 | 0–10 s for the skeleton overlay and eight coordinate traces |
+| `dlc()` | Four tracked body parts and the open-field MP4 | 0–10 s for the [skeleton overlay](../../docs/viewer.md#video-pose-overlays) and eight coordinate traces |
 | `ibl(videos_only=True)` | Left, body and right cameras | 12–26 s for seeking across three frame rates |
 | `ibl()` | The same cameras, 15,433 lick events and 569 trial intervals | 12–26 s includes four trials and 177 licks |
 

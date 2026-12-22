@@ -13,6 +13,7 @@ def demo():
     contacts = np.arange(384)
     shank, site = divmod(contacts, 96)
     row, side = divmod(site, 2)
+    depth_order = shank * 96 - site
     xy = np.column_stack((shank * 250 + side * 32, row * 15))
     probe = viz.Probe("Probe A", contacts, xy, shank)
 
@@ -27,21 +28,20 @@ def demo():
     lfp = nap.TsdFrame(
         t=t,
         d=voltage[:, order],
-        columns=np.arange(len(order)),
-        metadata={"contact_id": order, "depth_order": (shank * 96 - site)[order]},
+        metadata={"contact_id": order, "depth_order": depth_order[order]},
     )
 
     peaks = contacts[::4]
     spikes = {}
     for i, peak in enumerate(peaks):
         bursts = np.arange(0, 6, 1.2) + phase[peak]
-        times = np.repeat(bursts, 8) + rng.normal(0, 0.038, 40)
+        times = rng.normal(np.repeat(bursts, 8), 0.038)
         background = rng.uniform(0, 6, rng.poisson(18))
         spikes[7 + 3 * i] = nap.Ts(t=np.sort(np.r_[times[times >= 0], background]))
     units = nap.TsGroup(
         spikes,
         time_support=nap.IntervalSet(0, 6),
-        metadata={"peak_contact": peaks, "depth_order": (shank * 96 - site)[peaks]},
+        metadata={"peak_contact": peaks, "depth_order": depth_order[peaks]},
     )
     viewer = viz.show(
         {"LFP": lfp, "Units": units},

@@ -134,16 +134,16 @@ def check_color(color):
         raise ValueError("Layer color must be '#rrggbb' or None")
 
 
-def _decoded_alike(value):
-    """The byte that a plain 2.2 power decodes to what sRGB makes of this one."""
-    c = value / 255
-    linear = c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-    return round(255 * linear ** (1 / 2.2))
+def _linear_rgb(rgb):
+    """Decode sRGB components in the range 0 to 1."""
+    return np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
 
 
 # wgpu's ImGui backend decodes colors with a 2.2 power, which would crush a dark
 # surface next to the same color drawn by pygfx.
-_IMGUI = bytes(map(_decoded_alike, range(256)))
+_IMGUI = (
+    np.rint(255 * _linear_rgb(np.arange(256) / 255) ** (1 / 2.2)).astype(np.uint8).tobytes()
+)
 
 
 def u32(color, alpha=1.0):
@@ -167,9 +167,12 @@ def rgba(colors):
 def mesh_colors(colors):
     """Mesh vertex buffers expect linear RGB, unlike uniform hex colors."""
     table = rgba(colors)
-    rgb = table[:, :3]
-    rgb[:] = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    table[:, :3] = _linear_rgb(table[:, :3])
     return table
+
+
+def _hex_colors(rgb):
+    return tuple("#" + bytes(row).hex() for row in np.rint(255 * rgb).astype(np.uint8))
 
 
 CATEGORIES = ("viz", "tab10", "Set2", "Dark2")
@@ -217,7 +220,7 @@ def preview(name, count=32):
     """Sample the same table as the plot, once per colormap and swatch size."""
     ramp = _ramp(name)
     stops = ramp[np.linspace(0, len(ramp) - 1, min(len(ramp), count), dtype=int), :3]
-    return tuple("#" + bytes(row).hex() for row in np.rint(255 * stops).astype(np.uint8))
+    return _hex_colors(stops)
 
 
 def _color_limits(limits):
@@ -331,7 +334,7 @@ class IntervalColors:
         """The fills as hex colors, for a legend beside the bands."""
         rgb = self.fills(colors, strip=strip)[:, :3]
         rgb = np.where(rgb <= 0.0031308, 12.92 * rgb, 1.055 * rgb ** (1 / 2.4) - 0.055)
-        return ["#" + bytes(row).hex() for row in np.rint(255 * rgb).astype(np.uint8)]
+        return _hex_colors(rgb)
 
 
 class RowColors:

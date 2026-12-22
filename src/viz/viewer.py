@@ -317,7 +317,7 @@ class Viewer:
             layer = dest.layers[track.name]
             self._pin(layer)
         elif kind == "bands":
-            layer = dest.place(track, self.intervals.index(track), owner=src)
+            layer = dest.place(track, src.primary.slot, owner=src)
         else:
             used = {layer.slot for layer in dest.layers.values() if layer.track.kind == "trace"}
             slot = next(i for i in range(1, len(used) + 1) if i not in used)
@@ -602,6 +602,8 @@ class Viewer:
 
     def view_waiting(self, view):
         """Seconds that this view has waited for its sources, or for those that failed."""
+        if self.loader.pending is None:
+            return 0.0
         failed = {source for source, _, _ in self._failed(view)}
         sources = failed or self._sources(view)
         return 0.0 if self.loader.reading.isdisjoint(sources) else self.waiting
@@ -673,7 +675,7 @@ class Viewer:
         """Read keys of a plot, or the key of a camera."""
         if view in self.panels:
             return view.readers()
-        return [key for key, camera in self.cameras.items() if camera is view]
+        return (view.key,)
 
     def _source_name(self, source, view=None):
         """The input behind a source. One object can have two names, so ask its view first."""

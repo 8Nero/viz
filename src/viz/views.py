@@ -200,13 +200,7 @@ class StateSpace:
         if axes:
             low, high = self.subplot.x_range
             overlays.box(draw, self.panel, (low + high) / 2, high - low)
-        ink = u32(self.panel.colors.hint)
-        if problem:
-            self.panel.show_problem(draw, problem, waiting)
-        elif waiting > GRACE:
-            overlays.centered(draw, area.rect, ink, "Loading…")
-        elif self.data is not None and self.data.bounds is None:
-            overlays.centered(draw, area.rect, ink, "No data in view")
+        self.panel.show_status(draw, waiting, problem)
         io = imgui.get_io()
         if hovered and io.key_shift and not io.want_capture_mouse:
             if self.data is not None and self.data.current is not None:
@@ -253,7 +247,7 @@ class Panel(View):
         self.trajectory_options = {}
         self.image_options = {}
         self.selected = None
-        self._fitted = ()
+        self._fitted = []
         # Pynapple reads the units of a file into a private subclass of TsGroup.
         names = (cls.__name__ for cls in type(track.source).__mro__)
         public = next(name for name in names if not name.startswith("_"))
@@ -351,11 +345,16 @@ class Panel(View):
         return max(1, sum(layer.lanes for layer in self.interval_layers))
 
     @property
+    def strip_step(self):
+        """Fraction of the panel height per strip, capped at five pixels."""
+        return min(5 / max(1, self.subplot.viewport.rect[3]), 0.1 / self.lanes)
+
+    @property
     def strips(self):
         """Pixels at the bottom of the plot that interval strips take."""
         layers = [layer for layer in self.interval_layers if layer.enabled and layer.strip]
         lanes = max((layer.lane + 1 for layer in layers), default=0)
-        return lanes * min(5, 0.1 * self.subplot.viewport.rect[3] / self.lanes)
+        return lanes * self.strip_step * self.subplot.viewport.rect[3]
 
     def set_theme(self, colors):
         super().set_theme(colors)
@@ -460,7 +459,7 @@ class Panel(View):
 
     def refit_range(self):
         """Fit the traces again with the present gain, unless their range is locked."""
-        self._plot_traces(self._loaded_traces, refit=True)
+        self._plot_traces(refit=True)
 
     def sort_by(self, field, descending):
         self.order = self.track.row_order(field, descending, self.columns)
@@ -519,7 +518,7 @@ class Panel(View):
             if independent != self.scale.independent:
                 self.scale = TraceScale(independent=independent)
             self.scale.locked = locked
-        self._plot_traces(self._loaded_traces)
+        self._plot_traces()
 
     def clear(self):
         """Hide any partial uploads after a failed presentation."""
@@ -535,14 +534,19 @@ class Panel(View):
             self.state.present(results if self.visible else {})
             return
         changed = False
+        traces = []
         lane = 0
         for layer in self.time_layers:
             if refresh and isinstance(layer, BandLayer):
                 layer.lane = lane
                 lane += layer.lanes
-            data = (
-                results.get(layer.reader.read_key) if self.visible and layer.enabled else None
-            )
+            key = layer.reader.read_key
+            active = self.visible and layer.enabled
+            data = results.get(key) if active else None
+            # A failed trace keeps its share of the fit so the others don't jump.
+            trace = isinstance(layer, TraceLayer)
+            if trace and active and (data is not None or key in failures):
+                traces.append(layer.name)
             if data is layer.data:
                 if refresh and isinstance(layer, BandLayer) and data is not None:
                     layer.plot()
@@ -551,18 +555,15 @@ class Panel(View):
                 layer.clear()
             else:
                 layer.data = data
-                if not isinstance(layer, TraceLayer):
+                if not trace:
                     layer.plot()
-            changed |= isinstance(layer, TraceLayer)
+            changed |= trace
         if self.visible and self.track.kind == "trace" and self.heatmap is None:
             # Changing contributors refits the union, while panning only expands it.
-            # A trace that could not be read keeps its share, or the others would jump.
-            traces = [layer for layer in self.time_layers if isinstance(layer, TraceLayer)]
-            failed = {t.name for t in traces if t.enabled and t.reader.read_key in failures}
-            names = tuple(t.name for t in traces if t.data is not None or t.name in failed)
-            if changed or names != self._fitted:
-                self._plot_traces(self._loaded_traces, refit=names != self._fitted)
-                self._fitted = names
+            refit = traces != self._fitted
+            if changed or refit:
+                self._plot_traces(refit=refit)
+                self._fitted = traces
 
     def resize_bands(self):
         """Keep strip heights and header clearance in logical pixels."""
@@ -577,7 +578,7 @@ class Panel(View):
             self.scale.gain = min(32, max(1 / 32, self.scale.gain * 2**direction))
         else:
             self.scale = TraceScale(independent=self.scale.independent)
-        self._plot_traces(self._loaded_traces, refit=not direction)
+        self._plot_traces(refit=not direction)
 
     @property
     def _loaded_traces(self):
@@ -587,7 +588,8 @@ class Panel(View):
             if isinstance(layer, TraceLayer) and layer.data is not None
         ]
 
-    def _plot_traces(self, layers, *, refit=False):
+    def _plot_traces(self, *, refit=False):
+        layers = self._loaded_traces
         self.scale.fit([layer.data for layer in layers], len(self.labels) > 1, refit=refit)
         for layer in layers:
             layer.plot(self.scale)
@@ -667,6 +669,33 @@ class Panel(View):
             draw.add_rect_filled((left, y), (left + 4, y + max(2, dy)), u32(self.colors.accent))
         draw.pop_clip_rect()
 
+    def show_status(self, draw, waiting, problem):
+        """A read error takes priority over loading and empty-window messages."""
+        if problem:
+            self.show_problem(draw, problem, waiting)
+            return
+        if self.state is None and not len(self.labels):
+            kind = "units" if self.track.is_group else "channels"
+            text = f"No {kind} selected"
+        elif waiting > GRACE:
+            text = "Loading…"
+        elif self._empty_window():
+            text = "No data in view"
+        else:
+            return
+        overlays.centered(draw, self.subplot.viewport.rect, u32(self.colors.hint), text)
+
+    def _empty_window(self):
+        if self.state:
+            return self.state.data is not None and self.state.data.bounds is None
+        loaded = False
+        for layer in self.layers.values():
+            if layer.track.kind == self.track.kind and layer.data is not None:
+                if layer.graphic is not None and layer.graphic.visible:
+                    return False
+                loaded = True
+        return loaded
+
     def overlay(self, offset, span, waiting, problem, guides, lift, inspected_row):
         # The ImGui background sits above the plots and below hover tooltips.
         draw = imgui.get_background_draw_list()
@@ -680,28 +709,9 @@ class Panel(View):
             for layer in self.interval_layers:
                 layer.draw_details(draw, rect, offset, span)
             draw.pop_clip_rect()
-        ink = u32(self.colors.hint)
+        self.show_status(draw, waiting, problem)
         if not len(self.labels):
-            kind = "units" if self.track.is_group else "channels"
-            if problem:
-                self.show_problem(draw, problem, waiting)
-            else:
-                overlays.centered(draw, rect, ink, f"No {kind} selected")
             return
-        if problem:
-            self.show_problem(draw, problem, waiting)
-        elif waiting > GRACE:
-            overlays.centered(draw, rect, ink, "Loading…")
-        else:
-            loaded = [
-                layer
-                for layer in self.layers.values()
-                if layer.track.kind == self.track.kind and layer.data is not None
-            ]
-            if loaded and not any(
-                layer.graphic is not None and layer.graphic.visible for layer in loaded
-            ):
-                overlays.centered(draw, rect, ink, "No data in view")
         if self.track.kind == "events":
             # Ticks nearly fill their rows, whatever the height of the plot. A square is shaded
             # for each, so more than 5,000 in view get shorter, down to 24 pixels.
@@ -735,6 +745,7 @@ class Camera(View):
                     graphic.world_object.material.aa = True
                     graphic.visible = False
         super().__init__(subplot, name, "Video", colors)
+        self.key = name  # The decoder uses the original mapping key, even for non-text IDs.
         self.video = video
         self.graphic = None
         self._fit_pending = True

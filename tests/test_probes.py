@@ -3,10 +3,23 @@
 import numpy as np
 import pynapple as nap
 import pytest
+from imgui_bundle import imgui
 
 import viz
-from tests._offscreen import click, drag, draw, menu, pending_read, point, send, sliders
+from tests._offscreen import (
+    click,
+    drag,
+    draw,
+    menu,
+    open_viewer,
+    pending_read,
+    point,
+    send,
+    sliders,
+)
 from viz.adapters import EventReader
+
+pytestmark = pytest.mark.usefixtures("offscreen")
 
 
 @pytest.fixture
@@ -41,7 +54,9 @@ def sources():
 
 
 def linked(sources, probe, **kwargs):
-    return viz.show(sources, center=1, span=2, probes={key: probe for key in sources}, **kwargs)
+    return open_viewer(
+        sources, center=1, span=2, probes=dict.fromkeys(sources, probe), **kwargs
+    )
 
 
 def test_geometry_is_copied_and_joins_are_validated_before_opening(probe, sources):
@@ -76,10 +91,8 @@ def test_geometry_is_copied_and_joins_are_validated_before_opening(probe, source
         viz.show(sources, center=1, span=2, probes={"missing": probe})
 
 
-@pytest.mark.usefixtures("offscreen")
 def test_filtered_raster_preserves_ids_colors_sorting_and_events(sources, probe):
-    v = linked(sources, probe, guides="axes")
-    try:
+    with linked(sources, probe, guides="axes") as v:
         a, b = v.panels
         assert "shank" not in sources["LFP"].metadata
         for name in sources:
@@ -119,11 +132,8 @@ def test_filtered_raster_preserves_ids_colors_sorting_and_events(sources, probe)
         v.select_contacts(probe)
         draw(v)
         assert len(a.labels) == 5 and len(b.labels) == 4
-    finally:
-        v.close()
 
 
-@pytest.mark.usefixtures("offscreen")
 def test_stride_nearest_same_shank_independent_panels_and_figures(sources, probe):
     positions = nap.TsGroup(
         {3: nap.Ts(t=[0, 1]), 13: nap.Ts(t=[1, 2])},
@@ -132,14 +142,15 @@ def test_stride_nearest_same_shank_independent_panels_and_figures(sources, probe
     )
     sources["positions"] = positions
     other = viz.Probe("another", probe.contact_ids, probe.positions, probe.shank_ids)
-    v = viz.show(
-        dict(sources, copy=sources["LFP"]),
-        center=1,
-        span=2,
-        probes={**dict.fromkeys(sources, probe), "copy": other},
-    )
-    second = linked(sources, probe)
-    try:
+    with (
+        open_viewer(
+            dict(sources, copy=sources["LFP"]),
+            center=1,
+            span=2,
+            probes={**dict.fromkeys(sources, probe), "copy": other},
+        ) as v,
+        linked(sources, probe) as second,
+    ):
         a, b, c, d = v.panels
         v.select_contacts(probe, step=2)
         draw(v)
@@ -167,15 +178,10 @@ def test_stride_nearest_same_shank_independent_panels_and_figures(sources, probe
         draw(v)
         assert list(a.labels) == ["b", "e"]
         assert list(c.labels) == []
-    finally:
-        v.close()
-        second.close()
 
 
-@pytest.mark.usefixtures("offscreen")
 def test_columns_can_rejoin_the_current_probe_selection(sources, probe, widgets):
-    v = linked(sources, probe)
-    try:
+    with linked(sources, probe) as v:
         frame, units = v.panels
         link = v._probe_for["LFP"]
         original = v.window
@@ -216,14 +222,10 @@ def test_columns_can_rejoin_the_current_probe_selection(sources, probe, widgets)
         v.set_heatmap("LFP", columns=["b"])
         draw(v)
         assert list(frame.labels) == ["b"] and link.targets == {"Units"}
-    finally:
-        v.close()
 
 
-@pytest.mark.usefixtures("offscreen")
 def test_selector_mouse_capture_targets_and_hover(sources, probe, widgets, monkeypatch):
-    v = linked(sources, probe)
-    try:
+    with linked(sources, probe) as v:
         draw(v)
         a, b = v.panels
         window = next(iter(v.controls.probe_windows.values()))
@@ -264,17 +266,13 @@ def test_selector_mouse_capture_targets_and_hover(sources, probe, widgets, monke
         v.show_probe(probe, False)
         draw(v)
         assert not window.visible
-    finally:
-        v.close()
 
 
-@pytest.mark.usefixtures("offscreen")
 @pytest.mark.parametrize("theme, least", [("dark", 200), ("light", 100)])
 def test_unselected_contacts_show_but_never_outshine_selected_ones(
     sources, probe, theme, least
 ):
-    v = linked(sources, probe, theme=theme)
-    try:
+    with linked(sources, probe, theme=theme) as v:
         v.select_contacts(probe, [10, 20, 30], step=2)
         v.show_probe(probe)
         draw(v)
@@ -285,75 +283,90 @@ def test_unselected_contacts_show_but_never_outshine_selected_ones(
         surface = image[int(ys[0]), int(xs[0] + xs[4]) // 2]
         contrast = [abs(color - surface).sum() for color in (off, skipped, sampled)]
         assert least < contrast[0] <= contrast[1] < contrast[2]
-    finally:
-        v.close()
 
 
-@pytest.mark.usefixtures("offscreen")
 def test_map_pan_follows_the_pointer_beyond_its_edge(sources, probe, widgets):
-    v = linked(sources, probe)
-    try:
+    with linked(sources, probe) as v:
         v.show_probe(probe)
         draw(v)
         window = next(iter(v.controls.probe_windows.values()))
-        (left, top), (right, bottom) = widgets["##contacts"]
+        (left, top), (_, bottom) = widgets["##contacts"]
         x, y = left + 60, (top + bottom) / 2
         point(v, x, y)
         send(v, "wheel", x=x, y=y, dx=0, dy=-300)
         lo, hi = window.bounds
         send(v, "pointer_down", x=x, y=y, button=2, buttons=(2,))
-        for x, step in ((x, 3), (x, 12), (left - 90, 30)):
-            send(v, "pointer_move", x=x, y=y + step, button=0, buttons=(2,))
-        send(v, "pointer_up", x=x, y=y + step, button=2, buttons=())
+        for target, step in ((x, 3), (x, 12), (left - 90, 30)):
+            send(v, "pointer_move", x=target, y=y + step, button=0, buttons=(2,))
+        send(v, "pointer_up", x=target, y=y + step, button=2, buttons=())
         assert window.bounds[0] == pytest.approx(lo + 30 * (hi - lo) / (bottom - top))
-    finally:
-        v.close()
 
 
-@pytest.mark.usefixtures("offscreen")
-def test_linked_demo_uses_recorded_contacts_in_both_views(widgets, monkeypatch):
-    from examples import linked_probe
-
-    v = linked_probe.demo()
-    try:
+def test_isolate_contact_and_follow_it_across_views(sources, probe, widgets, monkeypatch):
+    with linked(sources, probe) as v:
+        v.select_contacts(probe, step=2)
+        v.show_probe(probe)
         draw(v)
         frame, group = v.panels
-        link, window = next(iter(v.controls.probe_windows.items()))
-        assert window.visible and (len(frame.order), len(group.order)) == (32, 64)
-        menu(v, widgets, "4")
-        assert (len(frame.order), len(group.order)) == (64, 64)
+        window = next(iter(v.controls.probe_windows.values()))
+        assert window.visible and (len(frame.order), len(group.order)) == (3, 4)
+        menu(v, widgets, "1")
+        assert (len(frame.order), len(group.order)) == (5, 4)
         xs, ys = window.sites
-        point(v, xs[32], ys[32])
+        point(v, xs[0], ys[0])
         send(v, "key_down", key="Alt")
-        drag(v, ys[32], xs[32])
+        drag(v, ys[0], xs[0])
         send(v, "key_up", key="Alt")
-        assert v.selected_contacts(link.probe) == (32,)
-        assert frame.track.fields["contact_id"].iat[frame.order[0]] == 32
-        assert list(group.labels) == [31]
-        assert len(group.primary.data.times) > 0
+        assert v.selected_contacts(probe) == (10,)
+        assert frame.track.fields["contact_id"].iat[frame.order[0]] == 10
+        assert list(group.labels) == [4]
+        np.testing.assert_array_equal(group.primary.data.times, [0.3, 0.4])
         highlighted = []
         monkeypatch.setattr(
             frame, "highlight_rows", lambda mask: highlighted.append(mask.tolist())
         )
         point(v, x=100, y=500)
         assert highlighted[-1] == [True]
-        v.show_probe(link.probe, False)
+        v.show_probe(probe, False)
         highlighted.clear()
         draw(v)
         assert not highlighted
         send(v, "key_down", key="Shift")
         assert highlighted[-1] == [True]
         send(v, "key_up", key="Shift")
-        menu(v, widgets, "###menu", "Probes", "Probe A")
+        menu(v, widgets, "###menu", "Probes", probe.name)
         assert window.visible
-    finally:
-        v.close()
 
 
-@pytest.mark.usefixtures("offscreen")
+def test_map_drag_adds_and_removes_physical_rows(sources, widgets):
+    probe = viz.Probe(
+        "Double column",
+        [10, 20, 30, 40, 50, 60],
+        [(x, y) for y in (0, 15, 30) for x in (0, 32)],
+    )
+    with linked(sources, probe) as v:
+        v.show_probe(probe)
+        draw(v)
+        click(v, widgets["2"])
+        assert list(v.views["LFP"].labels) == ["a", "b", "d"]
+        xs, ys = next(iter(v.controls.probe_windows.values())).sites
+        drag(v, ys[0], xs[0], xs[1])
+        assert v.selected_contacts(probe) == (10, 20)
+        send(v, "key_down", key="Shift")
+        drag(v, ys[2], xs[2], xs[3])
+        send(v, "key_up", key="Shift")
+        assert v.selected_contacts(probe) == (10, 20, 30, 40)
+        modifier = "Meta" if imgui.get_io().config_mac_osx_behaviors else "Control"
+        send(v, "key_down", key=modifier)
+        drag(v, ys[0], xs[0], xs[1])
+        send(v, "key_up", key=modifier)
+        assert v.selected_contacts(probe) == (30, 40)
+        click(v, widgets["Invert"])
+        assert v.selected_contacts(probe) == (10, 20, 50, 60)
+
+
 def test_pending_event_subset_cannot_replace_new_selection(sources, probe):
-    v = linked(sources, probe)
-    try:
+    with linked(sources, probe) as v:
         draw(v)
         v.select_contacts(probe, [20])
         units = v.views["Units"]
@@ -365,5 +378,3 @@ def test_pending_event_subset_cannot_replace_new_selection(sources, probe):
         draw(v)
         assert list(units.labels) == [35]
         assert units.primary.data.xy[:, 1].tolist() == [-3, -3, -3]
-    finally:
-        v.close()

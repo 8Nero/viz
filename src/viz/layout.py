@@ -33,6 +33,10 @@ class Layout:
         self.spatial_below = False
         self.maximized = None
 
+    @property
+    def visible_count(self):
+        return len(self.time_panels) + len(self.tiles)
+
     def arrange(self):
         """Keep time plots full width and cameras and trajectories in a single row."""
         from .views import Panel

@@ -10,13 +10,17 @@ from .scales import number
 from .theme import PALETTES, HeatmapColors, mesh_colors, rgba, u32
 
 
+def _capacity(count):
+    """Grow vertex and mesh buffers in powers of two."""
+    return 1 << (count - 1).bit_length()
+
+
 def upload(graphic, xy):
     """Grow the vertex buffer only when needed and draw just the live prefix."""
     count = len(xy)
     graphic.visible = count > 0
     if count > graphic.data.buffer.nitems:
-        capacity = 1 << (count - 1).bit_length()
-        graphic.data = np.zeros((capacity, 3), dtype=np.float32)
+        graphic.data = np.zeros((_capacity(count), 3), dtype=np.float32)
     if count:
         graphic.data[:count, :2] = xy
     graphic.data.buffer.draw_range = 0, count
@@ -34,7 +38,7 @@ def _quads(subplot, graphic, bounds, low, high, color):
 
         if graphic is not None:
             subplot.delete_graphic(graphic)
-        capacity = 1 << (count - 1).bit_length()
+        capacity = _capacity(count)
         vertices = np.zeros((4 * capacity, 3), dtype=np.float32)
         quads = np.arange(4 * capacity, dtype=np.int32).reshape(-1, 4)
         colors = np.ones((4 * capacity, 4), dtype=np.float32)
@@ -308,7 +312,7 @@ class EventLayer(Layer):
     def plot(self):
         count = len(self.data.xy)
         if count > self.graphic.data.buffer.nitems:
-            self._ticks(1 << (count - 1).bit_length())
+            self._ticks(_capacity(count))
         upload(self.graphic, self.data.xy)
         if not count:
             return
@@ -374,6 +378,11 @@ class BandLayer(Layer):
             return (self.color,)
         return mapping.swatches(self.panel.colors)
 
+    @property
+    def category_swatches(self):
+        """A filter category has no single color when a different field sets the fill."""
+        return self.swatches if self.owner.interval_colors.indices is None else ()
+
     def color_at(self, row):
         mapping = self.owner.interval_colors
         if mapping.indices is not None:
@@ -406,16 +415,15 @@ class BandLayer(Layer):
     def edges(self, code):
         """Fractional bounds from the panel top for both drawing and hit testing."""
         lane = self.lane
-        height = max(1, self.strip_height or 0)
         if self.panel.track.kind != "intervals":
             if not self.strip:
                 return 0, 1
-            step = min(5 / height, 0.1 / self.panel.lanes)
+            step = self.panel.strip_step
             return 1 - (lane + 1) * step, 1 - lane * step
         groups = self.track.groups
         if groups and groups.separate:
             lane = lane + groups.positions[code]
-        header = min(0.42, 26 / height)
+        header = min(0.42, 26 / max(1, self.strip_height or 0))
         count = self.panel.lanes
         if count == 1:
             return max(header, 0.30), 0.85
@@ -479,9 +487,8 @@ class BandLayer(Layer):
         """Source position of the band painted at t. A fraction y of the height picks a lane."""
         if self.data is None:
             return None
-        groups = self.track.groups
         for i in self.data.first + self.data.near(t - self.data.window.center):
-            if groups and not groups.shown[groups.codes[i]]:
+            if not self.track.interval_visible(i):
                 continue
             top, bottom = self.edges_at(i)
             if y is None or top <= y <= bottom:
@@ -492,11 +499,7 @@ class BandLayer(Layer):
         if self.data is None:
             return None
         i = self.data.active(offset)
-        if (
-            i is not None
-            and self.track.groups
-            and not self.track.groups.shown[self.data.codes[i]]
-        ):
+        if i is not None and not self.track.interval_visible(self.data.first + i):
             return None
         return i
 

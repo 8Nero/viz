@@ -35,7 +35,7 @@ def demo():
         {"x × z": xyz, "x × y": xyz, "Coordinates": xyz, "x > 0": positive},
         center=21,
         span=10,
-        scales=True,
+        guides="bars",
     )
     # Both projections show the same recent path against the full simulation.
     for axis in ("z", "y"):

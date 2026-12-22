@@ -122,8 +122,6 @@ class ProbeSelection:
             if key not in metadata:
                 metadata[key] = values
                 track.fields[key] = metadata[key].reset_index(drop=True)
-                if metadata[key].dtype.kind in "iuf":
-                    track.numeric_fields.add(key)
         self.contacts[track.name] = sites
         shank_code = {key: i for i, key in enumerate(self.shanks)}
         track.category_codes["shank"] = np.array([shank_code[key] for key in shanks])

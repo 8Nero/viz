@@ -45,6 +45,14 @@ class Window:
         return self.pixel * (first + np.arange(self.pixels + 2))
 
 
+def _finite_mask(values):
+    """Skip masking for integer recordings and finite floating point blocks."""
+    if values.dtype.kind in "iub":
+        return None
+    finite = np.isfinite(values)
+    return None if finite.all() else finite
+
+
 def _trace_segment(t, values, window, dense):
     """Pack one continuous segment as (channel, point, xy) in local seconds."""
     # Keep small differences on a large baseline until the panel subtracts its
@@ -64,10 +72,7 @@ def _trace_segment(t, values, window, dense):
     edges = edges[first : last + 1]  # one more: 0.3 is just below 3 * 0.1
     cuts = np.unique(np.r_[0, _bin_starts(t, edges), len(t)])
     indices = np.empty((len(cuts) - 1, 2, channels), dtype=np.intp)
-    # Keep the fast path for integer recordings and finite floating point data.
-    finite = None if values.dtype.kind in "iub" else np.isfinite(values)
-    if finite is not None and finite.all():
-        finite = None
+    finite = _finite_mask(values)
     for pair, start, stop in zip(indices, cuts, cuts[1:]):
         window.check()
         block = values[start:stop]
@@ -258,11 +263,10 @@ def _bin_values(frame, indices, edges, first, stop, statistic, window):
         local = cuts.clip(start, end)
         bins = np.flatnonzero(np.diff(local))
         starts = local[bins] - start
-        if values.dtype.kind not in "iub":
-            finite = np.isfinite(values)
-            if not finite.all():
-                counts[bins] -= np.add.reduceat(~finite, starts, axis=0)
-                values = np.where(finite, values, 0)
+        finite = _finite_mask(values)
+        if finite is not None:
+            counts[bins] -= np.add.reduceat(~finite, starts, axis=0)
+            values = np.where(finite, values, 0)
         if statistic == "rms":
             values = np.square(values, dtype=np.float64)
         sums[bins] += np.add.reduceat(values, starts, axis=0, dtype=np.float64)

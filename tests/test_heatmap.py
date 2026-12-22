@@ -6,8 +6,16 @@ import numpy as np
 import pynapple as nap
 import pytest
 
-import viz
-from tests._offscreen import drag, draw, menu, pending_read, right_click, send, sliders
+from tests._offscreen import (
+    drag,
+    draw,
+    menu,
+    open_viewer,
+    pending_read,
+    right_click,
+    send,
+    sliders,
+)
 from viz.adapters import FrameReader
 from viz.theme import HeatmapColors
 
@@ -26,8 +34,7 @@ def frame():
 
 
 def test_heatmap_export_native_cells_transparency_bands_and_reuse(frame):
-    v = viz.show({"signal": frame, "epochs": nap.IntervalSet(1, 6)}, center=3, span=8)
-    try:
+    with open_viewer({"signal": frame, "epochs": nap.IntervalSet(1, 6)}, center=3, span=8) as v:
         panel = v.panels[0]
         v.set_heatmap("signal", limits=(0, 4), palette="viridis")
         draw(v)
@@ -66,18 +73,15 @@ def test_heatmap_export_native_cells_transparency_bands_and_reuse(frame):
         v.seek(1, 2)
         draw(v)
         assert image.visible and panel.graphic is image
-    finally:
-        v.close()
 
 
 def test_column_selection_sort_inspection_and_switches(frame):
-    v = viz.show(
+    with open_viewer(
         {"signal": frame, "epochs": nap.IntervalSet(1, 6)},
         center=1,
         span=2,
         units={"signal": "V"},
-    )
-    try:
+    ) as v:
         panel = v.panels[0]
         v.set_columns("signal", ["c", "a"])
         v.set_scale("signal", "independent")
@@ -120,13 +124,10 @@ def test_column_selection_sort_inspection_and_switches(frame):
         v.set_columns("signal")
         draw(v)
         assert list(panel.labels) == ["a", "c", "b"]
-    finally:
-        v.close()
 
 
 def test_corner_legend_columns_and_time_gestures(frame, widgets):
-    v = viz.show({"value": frame}, center=3, span=4)
-    try:
+    with open_viewer({"value": frame}, center=3, span=4) as v:
         panel = v.panels[0]
 
         sliders(v, widgets, "View", "Image")
@@ -158,13 +159,10 @@ def test_corner_legend_columns_and_time_gestures(frame, widgets):
         assert v.span < 4
         sliders(v, widgets, "View", "Traces")
         assert panel.heatmap is None and list(panel.labels) == ["a", "c"]
-    finally:
-        v.close()
 
 
 def test_fit_interval_only_on_the_image_strip(frame, widgets):
-    v = viz.show({"signal": frame, "epochs": nap.IntervalSet(1, 6)}, center=3, span=2)
-    try:
+    with open_viewer({"signal": frame, "epochs": nap.IntervalSet(1, 6)}, center=3, span=2) as v:
         v.set_heatmap("signal")
         draw(v)
         panel = v.panels[0]
@@ -175,17 +173,14 @@ def test_fit_interval_only_on_the_image_strip(frame, widgets):
         right_click(v, width / 2, y)
         menu(v, widgets, "Fit interval")
         assert v.center == 3.5 and v.span == pytest.approx(5 * 1.16)
-    finally:
-        v.close()
 
 
 def test_menu_remembers_image_options_per_panel_but_refits_automatic_limits(frame, widgets):
-    v = viz.show(
+    with open_viewer(
         {"signal": frame, "other": frame, "bands": nap.IntervalSet(0, 2)},
         center=1,
         span=2,
-    )
-    try:
+    ) as v:
         signal, other, _ = v.panels
         v.set_heatmap("signal", statistic="rms", palette="inferno", limits=(0, 5))
         v.sort_by("signal", "priority")
@@ -216,15 +211,12 @@ def test_menu_remembers_image_options_per_panel_but_refits_automatic_limits(fram
         draw(v)
         assert signal.heatmap.statistic == "mean"
         assert signal.heatmap.mapping.palette == "auto"
-    finally:
-        v.close()
 
 
 def test_image_edits_leave_unrelated_plots_alone(frame):
     signal = nap.Tsd(t=[0, 7], d=[0, 1])
     objects = {"image": frame, "signal": signal, "epochs": nap.IntervalSet(1, 6)}
-    v = viz.show(objects, center=3, span=8)
-    try:
+    with open_viewer(objects, center=3, span=8) as v:
         image, other, _ = v.panels
         v.add_layer("signal", source="epochs")
         v.set_heatmap("image", columns=["c", "a"])
@@ -246,8 +238,6 @@ def test_image_edits_leave_unrelated_plots_alone(frame):
         assert list(image.labels) == ["c", "a"]
         v.layout.arrange.assert_not_called()
         bands.plot.assert_not_called()
-    finally:
-        v.close()
 
 
 def test_many_channels_share_reads_across_styles_and_ignore_late_results(monkeypatch):
@@ -262,8 +252,7 @@ def test_many_channels_share_reads_across_styles_and_ignore_late_results(monkeyp
         return read(reader, window)
 
     monkeypatch.setattr(FrameReader, "read", logged)
-    v = viz.show({"first": frame, "second": frame}, center=2, span=4)
-    try:
+    with open_viewer({"first": frame, "second": frame}, center=2, span=4) as v:
         a, b = v.panels
         v.set_heatmap("first")
         v.set_heatmap("second", palette="inferno")
@@ -291,14 +280,13 @@ def test_many_channels_share_reads_across_styles_and_ignore_late_results(monkeyp
         v.seek(6)
         draw(v)
         assert len(reads) == 3 and not a.graphic.visible
-    finally:
-        v.close()
 
 
 def test_single_column_first_finite_fit_and_invalid_configuration():
     frame = nap.TsdFrame(t=[0, 1, 2, 3], d=[[np.nan], [np.inf], [0], [9]], columns=[32])
-    v = viz.show({"value": frame, "line": nap.Tsd(t=[0, 3], d=[1, 2])}, center=0.5, span=1)
-    try:
+    with open_viewer(
+        {"value": frame, "line": nap.Tsd(t=[0, 3], d=[1, 2])}, center=0.5, span=1
+    ) as v:
         panel, line = v.panels
         v.add_layer("value", source="line")
         v.set_heatmap("value")
@@ -327,8 +315,6 @@ def test_single_column_first_finite_fit_and_invalid_configuration():
         v.set_traces("value")
         draw(v)
         assert panel.layers["line"].graphic.visible
-    finally:
-        v.close()
 
 
 @pytest.mark.parametrize(
@@ -352,8 +338,7 @@ def test_sparse_bins_only_color_observed_pixels_after_resize():
         t=[0.0027, 0.1001, 0.1001, 0.5051, 0.7911, 1.0002],
         d=[[0], [-1], [1], [np.nan], [-2], [8]],
     )
-    v = viz.show({"a": frame}, center=0.5015, span=1)
-    try:
+    with open_viewer({"a": frame}, center=0.5015, span=1) as v:
         v.set_heatmap("a", limits=(-2, 8))
         draw(v)
         panel = v.panels[0]
@@ -371,5 +356,3 @@ def test_sparse_bins_only_color_observed_pixels_after_resize():
         np.testing.assert_array_equal(image[0], image[39])
         assert "0.100000 – 0.102500 s" in panel.describe(0.1003, 0)
         assert "Mean" not in panel.describe(0.5051, 0)
-    finally:
-        v.close()

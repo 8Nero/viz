@@ -18,18 +18,7 @@ For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)
 
 ## Where changes belong
 
-| Module in [src/viz](src/viz) | Responsibility |
-| --- | --- |
-| `viewer.py` | Public API, layer placement and presentation |
-| `clock.py`, `layout.py` | Session time and history, panel geometry and order |
-| `loader.py` | Worker scheduling, cancellation, retries and completed windows |
-| `adapters.py`, `reductions.py` | Pynapple slices and metadata, trace and image reductions |
-| `video.py` | Frame lookup, decoding and reader lifetime |
-| `views.py`, `layers.py`, `overlays.py` | Panels and cameras, persistent graphics, guides and inspection |
-| `scales.py` | Scale bars, trace fits and gain math |
-| `controls.py`, `menus.py`, `transport.py` | Gestures and shortcuts, panel menus, playback bar |
-| `probe.py`, `probe_window.py` | Shared contact selection and probe map |
-| `theme.py` | Palettes and color conversion |
+Each module's opening docstring states its responsibility: `head -n 1 src/viz/*.py`.
 
 Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard desktop entry points with `if __name__ == "__main__"` because video readers spawn processes.
 

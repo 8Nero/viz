@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import proto
-from tests._offscreen import drag, draw, log_reads, menu, right_click, sliders
+from tests._offscreen import closing_viewer, drag, draw, log_reads, menu, right_click, sliders
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -17,13 +17,9 @@ def session(request):
         viewer = proto.demo(request.param)
     except FileNotFoundError as exc:
         pytest.skip(f"Prepare {request.param} in tests/data to run this check ({exc})")
-    try:
+    with closing_viewer(viewer):
         draw(viewer)
         yield viewer
-    finally:
-        viewer.close()
-        viewer.loader.worker.shutdown(wait=True)
-        assert all(d.reader is None for d in viewer.loader.decoders.values())
 
 
 @pytest.mark.parametrize("session", ["ibl"], indirect=True)

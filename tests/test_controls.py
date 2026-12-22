@@ -9,7 +9,17 @@ from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
 import viz
-from tests._offscreen import click, drag, draw, log_reads, menu, point, send, sliders
+from tests._offscreen import (
+    click,
+    drag,
+    draw,
+    log_reads,
+    menu,
+    open_viewer,
+    point,
+    send,
+    sliders,
+)
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -44,8 +54,7 @@ def move_panel(viewer, widgets, view, x, y, *, cancel=False):
 def test_grip_inserts_without_seeking_or_moving_hidden_panels(widgets):
     objects = {name: nap.Tsd(t=[0, 1, 2], d=[1, 2, 1]) for name in "abcd"}
     objects["epochs"] = nap.IntervalSet(0.25, 1.5)
-    v = viz.show(objects, center=1, span=2)
-    try:
+    with open_viewer(objects, center=1, span=2) as v:
         v.hide("b")
         draw(v)
         a, b, c, d, epochs = v.panels
@@ -58,15 +67,12 @@ def test_grip_inserts_without_seeking_or_moving_hidden_panels(widgets):
         move_panel(v, widgets, a, 250, 40)
         assert v.time_panels == [a, c, d] and a.shade.visible
         assert v.window == window and not reads
-    finally:
-        v.close()
 
 
 def test_grip_center_adds_one_layer_and_keeps_both_panels(widgets):
     a = nap.Tsd(t=[0, 1, 2], d=[1, 2, 1])
     b = nap.Tsd(t=[0, 1, 2], d=[0, 1, 3])
-    v = viz.show({"a": a, "b": b}, center=1, span=2, units={"a": "V"})
-    try:
+    with open_viewer({"a": a, "b": b}, center=1, span=2, units={"a": "V"}) as v:
         draw(v)
         source, dest = v.time_panels
         window, reads = v.window, log_reads(v)
@@ -81,8 +87,6 @@ def test_grip_center_adds_one_layer_and_keeps_both_panels(widgets):
         move_panel(v, widgets, source, 500, 580)
         assert layer.enabled and v.time_panels == [source, dest]
         assert v.window == window and not reads
-    finally:
-        v.close()
 
 
 def test_center_drop_checks_units_and_pins_automatic_bands(widgets):
@@ -91,8 +95,7 @@ def test_center_drop_checks_units_and_pins_automatic_bands(widgets):
         "b": nap.Tsd(t=[0, 2], d=[4, 6]),
         "trials": nap.IntervalSet(0.2, 1.3),
     }
-    v = viz.show(data, center=1, span=2, units={"a": "V", "b": "Hz"})
-    try:
+    with open_viewer(data, center=1, span=2, units={"a": "V", "b": "Hz"}) as v:
         v.show("trials")
         draw(v)
         a, b, trials = v.time_panels
@@ -102,15 +105,12 @@ def test_center_drop_checks_units_and_pins_automatic_bands(widgets):
         move_panel(v, widgets, trials, 300, y + 0.5 * h)
         assert "trials" not in a.layers and not b.layers["trials"].automatic
         assert trials.visible and b.layers["trials"].data is trials.primary.data
-    finally:
-        v.close()
 
 
 def test_single_trace_menu_only_offers_usable_controls(widgets):
     trace = nap.Tsd(t=[0, 1, 2], d=[0, 1, 2])
     objects = {"voltage": trace, "rate": trace, "trials": nap.IntervalSet(0.2, 0.8)}
-    v = viz.show(objects, center=1, span=2, units={"voltage": "V", "rate": "Hz"})
-    try:
+    with open_viewer(objects, center=1, span=2, units={"voltage": "V", "rate": "Hz"}) as v:
         draw(v)
         sliders(v, widgets, "Layers")
         assert "Scale" in widgets and "Scale    Shared" not in widgets
@@ -118,14 +118,11 @@ def test_single_trace_menu_only_offers_usable_controls(widgets):
         assert "trials categories" not in widgets
         menu(v, widgets, "trials colors", "Field", "Duration")
         assert v.views["trials"].interval_colors.limits == pytest.approx((0.6, 0.6))
-    finally:
-        v.close()
 
 
 def test_grip_reorders_tiles_and_moves_the_row_as_one(widgets):
     frame = nap.TsdFrame(t=[0, 1, 2], d=[[1, 100], [2, 102], [3, 101]])
-    v = viz.show(dict.fromkeys("abc", frame), center=1, span=2)
-    try:
+    with open_viewer(dict.fromkeys("abc", frame), center=1, span=2) as v:
         a, b, c = v.panels
         for p in (a, b):
             v.set_state_space(p.name, 0, 1)
@@ -144,8 +141,6 @@ def test_grip_reorders_tiles_and_moves_the_row_as_one(widgets):
         assert not v.spatial_below and v.tiles == [b, a]
         np.testing.assert_allclose(a.subplot.camera.local.position, position)
         assert v.window == window and not reads
-    finally:
-        v.close()
 
 
 def test_resize_reorder_and_maximize_keep_time_and_hidden_views(widgets):
@@ -155,8 +150,7 @@ def test_resize_reorder_and_maximize_keep_time_and_hidden_views(widgets):
         "hidden": nap.Ts(t=[0, 2]),
         "trials": nap.IntervalSet(0.5, 1.5),
     }
-    v = viz.show(objects, center=1, span=2)
-    try:
+    with open_viewer(objects, center=1, span=2) as v:
         v.hide("hidden")
         draw(v)
         a, b, hidden, trials = v.panels
@@ -190,15 +184,12 @@ def test_resize_reorder_and_maximize_keep_time_and_hidden_views(widgets):
         assert v.time_panels == [a, b] and a.shade.visible and not trials.visible
         assert b.subplot.frame.rect[1] == pytest.approx(original)
         assert v.window == window and a.primary.data is loaded and not reads
-    finally:
-        v.close()
 
 
 @pytest.mark.parametrize("mode", ["shared", "independent"])
 def test_lock_holds_fit_across_large_peaks_but_allows_gain(mode):
     data = nap.TsdFrame(t=[0, 1, 2, 3], d=[[1, 0], [2, 4], [100, 400], [200, 800]])
-    v = viz.show({"signal": data}, center=0.5, span=1)
-    try:
+    with open_viewer({"signal": data}, center=0.5, span=1) as v:
         v.set_scale("signal", mode, locked=True)
         draw(v)
         panel = v.panels[0]
@@ -215,15 +206,12 @@ def test_lock_holds_fit_across_large_peaks_but_allows_gain(mode):
         assert ranges() == opening and panel.scale.row(0).spacing == spacing / 2
         v.set_scale("signal", mode, locked=False)
         assert all(after[1] > before[1] for after, before in zip(ranges(), opening))
-    finally:
-        v.close()
 
 
 def test_a_locked_stack_keeps_its_ranges_when_columns_change():
     loud = np.r_[np.ones(10), np.full(10, 10)] * (-1) ** np.arange(20)
     data = nap.TsdFrame(t=np.arange(20), d=loud[:, None] * [1, 2, 3], columns=list("abc"))
-    v = viz.show({"signal": data}, center=4, span=6)
-    try:
+    with open_viewer({"signal": data}, center=4, span=6) as v:
         v.set_scale("signal", "independent", locked=True)
         v.set_columns("signal", ["b", "c"])
         draw(v)
@@ -237,14 +225,11 @@ def test_a_locked_stack_keeps_its_ranges_when_columns_change():
         v.seek(4)
         draw(v)
         assert [row.span for row in panel.scale._rows] == pytest.approx([22, 4.4])
-    finally:
-        v.close()
 
 
 def test_gain_lock_and_fit_follow_the_selected_scale(widgets):
     data = nap.TsdFrame(t=[0, 1, 2], d=[[1, 100], [2, 102], [3, 101]])
-    v = viz.show({"coordinates": data}, center=1, span=2)
-    try:
+    with open_viewer({"coordinates": data}, center=1, span=2) as v:
         draw(v)
         panel = v.panels[0]
         loaded = panel.primary.data
@@ -259,8 +244,6 @@ def test_gain_lock_and_fit_follow_the_selected_scale(widgets):
         menu(v, widgets, "Fit")
         assert not panel.scale.locked and panel.scale.gain == 1
         assert panel.scale.independent and panel.primary.data is loaded
-    finally:
-        v.close()
 
 
 def test_widgets_use_the_palette_and_tooltips_have_room(monkeypatch):
@@ -272,8 +255,9 @@ def test_widgets_use_the_palette_and_tooltips_have_room(monkeypatch):
         tooltip(text)
 
     monkeypatch.setattr(imgui, "set_item_tooltip", record)
-    v = viz.show({"signal": nap.Tsd(t=[0, 1], d=[0, 1])}, center=0.5, span=1, theme="light")
-    try:
+    with open_viewer(
+        {"signal": nap.Tsd(t=[0, 1], d=[0, 1])}, center=0.5, span=1, theme="light"
+    ) as v:
         draw(v)
         point(v)
         assert padding["Panel settings"] == padding["Play or pause"] == (8, 8)
@@ -296,8 +280,6 @@ def test_widgets_use_the_palette_and_tooltips_have_room(monkeypatch):
             assert color(style, slot) != color(default, slot)
         # Selected text shows that typing replaces the time.
         assert color(style, "text_selected_bg") != color(style, "frame_bg")
-    finally:
-        v.close()
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
@@ -320,8 +302,7 @@ def test_palette_selects_mapping_and_preserves_missing_rows():
         d=np.arange(10).reshape(2, 5),
         metadata={"angle": [-np.pi, 0, np.pi, 2 * np.pi, np.nan]},
     )
-    v = viz.show({"angles": data}, center=0.5, span=1)
-    try:
+    with open_viewer({"angles": data}, center=0.5, span=1) as v:
         draw(v)
         panel = v.panels[0]
         loaded = panel.primary.data
@@ -342,15 +323,12 @@ def test_palette_selects_mapping_and_preserves_missing_rows():
             with pytest.raises(ValueError):
                 v.color_by("angles", "angle", **invalid)
         assert panel.mapping is original and panel.primary.data is loaded
-    finally:
-        v.close()
 
 
 def test_literal_names_in_view_menu_and_corner(widgets):
     # A double hash hides text in ImGui and a triple hash resets the widget ID.
     names = ("A##probe", "A###second", "B###second")
-    v = viz.show({name: nap.Ts(t=[0, 2]) for name in names}, center=1, span=2)
-    try:
+    with open_viewer({name: nap.Ts(t=[0, 2]) for name in names}, center=1, span=2) as v:
         draw(v)
         menu(v, widgets, "###menu")
         for name in names:
@@ -364,15 +342,12 @@ def test_literal_names_in_view_menu_and_corner(widgets):
         menu(v, widgets, icons.ICON_FA_SLIDERS, "Layers", names[0])
         assert not v.panels[0].primary.visible
         assert v.panels[1].primary.visible
-    finally:
-        v.close()
 
 
 def test_interval_menu_keeps_active_mixed_field_and_row_layout(widgets):
     mixed = np.array(["left", 1], dtype=object)
     epochs = nap.IntervalSet([0, 2], [1, 3], metadata={"mixed": mixed, "other": ["a", "b"]})
-    v = viz.show({"Periods": epochs}, center=1.5, span=3)
-    try:
+    with open_viewer({"Periods": epochs}, center=1.5, span=3) as v:
         track = v.panels[0].track
         assert "mixed" not in track.interval_fields
         v.group_intervals("Periods", "mixed", separate=True)
@@ -382,8 +357,6 @@ def test_interval_menu_keeps_active_mixed_field_and_row_layout(widgets):
         menu(v, widgets, "other")
         assert track.groups.field == "other" and track.groups.separate
         assert "mixed" not in track.interval_fields
-    finally:
-        v.close()
 
 
 def test_missing_category_and_literal_missing_toggle_independently(widgets):
@@ -392,8 +365,7 @@ def test_missing_category_and_literal_missing_toggle_independently(widgets):
         [1, 3, 5],
         metadata={"mode": ["Missing", None, "kept"], "other": ["a", "b", "c"]},
     )
-    v = viz.show({"Periods": epochs}, center=2.5, span=5)
-    try:
+    with open_viewer({"Periods": epochs}, center=2.5, span=5) as v:
         v.group_intervals("Periods", "mode")
         draw(v)
         point(v)
@@ -413,8 +385,6 @@ def test_missing_category_and_literal_missing_toggle_independently(widgets):
         draw(v)
         assert track.groups.shown.all()
         assert track.neighbor(0.5, True) == 2
-    finally:
-        v.close()
 
 
 @pytest.mark.filterwarnings("ignore:Metadata name 'angle##' contains a special character")
@@ -424,8 +394,7 @@ def test_row_color_range_edits_and_view_switches(widgets):
         d=np.arange(9).reshape(3, 3),
         metadata={"angle##": [15, 160, 315], "type": ["a", "a", "b"]},
     )
-    v = viz.show({"Compass": frame}, center=1, span=2)
-    try:
+    with open_viewer({"Compass": frame}, center=1, span=2) as v:
         v.color_by("Compass", "angle##", mode="cyclic", limits=(0, 360))
         draw(v)
         point(v)
@@ -477,27 +446,22 @@ def test_row_color_range_edits_and_view_switches(widgets):
         menu(v, widgets, "Set2")
         assert panel.mapping.mode == "categorical"
         np.testing.assert_array_equal(panel.row_colors[0], panel.row_colors[1])
-    finally:
-        v.close()
 
 
 def test_menu_puts_a_check_mark_on_the_shown_views(widgets):
-    v = viz.show({name: nap.Ts(t=[0, 1, 2]) for name in "ab"}, center=1, span=2)
+    with open_viewer({name: nap.Ts(t=[0, 1, 2]) for name in "ab"}, center=1, span=2) as v:
 
-    def checked(name):
-        image = np.asarray(v.figure.canvas.draw())[:, :, 0].astype(int)
-        (_, top), (right, bottom) = widgets[name]
-        return np.ptp(image[int(top) : int(bottom), int(right) - 26 : int(right) - 7]) > 20
+        def checked(name):
+            image = np.asarray(v.figure.canvas.draw())[:, :, 0].astype(int)
+            (_, top), (right, bottom) = widgets[name]
+            return np.ptp(image[int(top) : int(bottom), int(right) - 26 : int(right) - 7]) > 20
 
-    try:
         v.hide("b")
         draw(v)
         menu(v, widgets, "###menu")
         assert checked("a") and not checked("b")
         menu(v, widgets, "b", "a")
         assert checked("b") and not checked("a")
-    finally:
-        v.close()
 
 
 def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypatch, tmp_path):
@@ -520,8 +484,7 @@ def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypa
         "Compass": nap.TsdFrame(t=[0, 1, 2], d=[[1, 2], [2, 3], [3, 4]]),
         "Pulses": nap.Ts(t=[0, 2]),
     }
-    v = viz.show(objects, center=1, span=2)
-    try:
+    with open_viewer(objects, center=1, span=2) as v:
         draw(v)
         menu(v, widgets, "###menu")
         assert entries["East"] == "Video" and entries["Pulses"] == "Events"
@@ -557,8 +520,6 @@ def test_view_menu_and_help_follow_active_views_and_visibility(widgets, monkeypa
         assert gain not in shortcuts()
         send(v, "key_down", key="+")
         assert v.views["Compass"].scale.gain == 1
-    finally:
-        v.close()
 
 
 def test_column_search_keeps_original_positions_and_skips_reads(widgets, monkeypatch, tmp_path):
@@ -569,8 +530,7 @@ def test_column_search_keeps_original_positions_and_skips_reads(widgets, monkeyp
     path = tmp_path / "outside.mp4"
     path.touch()
     video = viz.Video(path, t=[5, 6])
-    v = viz.show({"Readings": frame, "Later": video}, center=1, span=2)
-    try:
+    with open_viewer({"Readings": frame, "Later": video}, center=1, span=2) as v:
         panel = v.panels[0]
         v.set_scale("Readings", "independent")
         draw(v)
@@ -604,8 +564,6 @@ def test_column_search_keeps_original_positions_and_skips_reads(widgets, monkeyp
         menu(v, widgets, first)
         assert panel.columns == tuple(range(1, count))
         assert (v.center, v.span) == (1, 2)
-    finally:
-        v.close()
 
 
 def test_category_search_and_scroll_in_a_narrow_panel(widgets):
@@ -613,8 +571,9 @@ def test_category_search_and_scroll_in_a_narrow_panel(widgets):
     names = [f"Phase {i}" for i in starts]
     epochs = nap.IntervalSet(starts, starts + 0.5, metadata={"state": names})
     frame = nap.TsdFrame(t=[0, 1, 4], d=[[1, 2], [2, 3], [3, 4]])
-    v = viz.show({"Readings": frame, "Cycles": epochs}, center=2, span=4, theme="light")
-    try:
+    with open_viewer(
+        {"Readings": frame, "Cycles": epochs}, center=2, span=4, theme="light"
+    ) as v:
         v.figure.canvas.set_logical_size(380, 280)
         v.group_intervals("Cycles", "state")
         draw(v)
@@ -645,15 +604,12 @@ def test_category_search_and_scroll_in_a_narrow_panel(widgets):
         menu(v, widgets, "Show all")
         assert bands.track.groups.shown.all() and bands.data is data
         assert bands.track.neighbor(567, True) == 568
-    finally:
-        v.close()
 
 
 def test_axis_search_uses_unambiguous_original_columns(widgets):
     names = [5, "x", "x", *range(6, 24), "5"]
     frame = nap.TsdFrame(t=[0, 1], d=np.arange(44).reshape(2, 22), columns=names)
-    v = viz.show({"Path": frame}, center=0.5, span=1)
-    try:
+    with open_viewer({"Path": frame}, center=0.5, span=1) as v:
         v.set_state_space("Path", 5, 6)
         v.figure.canvas.set_logical_size(380, 280)
         draw(v)
@@ -668,5 +624,3 @@ def test_axis_search_uses_unambiguous_original_columns(widgets):
         widgets.clear()
         draw(v)
         assert "##filter" not in widgets
-    finally:
-        v.close()

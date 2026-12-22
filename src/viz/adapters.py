@@ -440,7 +440,9 @@ class Track:
     def __init__(self, name, obj):
         self.name = str(name)
         self.source = obj
-        if isinstance(obj, (nap.Tsd, nap.TsdFrame)):
+        self.is_frame = isinstance(obj, nap.TsdFrame)
+        self.is_group = isinstance(obj, nap.TsGroup)
+        if self.is_frame or isinstance(obj, nap.Tsd):
             self.kind = "trace"
             # A cast to real numbers would draw the real part alone.
             if np.issubdtype(obj.dtype, np.complexfloating):
@@ -448,11 +450,11 @@ class Track:
                     f"{name} holds complex samples. Pass np.abs(...) for the magnitude, "
                     "or a frame with the real part or the angle"
                 )
-            self.labels = obj.columns if isinstance(obj, nap.TsdFrame) else [self.name]
+            self.labels = obj.columns if self.is_frame else [self.name]
             self.read = partial(read_trace, obj)
-        elif isinstance(obj, (nap.Ts, nap.TsGroup)):
+        elif self.is_group or isinstance(obj, nap.Ts):
             self.kind = "events"
-            self.labels = obj.index if isinstance(obj, nap.TsGroup) else [self.name]
+            self.labels = obj.index if self.is_group else [self.name]
             self.read = partial(spike_window, obj)
         elif isinstance(obj, nap.IntervalSet):
             self.kind = "intervals"
@@ -465,8 +467,6 @@ class Track:
             )
         if not len(self.labels):
             raise ValueError(f"{name} needs a channel or unit")
-        self.is_frame = isinstance(obj, nap.TsdFrame)
-        self.is_group = isinstance(obj, nap.TsGroup)
         self.state_columns = ()
         if self.is_frame:
             # Menu entries use source positions so labels need not be text or comparable.
@@ -492,7 +492,6 @@ class Track:
         if self.is_frame or self.is_group:
             for key, series in _display_fields(obj):
                 self.fields[key] = series.reset_index(drop=True)
-        self.numeric_fields = {k for k, v in self.fields.items() if v.dtype.kind in "iuf"}
         support = obj if self.kind == "intervals" else obj.time_support
         self.support = support.values  # one (start, end) row per epoch
         self.bounds = None
@@ -553,6 +552,16 @@ class Track:
                 return value
         return ""
 
+    def _field(self, field):
+        if field not in self.fields:
+            raise ValueError(f"Unknown metadata field {field!r} for {self.name}")
+        return self.fields[field]
+
+    @cached_property
+    def numeric_fields(self):
+        """Include geometry fields added when the track is bound to a probe."""
+        return {key for key, values in self.fields.items() if values.dtype.kind in "iuf"}
+
     def row_order(self, field, descending=False, columns=None):
         """Display row to source position. Equal keys keep their original order."""
         if field is None:
@@ -561,9 +570,7 @@ class Track:
                 if columns is None
                 else np.asarray(columns, dtype=np.intp)
             )
-        if field not in self.fields:
-            raise ValueError(f"Unknown metadata field {field!r} for {self.name}")
-        values = self.fields[field]
+        values = self._field(field)
         if columns is not None and len(columns) < len(self.labels):
             values = values.iloc[sorted(columns)]
         sorted_values = values.sort_values(
@@ -573,9 +580,7 @@ class Track:
 
     def color_values(self, field, categorical):
         """Category codes or measurements, always indexed by the original position."""
-        if field not in self.fields:
-            raise ValueError(f"Unknown metadata field {field!r} for {self.name}")
-        values = self.fields[field]
+        values = self._field(field)
         if categorical:
             if field in self.category_codes:
                 return self.category_codes[field]
@@ -603,12 +608,14 @@ class Track:
     def has_visible_categories(self):
         return self.groups is None or len(self.groups.starts) > 0
 
+    def interval_visible(self, row):
+        """Apply the category filter at an original interval position."""
+        return self.groups is None or self.groups.shown[self.groups.codes[row]]
+
     def _epoch(self, t):
         """Row of the support epoch that contains t, or None."""
         i = self.support[:, 0].searchsorted(t, side="right") - 1
-        if self.groups is not None and i >= 0 and not self.groups.shown[self.groups.codes[i]]:
-            return None
-        return i if i >= 0 and t <= self.support[i, 1] else None
+        return i if i >= 0 and t <= self.support[i, 1] and self.interval_visible(i) else None
 
     def interval_at(self, t):
         """Original bounds of the interval that contains t, or None."""
@@ -654,7 +661,7 @@ class Track:
         return None
 
     def _event_times(self, row):
-        if isinstance(self.source, nap.TsGroup):
+        if self.is_group:
             return self.source[self.labels[row]].t
         return self.source.t
 

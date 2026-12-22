@@ -4,8 +4,7 @@ import numpy as np
 import pynapple as nap
 import pytest
 
-import viz
-from tests._offscreen import drag, draw, pending_read, send, sliders
+from tests._offscreen import drag, draw, open_viewer, pending_read, send, sliders
 from viz.adapters import StateReader
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -23,10 +22,9 @@ def features():
 
 
 def test_switching_preserves_time_trace_settings_and_band_placement(features):
-    v = viz.show(
+    with open_viewer(
         {"a": features, "b": features, "epochs": nap.IntervalSet(1, 8)}, center=3.5, span=4
-    )
-    try:
+    ) as v:
         a, b, _ = v.panels
         v.sort_by("a", "rank")
         v.color_by("a", "rank", mode="cyclic")
@@ -56,13 +54,12 @@ def test_switching_preserves_time_trace_settings_and_band_placement(features):
         assert a.mapping.limits == (0, 2)
         assert a.primary.data is b.primary.data and len(a.subplot.graphics) == 3
         assert (v.center, v.span) == (3.5, 4)
-    finally:
-        v.close()
 
 
 def test_hiding_the_maximized_automatic_row_restores_the_layout(features):
-    v = viz.show({"path": features, "epochs": nap.IntervalSet(1, 8)}, center=3.5, span=4)
-    try:
+    with open_viewer(
+        {"path": features, "epochs": nap.IntervalSet(1, 8)}, center=3.5, span=4
+    ) as v:
         v.set_state_space("path", "first", "second")
         v.maximize("epochs")
         draw(v)
@@ -70,8 +67,6 @@ def test_hiding_the_maximized_automatic_row_restores_the_layout(features):
         v.set_traces("path")  # the row was only there because no time plot was left
         draw(v)
         assert v.maximized is None and v.views["path"].visible
-    finally:
-        v.close()
 
 
 def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
@@ -82,8 +77,9 @@ def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
         d=[[0, 90], [1000, 91], [2000, 92], [3000, 93]],
         time_support=nap.IntervalSet([0, 5], [2, 8]),
     )
-    v = viz.show({"features": frame, "epochs": nap.IntervalSet(1, 7)}, center=1, span=2)
-    try:
+    with open_viewer(
+        {"features": frame, "epochs": nap.IntervalSet(1, 7)}, center=1, span=2
+    ) as v:
         panel, epochs = v.panels
         v.set_state_space("features", 0, 1, reference=frame.time_support, equal_aspect=False)
         draw(v)
@@ -104,13 +100,10 @@ def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
         v.set_traces("features")
         draw(v)
         assert not epochs.visible and panel.shade.visible
-    finally:
-        v.close()
 
 
 def test_menu_restores_trajectory_settings_and_fits_just_this_camera(features, widgets):
-    v = viz.show({"path": features}, center=5, span=4)
-    try:
+    with open_viewer({"path": features}, center=5, span=4) as v:
         panel = v.panels[0]
         ref = nap.IntervalSet(1, 7)
         v.set_state_space(
@@ -138,8 +131,6 @@ def test_menu_restores_trajectory_settings_and_fits_just_this_camera(features, w
         reader = panel.state.reader
         assert reader.columns == ("second", "first")
         assert reader.trail is None and reader.reference is None and camera.maintain_aspect
-    finally:
-        v.close()
 
 
 def test_export_has_equal_aspect_no_bridge_or_time_cursor_and_a_marker():
@@ -147,8 +138,7 @@ def test_export_has_equal_aspect_no_bridge_or_time_cursor_and_a_marker():
     frame = nap.TsdFrame(
         t=[0, 2, 6, 8], d=[[-4, -4], [-2, -2], [2, 2], [4, 4]], time_support=support
     )
-    v = viz.show({"xy": frame}, center=4, span=8, scales=True)
-    try:
+    with open_viewer({"xy": frame}, center=4, span=8, scales=True) as v:
         v.set_state_space("xy", 0, 1)
         draw(v)
         panel = v.views["xy"]
@@ -176,8 +166,6 @@ def test_export_has_equal_aspect_no_bridge_or_time_cursor_and_a_marker():
         v.seek(5, span=0.01)
         draw(v)
         assert not any(g.visible for g in state.graphics)
-    finally:
-        v.close()
 
 
 def test_reference_and_window_reads_share_by_pair_and_skip_hidden(features, monkeypatch):
@@ -189,8 +177,7 @@ def test_reference_and_window_reads_share_by_pair_and_skip_hidden(features, monk
         return read(reader, rows)
 
     monkeypatch.setattr(StateReader, "_pairs", record)
-    v = viz.show({"one": features, "two": features}, center=2, span=2)
-    try:
+    with open_viewer({"one": features, "two": features}, center=2, span=2) as v:
         for name in v.views:
             v.set_state_space(name, "third", "second", reference=features.time_support)
         draw(v)
@@ -218,13 +205,10 @@ def test_reference_and_window_reads_share_by_pair_and_skip_hidden(features, monk
         draw(v)
         assert calls == [(5, 8), (7, 10)] and two.cloud is cloud
         assert two.data.current == (8, -8, 64)
-    finally:
-        v.close()
 
 
 def test_old_read_cannot_overwrite_a_new_coordinate_pair(features):
-    v = viz.show({"path": features}, center=2, span=4)
-    try:
+    with open_viewer({"path": features}, center=2, span=4) as v:
         v.set_state_space("path", "first", "second")
         draw(v)
         state = v.panels[0].state
@@ -237,13 +221,10 @@ def test_old_read_cannot_overwrite_a_new_coordinate_pair(features):
         draw(v)
         assert state.data.current == (7, 49, -7)
         assert len(v.loader.results) == 1
-    finally:
-        v.close()
 
 
 def test_corner_and_spatial_gestures_leave_the_clock_alone(features, widgets):
-    v = viz.show({"path": features, "events": nap.Ts(t=[1, 7])}, center=4.5, span=4)
-    try:
+    with open_viewer({"path": features, "events": nap.Ts(t=[1, 7])}, center=4.5, span=4) as v:
         panel = v.views["path"]
         draw(v)
 
@@ -283,5 +264,3 @@ def test_corner_and_spatial_gestures_leave_the_clock_alone(features, widgets):
         sliders(v, widgets, "View", "Traces")
         assert panel.state is None and panel.graphic.visible
         assert (v.center, v.span) == (4.5, 4)
-    finally:
-        v.close()

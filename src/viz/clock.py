@@ -22,7 +22,6 @@ class Clock:
 
     @property
     def speed(self):
-        """Playback speed as a multiple of real time. Assigning it never moves the cursor."""
         return self._speed
 
     @speed.setter
@@ -36,7 +35,6 @@ class Clock:
 
     @property
     def loop(self):
-        """The (start, end) session times that playback repeats, or None."""
         return self._loop
 
     @loop.setter
@@ -49,7 +47,6 @@ class Clock:
         self._loop = bounds
 
     def seek(self, center, span=None):
-        """Move the cursor to a session time, optionally changing the visible duration."""
         if not math.isfinite(center):
             raise ValueError("Center must be finite")
         if span is not None:
@@ -61,7 +58,6 @@ class Clock:
             self._anchor = perf_counter(), self.center
 
     def jump(self, center, span=None):
-        """Seek, and keep the present view for back()."""
         here = self.center, self.span, self.loop
         self.seek(center, span)  # a refused value leaves nothing to go back to
         self._past.append(here)
@@ -78,7 +74,6 @@ class Clock:
         return False
 
     def play(self, speed=1.0):
-        """Play at a multiple of real time. At the end, restart from the loop or the start."""
         self.speed = speed
         if self.start == self.stop:
             return

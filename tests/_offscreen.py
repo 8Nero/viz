@@ -7,6 +7,24 @@ from unittest.mock import patch
 
 import pytest
 
+import viz
+
+
+def open_viewer(objects, **options):
+    return closing_viewer(viz.show(objects, **options))
+
+
+@contextmanager
+def closing_viewer(viewer):
+    """Close each test figure and let its video readers finish before teardown."""
+    try:
+        yield viewer
+    finally:
+        viewer.close()
+        if viewer.loader.decoders:
+            viewer.loader.worker.shutdown(wait=True)
+            assert all(d.reader is None for d in viewer.loader.decoders.values())
+
 
 def draw(viewer):
     deadline = monotonic() + 30

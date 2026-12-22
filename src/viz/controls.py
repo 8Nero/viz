@@ -37,10 +37,7 @@ def _gain_panels(viewer):
 def _can_jump(viewer):
     if any(track.has_visible_categories for track in viewer.intervals):
         return True  # an interval set is a target even without its row
-    return any(
-        (p.track.kind == "events" and p.primary.enabled) or p.interval is not None
-        for p in viewer.time_panels
-    )
+    return any(p.track.kind == "events" and p.primary.enabled for p in viewer.time_panels)
 
 
 class Shortcut(NamedTuple):
@@ -150,7 +147,7 @@ def _grip_tip(viewer, view):
 def _pointer_help(viewer):
     """Describe gestures that have a target in the visible layout."""
     panels = viewer.time_panels
-    count = len(panels) + len(viewer.tiles)
+    count = viewer.layout.visible_count
     yield "Drag", "Pan a plot or scrub the time strip" if count else "Scrub the time strip"
     if count:
         yield "Scroll", "Zoom around the pointer"
@@ -282,6 +279,7 @@ class Controls(ImguiWindow):
             imgui.Col_.text_selected_bg: colors.surface,
             imgui.Col_.input_text_cursor: colors.bright,
             imgui.Col_.checkbox_selected_bg: colors.rail,
+            imgui.Col_.check_mark: colors.accent,
             imgui.Col_.scrollbar_bg: colors.raised,
             imgui.Col_.scrollbar_grab: colors.muted,
             imgui.Col_.scrollbar_grab_hovered: colors.text,
@@ -298,9 +296,6 @@ class Controls(ImguiWindow):
             style.set_color_(slot, imgui.color_convert_u32_to_float4(u32(color)))
         # Buttons are bare glyphs until the pointer is over them.
         style.set_color_(imgui.Col_.button, (0, 0, 0, 0))
-        style.set_color_(
-            imgui.Col_.check_mark, imgui.color_convert_u32_to_float4(u32(colors.accent))
-        )
 
     # Actions named in KEYS.
 
@@ -361,7 +356,7 @@ class Controls(ImguiWindow):
         track, _ = self._pointed()
         bounds = track.interval_at(viewer.center) if track else None
         if bounds is None:
-            bounds = viewer.center - viewer.span / 2, viewer.center + viewer.span / 2
+            bounds = viewer.window.bounds
         if max(bounds[0], viewer.start) < min(bounds[1], viewer.stop):
             viewer.loop = bounds
 
@@ -677,24 +672,16 @@ class Controls(ImguiWindow):
             or self._outside
         )
         hovered = None if capture else self._hovered
-        for name, camera in viewer.cameras.items():
-            if not camera.visible:
-                continue
-            over_title = self._view_title(camera, camera is hovered)
-            camera.subplot.controller.enabled = not capture and not over_title
-            waiting, problem = viewer.view_waiting(camera), viewer.problem(camera)
-            camera.overlay(camera is hovered, waiting, problem)
-            if camera is hovered:
-                self._camera = name
-        for panel in viewer.spatial_panels:
-            over_title = self._view_title(panel, panel is hovered)
-            panel.subplot.controller.enabled = not capture and not over_title
-            panel.state.overlay(
-                panel is hovered,
-                viewer.view_waiting(panel),
-                viewer.problem(panel),
-                viewer.guides == "axes",
-            )
+        for view in viewer.tiles:
+            over_title = self._view_title(view, view is hovered)
+            view.subplot.controller.enabled = not capture and not over_title
+            waiting, problem = viewer.view_waiting(view), viewer.problem(view)
+            if view in viewer.spatial_panels:
+                view.state.overlay(view is hovered, waiting, problem, viewer.guides == "axes")
+            else:
+                view.overlay(view is hovered, waiting, problem)
+                if view is hovered:
+                    self._camera = view.key
         self._time_plots(hovered if hovered in viewer.time_panels else None)
         divider = self._drag[0] if self._drag else self._divider(*io.mouse_pos)
         if divider in viewer.layout.dividers:
@@ -978,7 +965,7 @@ class Controls(ImguiWindow):
 
     def _category_tip(self, layer):
         groups = layer.track.groups
-        swatches = layer.swatches if layer.owner.interval_colors.indices is None else ()
+        swatches = layer.category_swatches
         if imgui.begin_tooltip():
             imgui.text_disabled(str(groups.field))
             for i, name in enumerate(groups.names[:SHORT_LIST]):
@@ -1044,7 +1031,7 @@ class Controls(ImguiWindow):
             self._hovered = None
         else:
             v = self.viewer
-            if len(v.tiles) + len(v.time_panels) > 1:
+            if v.layout.visible_count > 1:
                 self.icon(icons.ICON_FA_GRIP_VERTICAL, _grip_tip(v, view))
                 if imgui.is_item_activated():
                     self._moving = view
@@ -1054,7 +1041,7 @@ class Controls(ImguiWindow):
             if self.icon(icons.ICON_FA_SLIDERS, "Panel settings"):
                 self.menus.settings_clicked = True
             self.menus.draw(view)
-            if v.maximized or len(v.tiles) + len(v.time_panels) > 1:
+            if v.maximized or v.layout.visible_count > 1:
                 imgui.same_line()
                 if self.icon(
                     icons.ICON_FA_COMPRESS if v.maximized else icons.ICON_FA_EXPAND,

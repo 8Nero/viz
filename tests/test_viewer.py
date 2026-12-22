@@ -22,6 +22,7 @@ from tests._offscreen import (
     draw,
     log_reads,
     menu,
+    open_viewer,
     pending_read,
     point,
     send,
@@ -37,8 +38,7 @@ pytestmark = pytest.mark.usefixtures("offscreen")
 def test_playback_reanchors_on_seek_and_speed_change(monkeypatch):
     now = 1000.0
     monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2)
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2) as viewer:
         draw(viewer)
         viewer.play(speed=0.5)
         now += 2
@@ -52,15 +52,12 @@ def test_playback_reanchors_on_seek_and_speed_change(monkeypatch):
         now += 2
         draw(viewer)
         assert viewer.center == 10 and not viewer.playing
-    finally:
-        viewer.close()
 
 
 def test_clock_attributes_are_checked_and_never_make_playback_jump(monkeypatch):
     now = 1000.0
     monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 100)}, center=1, span=2)
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 100)}, center=1, span=2) as viewer:
         draw(viewer)
         viewer.play()
         now += 10
@@ -79,15 +76,12 @@ def test_clock_attributes_are_checked_and_never_make_playback_jump(monkeypatch):
         for name, value in ("speed", 0), ("speed", np.nan), ("span", 0), ("center", np.nan):
             with pytest.raises(ValueError):
                 setattr(viewer, name, value)
-    finally:
-        viewer.close()
 
 
 def test_playback_repeats_a_loop(monkeypatch):
     now = 1000.0
     monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=5, span=2)
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 10)}, center=5, span=2) as viewer:
         draw(viewer)
         with pytest.raises(ValueError):
             viewer.loop = 6, 4
@@ -107,8 +101,6 @@ def test_playback_repeats_a_loop(monkeypatch):
         now += 1
         draw(viewer)
         assert viewer.center == 5
-    finally:
-        viewer.close()
 
 
 def test_a_closed_viewer_releases_its_data():
@@ -126,19 +118,16 @@ def test_figure_draws_less_often_at_rest(monkeypatch):
     now = 1000.0
     monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
     monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2)
-    canvas = viewer.figure.canvas
-    rates = []
-    monkeypatch.setattr(canvas, "set_update_mode", lambda _, max_fps: rates.append(max_fps))
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2) as viewer:
+        canvas = viewer.figure.canvas
+        rates = []
+        monkeypatch.setattr(canvas, "set_update_mode", lambda _, max_fps: rates.append(max_fps))
         draw(viewer)
         assert not rates  # the full rate lasts for a second after opening
         now += 2
         draw(viewer)
         assert rates == [IDLE_FPS]
-        canvas.submit_event({"event_type": "wheel", "x": 5, "y": 5, "dx": 0, "dy": 0})
-        canvas._process_events()  # the offscreen canvas has no loop to flush them
-        draw(viewer)
+        send(viewer, "wheel", x=5, y=5, dx=0, dy=0)
         assert rates == [IDLE_FPS, FPS]
         now += 2
         draw(viewer)
@@ -146,8 +135,6 @@ def test_figure_draws_less_often_at_rest(monkeypatch):
         now += 2
         draw(viewer)
         assert rates == [IDLE_FPS, FPS, IDLE_FPS, FPS] and viewer.playing
-    finally:
-        viewer.close()
 
 
 def press(viewer, key, *modifiers):
@@ -169,8 +156,7 @@ def test_lazy_events_inspect_loaded_data_and_jump_on_the_worker(tmp_path, monkey
         return read(*args, **kwargs)
 
     monkeypatch.setattr(group._source, "read", record)
-    viewer = viz.show({"units": group}, center=5, span=0.1)
-    try:
+    with open_viewer({"units": group}, center=5, span=0.1) as viewer:
         draw(viewer)
         point(viewer, x=510, y=60)
         reads.clear()
@@ -190,8 +176,6 @@ def test_lazy_events_inspect_loaded_data_and_jump_on_the_worker(tmp_path, monkey
         viewer.seek(6)
         draw(viewer)
         assert viewer.center == 6
-    finally:
-        viewer.close()
 
 
 def test_keys_step_jump_and_loop():
@@ -199,9 +183,8 @@ def test_keys_step_jump_and_loop():
 
     licks = nap.Ts(t=[1, 2.5, 7])
     trials = nap.IntervalSet(start=[0, 4, 12], end=[3, 9, 15])
-    viewer = viz.show({"licks": licks, "trials": trials}, center=5, span=4)
-    controls = viewer.controls
-    try:
+    with open_viewer({"licks": licks, "trials": trials}, center=5, span=4) as viewer:
+        controls = viewer.controls
         draw(viewer)
         # Every row of the help overlay is bound to an action.
         assert all(event in controls._bindings for key in KEYS for event in key.events)
@@ -248,8 +231,6 @@ def test_keys_step_jump_and_loop():
         assert viewer.center == 10
         press(viewer, "r")
         assert (viewer.center, viewer.span, viewer.loop) == (5, 4, None)
-    finally:
-        viewer.close()
 
 
 def test_jumps_follow_the_interval_set_used_last_and_take_its_loop_along():
@@ -258,8 +239,7 @@ def test_jumps_follow_the_interval_set_used_last_and_take_its_loop_along():
         "epochs": nap.IntervalSet([0, 14], [13, 30]),
         "trials": nap.IntervalSet([5, 10, 20], [8, 12, 22]),
     }
-    viewer = viz.show(objects, center=1, span=4)
-    try:
+    with open_viewer(objects, center=1, span=4) as viewer:
         draw(viewer)
         press(viewer, "n")  # no plot is under the pointer, so the top set answers
         assert viewer.center == 14
@@ -274,21 +254,18 @@ def test_jumps_follow_the_interval_set_used_last_and_take_its_loop_along():
         viewer.loop = 20, 21
         press(viewer, "p")
         assert viewer.center == 10 and viewer.loop == (20, 21)  # not a trial, so it stays
-    finally:
-        viewer.close()
 
 
 def test_backspace_returns_through_jumps_and_fits_the_traces_again():
     t = np.arange(0, 60, 0.01)
     lfp = nap.TsdFrame(t=t, d=np.outer(np.where(t < 30, 1, 100) * np.sin(9 * t), [1, 2]))
     trials = nap.IntervalSet([10, 35], [12, 38])
-    viewer = viz.show({"lfp": lfp, "trials": trials}, center=5, span=2)
-    panel = viewer.views["lfp"]
+    with open_viewer({"lfp": lfp, "trials": trials}, center=5, span=2) as viewer:
+        panel = viewer.views["lfp"]
 
-    def view():
-        return viewer.center, viewer.span, viewer.loop
+        def view():
+            return viewer.center, viewer.span, viewer.loop
 
-    try:
         viewer.loop = 4, 6
         draw(viewer)
         quiet = pytest.approx(panel.scale.span, rel=0.01)
@@ -344,8 +321,6 @@ def test_backspace_returns_through_jumps_and_fits_the_traces_again():
         draw(viewer)
         scale = panel.scale
         assert (viewer.center, scale.gain, scale.locked, scale.span) == (5, 1, False, quiet)
-    finally:
-        viewer.close()
 
 
 def strike(viewer, key, *characters, modifiers=()):
@@ -358,8 +333,7 @@ def strike(viewer, key, *characters, modifiers=()):
 
 
 def test_printable_shortcuts_follow_the_typed_character():
-    viewer = viz.show({"signal": nap.Tsd(t=[0, 10], d=[0, 1])}, center=5, span=2)
-    try:
+    with open_viewer({"signal": nap.Tsd(t=[0, 10], d=[0, 1])}, center=5, span=2) as viewer:
         draw(viewer)
         strike(viewer, "/", "-")  # the minus of a German keyboard
         assert viewer.panels[0].scale.gain == 0.5 and not viewer.controls.help
@@ -377,29 +351,23 @@ def test_printable_shortcuts_follow_the_typed_character():
         send(viewer, "key_down", key="t")  # some backends send no character, or a late one
         send(viewer, "char", data="t")
         assert viewer.theme == "dark"
-    finally:
-        viewer.close()
 
 
 def test_signs_work_with_shift_in_a_notebook():
-    viewer = viz.show({"signal": nap.Tsd(t=[0, 10], d=[0, 1])}, center=5, span=2)
-    canvas = viewer.figure.canvas
-    try:
+    with open_viewer({"signal": nap.Tsd(t=[0, 10], d=[0, 1])}, center=5, span=2) as viewer:
+        canvas = viewer.figure.canvas
         draw(viewer)
         for sign in "{_":  # a browser names the sign itself and types it without modifiers
             canvas.submit_event({"event_type": "key_down", "key": sign, "modifiers": ["Shift"]})
             canvas.submit_event({"event_type": "char", "data": sign})
             send(viewer, "key_up", key=sign)
         assert viewer.speed == 0.5 and viewer.panels[0].scale.gain == 0.5
-    finally:
-        viewer.close()
 
 
 def test_held_arrows_and_frame_keys_repeat(rgb_camera, widgets):
     path, _ = rgb_camera
     objects = {"camera": viz.Video(path, t=[1, 1.3, 2]), "epochs": nap.IntervalSet(0, 900)}
-    viewer = viz.show(objects, center=1, span=4)
-    try:
+    with open_viewer(objects, center=1, span=4) as viewer:
         draw(viewer)
         strike(viewer, ".", ".", ".")
         assert viewer.center == 2
@@ -433,17 +401,13 @@ def test_held_arrows_and_frame_keys_repeat(rgb_camera, widgets):
         strike(viewer, chr(335))
         draw(viewer)
         assert viewer.center == 45
-    finally:
-        viewer.close()
-        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_held_arrows_repeat_by_the_clock_at_any_frame_rate(monkeypatch):
     now = 1000.0
     monkeypatch.setattr("viz.viewer.perf_counter", lambda: now)
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 900)}, center=1, span=4)
-    canvas = viewer.figure.canvas
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 900)}, center=1, span=4) as viewer:
+        canvas = viewer.figure.canvas
         draw(viewer)
         for fps, again in (50, 1), (50, 0), (25, 0):  # no frame falls on the moment of a step
             viewer.seek(1)
@@ -465,21 +429,18 @@ def test_held_arrows_repeat_by_the_clock_at_any_frame_rate(monkeypatch):
             now += 0.02
             viewer.figure.canvas.draw()
         assert viewer.center == 11
-    finally:
-        viewer.close()
 
 
 def test_escape_leaves_the_menus_then_the_key_list_then_a_maximized_panel(widgets):
     objects = {name: nap.Tsd(t=[0, 10], d=[0, 1]) for name in "ab"}
-    viewer = viz.show(objects, center=5, span=2)
-    controls = viewer.controls
+    with open_viewer(objects, center=5, span=2) as viewer:
+        controls = viewer.controls
 
-    def menu_is_open():
-        widgets.clear()
-        draw(viewer)
-        return "Quit" in widgets
+        def menu_is_open():
+            widgets.clear()
+            draw(viewer)
+            return "Quit" in widgets
 
-    try:
         viewer.maximize("a")
         controls.help = True
         draw(viewer)
@@ -500,14 +461,11 @@ def test_escape_leaves_the_menus_then_the_key_list_then_a_maximized_panel(widget
         assert controls.help
         drag(viewer, 60, 100)  # a click beside the list
         assert not controls.help and viewer.center == 5
-    finally:
-        viewer.close()
 
 
 @pytest.mark.parametrize("data, span", [(nap.IntervalSet(0, 10), 30), (nap.Ts(t=[5]), 4)])
 def test_zooming_out_never_shrinks_a_window_wider_than_the_data(data, span):
-    viewer = viz.show({"data": data}, center=5, span=span)
-    try:
+    with open_viewer({"data": data}, center=5, span=span) as viewer:
         draw(viewer)
         press(viewer, "ArrowDown")
         assert viewer.span == span
@@ -515,13 +473,10 @@ def test_zooming_out_never_shrinks_a_window_wider_than_the_data(data, span):
         assert viewer.span == span / 2
         press(viewer, "ArrowDown")
         assert viewer.span == span
-    finally:
-        viewer.close()
 
 
 def test_bar_scrubs_and_takes_exact_times(widgets):
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10) as viewer:
         draw(viewer)
         left, right = widgets["##overview"]
         row = (left.y + right.y) / 2
@@ -547,13 +502,10 @@ def test_bar_scrubs_and_takes_exact_times(widgets):
         send(viewer, "key_down", key="Enter")
         send(viewer, "key_up", key="Enter")
         assert viewer.center == 18000.0004
-    finally:
-        viewer.close()
 
 
 def test_a_press_on_the_thumb_of_the_strip_grabs_it(widgets):
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=10_000, span=10)
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 20_000)}, center=10_000, span=10) as viewer:
         draw(viewer)
         left, right = widgets["##overview"]
         row, middle = (left.y + right.y) / 2, (left.x + right.x) // 2
@@ -569,13 +521,10 @@ def test_a_press_on_the_thumb_of_the_strip_grabs_it(widgets):
         viewer.seek(10_000, 20_000)
         drag(viewer, row, middle + 100)
         assert viewer.center == pytest.approx((middle + 100 - left.x) * pixel)
-    finally:
-        viewer.close()
 
 
 def test_bar_shows_the_visible_time_beside_a_steady_strip_and_opens_the_key_list(widgets):
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10)
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10) as viewer:
 
         def visible_time():
             draw(viewer)
@@ -592,15 +541,12 @@ def test_bar_shows_the_visible_time_beside_a_steady_strip_and_opens_the_key_list
         for shown in (True, False):
             click(viewer, widgets["?"])
             assert viewer.controls.help is shown
-    finally:
-        viewer.close()
 
 
 def test_drag_pans_by_its_whole_distance_from_the_plot_where_it_began():
     frame = nap.TsdFrame(t=[0, 100], d=[[0, 0], [1, 1]])
     trace = nap.Tsd(t=[0, 100], d=[0, 1])
-    viewer = viz.show({"xy": frame, "a": trace, "b": trace}, center=50, span=12.8)
-    try:
+    with open_viewer({"xy": frame, "a": trace, "b": trace}, center=50, span=12.8) as viewer:
         viewer.set_state_space("xy", 0, 1)
         draw(viewer)
 
@@ -629,14 +575,11 @@ def test_drag_pans_by_its_whole_distance_from_the_plot_where_it_began():
         send(viewer, "pointer_move", x=520, y=300, button=0, buttons=(1,))
         send(viewer, "pointer_up", x=520, y=300, button=1, buttons=())
         assert viewer.center == 50
-    finally:
-        viewer.close()
 
 
 @pytest.mark.parametrize("text", ["nan", "1e999"])
 def test_typed_time_must_be_finite(widgets, text):
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=4, span=2)
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 10)}, center=4, span=2) as viewer:
         draw(viewer)
         for _ in range(2):
             click(viewer, widgets["##drag_Time"])
@@ -646,8 +589,6 @@ def test_typed_time_must_be_finite(widgets, text):
         send(viewer, "key_down", key="Enter")
         send(viewer, "key_up", key="Enter")
         assert viewer.center == 4 and not viewer.controls.transport._editing
-    finally:
-        viewer.close()
 
 
 @pytest.mark.parametrize(
@@ -655,9 +596,8 @@ def test_typed_time_must_be_finite(widgets, text):
     [("transport", "_overview"), ("controls", "_legend"), ("loader", "schedule")],
 )
 def test_a_failed_draw_is_logged_once_and_the_next_one_works(monkeypatch, caplog, part, method):
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 10)}, center=5, span=4)
-    canvas = viewer.figure.canvas
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 10)}, center=5, span=4) as viewer:
+        canvas = viewer.figure.canvas
         draw(viewer)
         before = np.asarray(canvas.draw()).copy()
         owner = {
@@ -679,14 +619,13 @@ def test_a_failed_draw_is_logged_once_and_the_next_one_works(monkeypatch, caplog
         viewer.seek(5)
         draw(viewer)
         np.testing.assert_array_equal(canvas.draw(), before)
-    finally:
-        viewer.close()
 
 
 def test_partial_upload_cannot_be_reused_after_reset(monkeypatch, caplog):
     t = np.arange(101.0)
-    viewer = viz.show({"a": nap.Tsd(t=t, d=t), "b": nap.Tsd(t=t, d=-t)}, center=5, span=4)
-    try:
+    with open_viewer(
+        {"a": nap.Tsd(t=t, d=t), "b": nap.Tsd(t=t, d=-t)}, center=5, span=4
+    ) as viewer:
         draw(viewer)
         viewer.seek(40)
         canvas = viewer.figure.canvas
@@ -704,8 +643,6 @@ def test_partial_upload_cannot_be_reused_after_reset(monkeypatch, caplog):
         for panel in viewer.panels:
             assert panel.primary.data.window == viewer.window
             np.testing.assert_array_equal(panel.primary.data.times, t[3:8])
-    finally:
-        viewer.close()
 
 
 def settle(viewer, done=lambda: True):
@@ -720,7 +657,7 @@ def settle(viewer, done=lambda: True):
 
 
 @pytest.fixture
-def failing(monkeypatch):
+def failing():
     """A healthy trace above a larger one whose reads fail while broken is set. Log those."""
     t = np.arange(0, 100, 0.01)
     signals = {"good": nap.Tsd(t=t, d=np.sin(t)), "bad": nap.Tsd(t=t, d=5 * np.sin(t))}
@@ -814,8 +751,7 @@ def test_a_failed_read_does_not_keep_the_window_of_the_others(failing, caplog):
 def test_an_error_belongs_to_the_read_that_the_view_needs(caplog):
     t = np.arange(0, 10, 0.1)
     frame = nap.TsdFrame(t=t, d=np.column_stack((np.cos(t), np.sin(t))))
-    viewer = viz.show({"raw": frame, "copy": frame}, center=5, span=4)
-    try:
+    with open_viewer({"raw": frame, "copy": frame}, center=5, span=4) as viewer:
         viewer.hide("raw")  # one object under two names, of which one is on screen
         draw(viewer)
         copy = viewer.views["copy"]
@@ -833,8 +769,6 @@ def test_an_error_belongs_to_the_read_that_the_view_needs(caplog):
         viewer.set_heatmap("copy")  # not read since, so the old error says nothing
         draw(viewer)
         assert viewer.problem(copy) is None and copy.primary.data is not None
-    finally:
-        viewer.close()
 
 
 def test_playback_goes_on_past_a_failed_read_and_tries_it_again(failing, caplog, monkeypatch):
@@ -902,7 +836,7 @@ def test_a_failed_source_rests_in_playback(failing, caplog, monkeypatch, took, r
 
 def test_an_error_stays_while_a_slow_read_tries_again(failing, caplog):
     viewer, broken, reads = failing
-    good, bad = viewer.panels
+    bad = viewer.views["bad"]
     draw(viewer)
     broken.set()
     viewer.seek(19)
@@ -932,11 +866,10 @@ def test_a_long_error_wraps_inside_its_view_and_names_an_overlay(caplog):
         "events": nap.Ts(t=[1, 2, 3]),
     }
     inputs["same"] = inputs["rest"] = nap.IntervalSet([4], [5])  # one object, two names
-    viewer = viz.show(inputs, center=5, span=10)
-    long = "file read failed, filename = '/recordings/" + "session/" * 60 + "lfp.h5'"
-    try:
+    with open_viewer(inputs, center=5, span=10) as viewer:
+        long = "file read failed, filename = '/recordings/" + "session/" * 60 + "lfp.h5'"
         draw(viewer)
-        left, right, epochs, events, *_ = viewer.panels
+        left, right, _, events, *_ = viewer.panels
         viewer.set_state_space("left", 0, 1, reference=inputs["epochs"])
         viewer.set_state_space("right", 0, 1)
         assert left.subplot.viewport.rect[2] <= 640
@@ -955,8 +888,6 @@ def test_a_long_error_wraps_inside_its_view_and_names_an_overlay(caplog):
         settle(viewer)
         assert left.subplot.viewport.rect[2] <= 150 and red(viewer, left) > 40
         assert sorted(logged(caplog)) == ["epochs", "left", "same"]
-    finally:
-        viewer.close()
 
 
 def test_a_viewer_closes_during_a_read_that_fails(failing):
@@ -973,17 +904,18 @@ def test_a_broken_movie_leaves_the_signals_alone(rgb_camera, monkeypatch, caplog
     path, _ = rgb_camera
     reader, late = asyncvideo.AsyncVideoReader(), Future()
 
-    def read(index, get=type(reader).__getitem__):
-        future = get(reader, index)
+    get = type(reader).__getitem__
+
+    def read(self, index):
+        future = get(self, index)
         if index == 1:
             future = Future()
             future.set_exception(RuntimeError("damaged"))
         return late if index == 2 else future
 
-    monkeypatch.setattr(type(reader), "__getitem__", lambda self, index: read(index))
+    monkeypatch.setattr(type(reader), "__getitem__", read)
     camera, signal = viz.Video(path, t=[1, 1.5, 2]), nap.Tsd(t=[0, 3], d=[0, 1])
-    viewer = viz.show({"camera": camera, "signal": signal}, center=1, span=1)
-    try:
+    with open_viewer({"camera": camera, "signal": signal}, center=1, span=1) as viewer:
         view = viewer.cameras["camera"]
         with monkeypatch.context() as patch:
             patch.setattr("asyncvideo.AsyncVideoReader", Mock(side_effect=OSError("away")))
@@ -1017,9 +949,6 @@ def test_a_broken_movie_leaves_the_signals_alone(rgb_camera, monkeypatch, caplog
         settle(viewer, lambda: viewer.frame_indices["camera"] == 2)
         assert viewer.error is None and not viewer.loader.failures  # forgotten once it works
         assert logged(caplog) == ["camera"]
-    finally:
-        viewer.close()
-        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
@@ -1031,8 +960,7 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
         "events": nap.Ts(t=[1, 2, 3]),
         "epochs": nap.IntervalSet([1, 5], [3, 9]),
     }
-    viewer = viz.show(inputs, center=5, span=10)
-    try:
+    with open_viewer(inputs, center=5, span=10) as viewer:
         draw(viewer)
         signal, events, epochs = viewer.panels
         height = signal.subplot.viewport.rect[3]
@@ -1090,8 +1018,6 @@ def test_views_hide_from_their_corner_and_return_from_the_menu(widgets):
             draw(viewer)
             assert signal.shade.visible and "epochs" not in events.layers
             assert scene_sizes() == before and not reads
-    finally:
-        viewer.close()
 
 
 @pytest.fixture
@@ -1150,8 +1076,7 @@ def test_signals_appear_while_a_movie_is_still_opening(rgb_camera, monkeypatch):
 def test_video_reads_only_changed_visible_frames(rgb_camera):
     path, requests = rgb_camera
     video = viz.Video(path, t=[1, 1.3, 2])
-    viewer = viz.show({0: video, 1: nap.Ts(t=[0, 3])}, center=0, span=1)
-    try:
+    with open_viewer({0: video, 1: nap.Ts(t=[0, 3])}, center=0, span=1) as viewer:
         draw(viewer)
         assert viewer.loader.decoders[0].reader is None and viewer.frame_indices[0] is None
         for center in (1, 1.1, 1.3, 1.9):
@@ -1181,16 +1106,14 @@ def test_video_reads_only_changed_visible_frames(rgb_camera):
         viewer.seek(3)
         draw(viewer)
         assert viewer.frame_indices[0] is None and requests == [0, 1, 2]
-    finally:
-        viewer.close()
-        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_refit_restores_a_zoomed_video_camera(rgb_camera):
     path, _ = rgb_camera
     video = viz.Video(path, t=[1, 1.3, 2])
-    viewer = viz.show({"camera": video, "session": nap.IntervalSet(0, 4)}, center=1, span=1)
-    try:
+    with open_viewer(
+        {"camera": video, "session": nap.IntervalSet(0, 4)}, center=1, span=1
+    ) as viewer:
         draw(viewer)
         camera = viewer.views["camera"].subplot.camera
         fitted = camera.zoom, camera.local.x
@@ -1205,17 +1128,13 @@ def test_refit_restores_a_zoomed_video_camera(rgb_camera):
         viewer.reset()  # the image is hidden until the camera returns to coverage
         draw(viewer)
         assert (camera.zoom, camera.local.x) == fitted
-    finally:
-        viewer.close()
-        viewer.loader.worker.shutdown(wait=True)
 
 
 def test_pose_points_alone_need_no_extra_panel_or_connections(rgb_camera, widgets):
     path, requests = rgb_camera
     pose = nap.TsdFrame(t=[1, 1.3, 2], d=[[2, 5], [4, 1], [3, 7]], columns=["paw_x", "paw_y"])
     video = viz.Video(path, pose.t, pose=pose)
-    v = viz.show({"camera": video}, center=1.3, span=1)
-    try:
+    with open_viewer({"camera": video}, center=1.3, span=1) as v:
         draw(v)
         cam = v.cameras["camera"]
         assert not v.panels and cam.connections is None
@@ -1228,9 +1147,6 @@ def test_pose_points_alone_need_no_extra_panel_or_connections(rgb_camera, widget
         assert "Connections" not in widgets and not cam.points.visible
         menu(v, widgets, "Pose points")
         assert cam.points.visible and requests == [1]
-    finally:
-        v.close()
-        v.loader.worker.shutdown(wait=True)
 
 
 def test_video_pose_skips_missing_points_and_incident_lines(rgb_camera):
@@ -1246,8 +1162,7 @@ def test_video_pose_skips_missing_points_and_incident_lines(rgb_camera):
         ],
     )
     video = viz.Video(path, pose.t, pose=pose, connections=[("ear", "nose"), ("tail", "ear")])
-    v = viz.show({"video": video, "events": nap.Ts(t=[0, 3])}, center=1, span=1)
-    try:
+    with open_viewer({"video": video, "events": nap.Ts(t=[0, 3])}, center=1, span=1) as v:
         draw(v)
         cam = v.cameras["video"]
         points, lines = cam.points, cam.connections
@@ -1282,15 +1197,11 @@ def test_video_pose_skips_missing_points_and_incident_lines(rgb_camera):
         v.seek(1)
         draw(v)
         assert points.visible and lines.visible and requests == [0, 1, 2, 0]
-    finally:
-        v.close()
-        v.loader.worker.shutdown(wait=True)
 
 
 def test_intervals_alone_and_coalesced_seeks():
     ep = nap.IntervalSet(start=[1, 4, 9], end=[3, 6, 10])
-    viewer = viz.show({"epochs": ep}, center=2, span=1)
-    try:
+    with open_viewer({"epochs": ep}, center=2, span=1) as viewer:
         draw(viewer)
         panel = viewer.panels[0]
         assert panel.graphic.visible
@@ -1315,15 +1226,12 @@ def test_intervals_alone_and_coalesced_seeks():
         viewer.seek(7)
         draw(viewer)
         assert not panel.graphic.visible
-    finally:
-        viewer.close()
 
 
 def test_a_long_read_stops_only_for_a_much_shorter_window():
     values = np.arange(20_000)
     signal = nap.TsdFrame(t=values / 100, d=values[:, None])
-    viewer = viz.show({"signal": signal}, center=50, span=1)
-    try:
+    with open_viewer({"signal": signal}, center=50, span=1) as viewer:
         draw(viewer)
         track = viewer.panels[0].track
         viewer.seek(50, 90)
@@ -1333,8 +1241,6 @@ def test_a_long_read_stops_only_for_a_much_shorter_window():
             viewer.seek(60, 1)
         draw(viewer)
         assert viewer.loader.loaded.span == 1
-    finally:
-        viewer.close()
     stop = Event()
     stop.set()
     image = Track("image", signal).frame_reader(None, "mean")
@@ -1345,8 +1251,7 @@ def test_a_long_read_stops_only_for_a_much_shorter_window():
 def test_drag_that_seeks_every_frame_keeps_loading():
     # Controls.draw seeks during the ImGui pass, after _animate has submitted the read
     # for that frame. Each finished read must still be drawn at its own times.
-    viewer = viz.show({"epochs": nap.IntervalSet(0, 100)}, center=10, span=2)
-    try:
+    with open_viewer({"epochs": nap.IntervalSet(0, 100)}, center=10, span=2) as viewer:
         draw(viewer)
         loaded = []
         for _ in range(10):
@@ -1357,8 +1262,6 @@ def test_drag_that_seeks_every_frame_keeps_loading():
             viewer.seek(viewer.center + 0.1)
         # One frame submits a read and the next draws it, so the data trails by a frame.
         np.testing.assert_allclose(loaded[2:], 10 + 0.1 * np.arange(1, 9))
-    finally:
-        viewer.close()
 
 
 def test_theme_and_units_are_checked_before_opening_a_figure():
@@ -1386,32 +1289,28 @@ def test_a_loaded_file_opens_on_its_first_seconds():
         ([3, 5], {}, 4, 2),
         ([3, 5], {"span": 30}, 4, 30),
     ):
-        viewer = viz.show(File(licks=times), **given)
-        try:
+        with open_viewer(File(licks=times), **given) as viewer:
             draw(viewer)
             assert (viewer.center, viewer.span) == (center, span)
-        finally:
-            viewer.close()
 
 
 def test_a_notebook_shows_the_canvas_and_a_menu_names_the_public_type():
     class _LazyTsGroup(nap.TsGroup):
         """Like the units that Pynapple reads from a file."""
 
-    viewer = viz.show({"units": _LazyTsGroup({3: nap.Ts(t=[0, 1])})})
-    try:
+    with open_viewer({"units": _LazyTsGroup({3: nap.Ts(t=[0, 1])})}) as viewer:
         assert viewer.views["units"].type_name == "TsGroup"
         assert viewer._repr_mimebundle_(include=None) == {"text/plain": repr(viewer)}
         widget = {"application/vnd.jupyter.widget-view+json": {}}
         viewer.figure.canvas._repr_mimebundle_ = lambda **options: widget
         assert viewer._repr_mimebundle_(include=None) is widget
-    finally:
-        viewer.close()
 
 
 def test_viz_loads_imgui_before_a_script_loads_fastplotlib():
     code = "import sys, viz; print('imgui_bundle' in sys.modules, 'fastplotlib' in sys.modules)"
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    out = subprocess.run(
+        [sys.executable, "-c", code], check=True, capture_output=True, text=True
+    )
     assert out.stdout.split() == ["True", "False"], out.stderr
 
 
@@ -1422,8 +1321,7 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
         "events": nap.Ts(t=[1, 2, 3]),
         "epochs": nap.IntervalSet([1, 5], [3, 9]),
     }
-    viewer = viz.show(inputs, center=5, span=10, units={"signal": "mV"})
-    try:
+    with open_viewer(inputs, center=5, span=10, units={"signal": "mV"}) as viewer:
         draw(viewer)
         assert viewer.theme == "dark" and not viewer.scales
         signal, events, epochs = viewer.panels
@@ -1467,8 +1365,6 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
         press(viewer, "s")
         assert not viewer.scales and not any(map(bar, viewer.panels))
         assert (viewer.center, viewer.span) == (5, 10)
-    finally:
-        viewer.close()
 
 
 def test_gain_targets_hovered_stack_and_reset_refits_both_panels():
@@ -1477,8 +1373,7 @@ def test_gain_targets_hovered_stack_and_reset_refits_both_panels():
         "raw": nap.TsdFrame(t=t, d=np.column_stack([t, -t])),
         "other": nap.Tsd(t=[0, 1, 2, 3], d=[0, 1, 0, 100]),
     }
-    viewer = viz.show(inputs, center=0.5, span=1, scales=True, theme="light")
-    try:
+    with open_viewer(inputs, center=0.5, span=1, scales=True, theme="light") as viewer:
         draw(viewer)
         stack, other = viewer.panels
         opening = other.scale.spacing
@@ -1502,15 +1397,14 @@ def test_gain_targets_hovered_stack_and_reset_refits_both_panels():
         assert stack.scale.gain == 2
         press(viewer, "r")
         assert stack.scale.gain == 1 and other.scale.spacing == opening
-    finally:
-        viewer.close()
 
 
 def test_themes_are_independent_between_figures():
     data = {"events": nap.Ts(t=[0, 1])}
-    first = viz.show(data, center=0.5, span=1)
-    second = viz.show(data, center=0.5, span=1, theme="light")
-    try:
+    with (
+        open_viewer(data, center=0.5, span=1) as first,
+        open_viewer(data, center=0.5, span=1, theme="light") as second,
+    ):
         draw(first)
         draw(second)
         press(first, "t")
@@ -1524,9 +1418,6 @@ def test_themes_are_independent_between_figures():
             assert dark[row, 400, 0] < 60
         # ImGui draws the bar in the very color that pygfx gives the plots.
         assert np.abs(dark[-4, 400, :3].astype(int) - dark[50, 400, :3]).max() <= 1
-    finally:
-        first.close()
-        second.close()
 
 
 def test_corner_add_toggle_and_recolor_without_seeking(widgets):
@@ -1535,8 +1426,7 @@ def test_corner_add_toggle_and_recolor_without_seeking(widgets):
         "filtered": nap.Tsd(t=[0, 2], d=[2, 3]),
         "trials": nap.IntervalSet(0.5, 1.5),
     }
-    v = viz.show(inputs, center=1, span=2)
-    try:
+    with open_viewer(inputs, center=1, span=2) as v:
         draw(v)
         v.hide("filtered")
         loaded = v.loader.loaded
@@ -1552,5 +1442,3 @@ def test_corner_add_toggle_and_recolor_without_seeking(widgets):
         menu(v, widgets, "Show on raw")
         assert layer.graphic.visible
         assert v.loader.loaded is loaded and (v.center, v.span) == (1, 2)
-    finally:
-        v.close()
