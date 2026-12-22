@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from concurrent.futures import wait as wait_for
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from time import monotonic
 
@@ -52,6 +53,27 @@ class Video:
         return int(self.t.searchsorted(center, side="right")) - 1
 
 
+def _threaded(read, **kwargs):
+    """Run asyncvideo's reader process so that it decodes on several cores.
+
+    asyncvideo 0.1.2 has no option for this. PyAV accepts the setting only before the
+    first frame is decoded, so make it as soon as the movie is open.
+    """
+    import av
+
+    open_movie = av.open
+
+    def open_threaded(*args, **options):
+        movie = open_movie(*args, **options)
+        for stream in movie.streams.video:
+            if stream.codec_context is not None:  # a second stream may have no decoder
+                stream.codec_context.thread_type = "AUTO"
+        return movie
+
+    av.open = open_threaded  # in this process only
+    read(**kwargs)
+
+
 class Decoder:
     """One lazy asyncvideo reader per camera. Access only on the loader thread.
 
@@ -73,8 +95,12 @@ class Decoder:
 
     def _start(self, index):
         if self.reader is None:
-            from asyncvideo import AsyncVideoReader
+            from asyncvideo import AsyncVideoReader, vr_async
 
+            # A version without this name still opens movies, but decodes them on one core.
+            read = getattr(vr_async, "_reader_process", None)
+            read = read.args[0] if isinstance(read, partial) else read  # wrapped before
+            vr_async._reader_process = partial(_threaded, read)
             # Don't send the timestamps. That would block here until the new process has
             # imported the main script and can read them.
             self.reader = AsyncVideoReader(self.video.path, mp_context="spawn", buffer_size=30)

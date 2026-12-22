@@ -1,14 +1,17 @@
-"""Presentation times and decode scheduling without a figure or a real movie."""
+"""Presentation times, decode scheduling and decoder threads, without a figure."""
 
 from concurrent.futures import Future
+from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 
+import av
 import numpy as np
 import pynapple as nap
 import pytest
 
 from viz import Video
-from viz.video import Decoder
+from viz.video import Decoder, _threaded
 from viz.viewer import frame_step
 
 
@@ -27,6 +30,46 @@ def test_video_uses_presentation_times_and_hides_outside_coverage(tmp_path):
     for bad_times in ([], [[1]], [1, np.nan], [2, 1]):
         with pytest.raises(ValueError):
             Video(path, t=bad_times)
+
+
+def _note_threads(**kwargs):
+    """Stand in for asyncvideo's reader process, and leave a note beside the movie."""
+    from asyncvideo import VideoHandler, _vr_process
+
+    with VideoHandler(kwargs["path"]) as movie:
+        threads = movie.stream.codec_context.thread_type.name
+    Path(kwargs["path"]).with_suffix(".txt").write_text(threads)
+    _vr_process._reader_process(**kwargs)
+
+
+def test_movies_decode_on_several_cores(monkeypatch, tmp_path):
+    path = tmp_path / "movie.mp4"
+    with av.open(path, "w") as movie:
+        stream = movie.add_stream("mpeg4", rate=10)
+        codec = stream.codec_context
+        codec.width, codec.height, codec.pix_fmt = 32, 16, "yuv420p"
+        for level in (50, 100, 150):
+            picture = np.full((16, 32, 3), level, dtype=np.uint8)
+            movie.mux(stream.encode(av.VideoFrame.from_ndarray(picture, format="rgb24")))
+        movie.mux(stream.encode())
+    # viz wraps this private name. If a new asyncvideo drops it, decoding is slow again.
+    monkeypatch.setattr("asyncvideo.vr_async._reader_process", _note_threads)
+    decoder = Decoder(Video(path, t=[0, 0.1, 0.2]))
+    try:
+        decoder.want(2)
+        index, planes, _ = decoder.take(Event(), wait=True)
+    finally:
+        decoder.close()
+    assert index == 2 and planes[0].shape == (16, 32)
+    assert path.with_suffix(".txt").read_text() == "AUTO"
+
+
+def test_a_stream_without_a_decoder_does_not_stop_the_others(monkeypatch):
+    streams = [SimpleNamespace(codec_context=codec) for codec in (SimpleNamespace(), None)]
+    movie = SimpleNamespace(streams=SimpleNamespace(video=streams))
+    monkeypatch.setattr("av.open", lambda path: movie)
+    _threaded(lambda path: av.open(path), path="movie.mkv")
+    assert streams[0].codec_context.thread_type == "AUTO"
 
 
 def test_steps_across_cameras(tmp_path):

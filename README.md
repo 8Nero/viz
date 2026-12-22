@@ -55,4 +55,10 @@ Press **Space** to play, drag to pan, scroll to zoom and hold **Shift** to inspe
 | [Overlay data](docs/viewer.md#layers-on-a-shared-timeline) | Drag the grip to a teal panel center to add a layer, or use **Layers**. |
 | [Inspect intervals](docs/viewer.md#interval-categories) | Choose **Category** to label bands. Shift-hover a band to shade its time span across plots. Right-click to fit it. |
 
+## Movies
+
+[asyncvideo](https://pypi.org/project/asyncvideo/) reads each movie in its own process. Version 0.1.2 decodes most movies on one core and has no setting to change that, so viz turns on decoder threads itself, in `_threaded` in [video.py](src/viz/video.py). Large movies then follow a drag closely. In exchange, each open movie takes about 60 to 170 MB more memory, and several hundred MB more in 4K.
+
+## Test
+
 Run `uv run --locked pytest -q -rs` for all checks. The [test guide](docs/viewer.md#testing) lists CPU-only tests and offscreen GUI checks.

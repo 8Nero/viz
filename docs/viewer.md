@@ -439,7 +439,7 @@ The worker reads only sources with visible consumers. Placements with the same s
 
 ## Playback and seeking
 
-Each camera opens one [asyncvideo](https://pypi.org/project/asyncvideo/) reader on first use. The reader checks the frame count against the supplied timestamps. Within coverage, `t.searchsorted(center, side="right") - 1` selects the last frame at or before the cursor. Outside the first and last recorded timestamps the image is hidden.
+Each camera opens one [asyncvideo](https://pypi.org/project/asyncvideo/) reader on first use. viz turns on its [decoder threads](../README.md#movies), so most formats decode on several cores. The reader checks the frame count against the supplied timestamps. Within coverage, `t.searchsorted(center, side="right") - 1` selects the last frame at or before the cursor. Outside the first and last recorded timestamps the image is hidden.
 
 - **Play.** The worker requests changed frames together, then slices the time plots. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue.
 - **Scrub.** The plots move immediately, keeping loaded samples at their true times. A newer seek stops the worker from waiting for frames, and from reducing a window more than twice as long as the new one. Completed results still appear as you drag. Outside playback the signals of a seek never wait for a frame, and the first window appears before the movies open.
@@ -456,7 +456,7 @@ Run `uv run --locked pytest -q -rs` for the full suite and the reasons for any s
 
 | Command after `uv run --locked pytest -q` | Coverage | Needs |
 |---|---|---|
-| `tests/test_adapters.py tests/test_scales.py tests/test_video.py` | Window selection, gaps, extrema, round scale-bar distances, duration labels, gain, frame selection, pose validation and decode scheduling | CPU only, synthetic inputs |
+| `tests/test_adapters.py tests/test_scales.py tests/test_video.py` | Window selection, gaps, extrema, round scale-bar distances, duration labels, gain, frame selection, pose validation, decode scheduling and decoder threads | CPU only, synthetic inputs |
 | `tests/test_controls.py` | [Menu behavior](#controls), drag and drop, literal labels, panel layout, gain, colormaps and ranges, context-sensitive shortcuts, search and narrow windows | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_guides.py` | Boxed axes, shared and local amplitude bars, unit labels, Shift highlights, sorted IDs, sample times and gaps | Offscreen WGPU adapter, synthetic inputs |
 | `tests/test_probes.py` | Shared geometry, channel and unit identity, stale reads, map gestures, reconnecting from Columns, hover and row sampling | Offscreen WGPU adapter, synthetic inputs |
