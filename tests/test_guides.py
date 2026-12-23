@@ -1,30 +1,25 @@
 """In-plot axes, amplitude bars and transient inspection on a real canvas."""
 
-from unittest.mock import Mock
-
 import numpy as np
 import pynapple as nap
 import pytest
-from imgui_bundle import imgui
 
 import viz
-from tests._offscreen import describe, draw, log_reads, menu, open_viewer, point, send, sliders
+from tests._offscreen import (
+    drag,
+    draw,
+    log_reads,
+    open_viewer,
+    overlaid,
+    place,
+    point,
+    rgb,
+    told,
+)
 from viz import overlays
+from viz.theme import u32
 
 pytestmark = pytest.mark.usefixtures("offscreen")
-
-
-@pytest.fixture
-def labels(monkeypatch):
-    result = []
-    original = overlays._tick_label
-
-    def record(draw, colors, text, x, y, *args):
-        result.append((text, x, y))
-        original(draw, colors, text, x, y, *args)
-
-    monkeypatch.setattr(overlays, "_tick_label", record)
-    return result
 
 
 def test_cursor_stands_out_on_an_image_and_hides_no_spike_event_or_short_band():
@@ -36,12 +31,13 @@ def test_cursor_stands_out_on_an_image_and_hides_no_spike_event_or_short_band():
         "pulse": nap.IntervalSet(5, 5.004),  # 2.6 pixels
     }
     with open_viewer(data, center=5, span=2) as v:
-        v.set_heatmap("image", palette="viridis", limits=(0, 1))
+        v.set_heatmap("image")
+        v.set_color("image", cmap="viridis", limits=(0, 1))
         v.add_layer("image", source="pulse")
         v.show("pulse")
         draw(v)
         x = v.pixels // 2
-        columns = [x - 3, x - 1, x, x + 1, x + 3]
+        columns = [x - 3, x - 1, x, x + 2, x + 4]
         frame = np.asarray(v.figure.canvas.draw())[:, columns, :3].max(axis=2)
 
         def across(name, part):
@@ -50,33 +46,28 @@ def test_cursor_stands_out_on_an_image_and_hides_no_spike_event_or_short_band():
 
         # A dark edge on both sides of the amber line, but only in the image.
         assert (across("image", 0.5) > 200).tolist() == [True, False, True, False, True]
-        assert across("trace", 0.7)[[1, 3]].min() > 100 > across("trace", 0.7)[[0, 4]].max()
+        assert across("trace", 0.7)[1] > 100 > across("trace", 0.7)[[0, 4]].max()
         assert across("events", 0.5)[1] > 100
         # The band begins at the line and ends before the last column.
         *_, beside, after = across("pulse", 0.6)
-        assert beside > 100 > after
+        assert beside > 80 > after
         # The edge also spares the strip of bands at the bottom of an image.
         _, top, _, height = v.views["image"].subplot.viewport.rect
         assert frame[round(top + height) - 4].min() > 100
 
 
-@pytest.mark.parametrize("theme, veiled", [("dark", (100, 160)), ("light", (150, 178))])
-def test_plates_cover_pale_data_and_shift_dims_the_other_rows(theme, veiled):
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_plates_cover_pale_data(theme):
     t = np.arange(100) / 10
     data = {"image": nap.TsdFrame(t=t, d=np.ones((100, 2)))}
-    data["stack"] = nap.TsdFrame(t=t, d=np.zeros((100, 2)))
     with open_viewer(data, center=5, span=2, theme=theme) as v:
-        v.set_heatmap("image", palette="viridis", limits=(0, 1))
+        v.set_heatmap("image")
+        v.set_color("image", cmap="viridis", limits=(0, 1))
         draw(v)
         image = np.asarray(v.figure.canvas.draw())
-        x, y = overlays.LABEL
+        x, y = map(round, overlays.corner(v.panels[0]))
         plate = image[y + 7, x - 3, :3].astype(int)
         assert abs(plate - image[-1, -1, :3]).max() < 60  # the bar has the same surface
-        _, top, _, height = v.panels[1].subplot.viewport.rect
-        point(v, 300, top + height / 4)
-        send(v, "key_down", key="Shift", modifiers=("Shift",))
-        other = np.asarray(v.figure.canvas.draw())[round(top + 0.75 * height), 900, 0]
-        assert veiled[0] < other < veiled[1]
 
 
 def test_scale_bars_hide_little_of_what_is_behind_them():
@@ -89,7 +80,7 @@ def test_scale_bars_hide_little_of_what_is_behind_them():
         assert np.all(corner == corner[0, 0], axis=2).mean() > 0.8
 
 
-def test_switch_guides_in_place_and_label_time_only_once(widgets, labels):
+def test_switch_guides_in_place_and_leave_time_to_the_ruler(labels):
     data = nap.Tsd(t=[0, 1, 2], d=[-1, 0, 1])
     with pytest.raises(ValueError, match="guides"):
         viz.show({"a": data}, center=1, span=2, guides="grid")
@@ -100,101 +91,103 @@ def test_switch_guides_in_place_and_label_time_only_once(widgets, labels):
         assert v.guides == "bars"
         rects = [p.subplot.viewport.rect for p in v.panels]
         window, reads = v.window, log_reads(v)
-        send(v, "key_down", key="a")
+        v.controls.switch_axes()
+        draw(v)
         assert v.guides == "axes"
         assert any(text.endswith(" V") for text, _, _ in labels)
-        assert all(y > rects[1][1] for text, _, y in labels if text.endswith(" s"))
-        assert any(text.endswith(" s") for text, _, _ in labels)
+        assert not any(text.endswith(" s") for text, _, _ in labels)
         # All four edges of the upper box, including both vertical edges.
         image = np.asarray(v.figure.canvas.draw())
         _, _, w, h = map(round, rects[0])
         for edge in (image[0, :w], image[h - 1, :w], image[:h, 0], image[:h, w - 1]):
             assert np.median(edge[:, 0]) > 45
-        send(v, "key_down", key="s")
+        v.controls.switch_scales()
         assert v.guides == "bars"
-        menu(v, widgets, "###menu", "Guides", "Boxed axes")
-        assert v.guides == "axes"
-        send(v, "key_down", key="a")
+        v.guides = "axes"
+        v.controls.switch_axes()
         assert v.guides == "none"
         assert rects == [p.subplot.viewport.rect for p in v.panels]
         assert v.window == window and not reads
 
 
-def test_units_are_display_labels_only(widgets):
+def test_units_are_display_labels_only():
     frame = nap.TsdFrame(t=[0, 1, 2], d=[[1, 2], [3, 4], [5, 6]], metadata={"unit": ["V", "V"]})
     trace = nap.Tsd(t=[0, 1, 2], d=[1, 2, 3])
     with open_viewer(
         {"a": trace, "b": trace, "c": frame}, center=1, span=2, units={"b": "px"}
     ) as v:
         draw(v)
-        a, b, c = v.panels
-        assert "2 a.u." in describe(a, 1, 0) and "2 px" in describe(b, 1, 0)
+        assert told(v, "a") == "a  2.00 a.u." and told(v, "b") == "b  2.00 px"
         v.add_layer("a", source="b")
-        assert "2 px" in describe(a, 1, 0)
+        assert told(v, "a") == "a  2.00 px  b  2.00 px"
         v.remove_layer("a", "b")
-        assert "2 a.u." in describe(a, 1, 0)
-        assert "3 V" in describe(c, 1, 0)
+        assert told(v, "a") == "a  2.00 a.u."
+        assert "3.00 V" in told(v, "c", 1)
         v.set_heatmap("c")
         draw(v)
-        assert "3 V" in describe(c, 1, 0)
-        sliders(v, widgets)
-        assert "Y unit" not in widgets
+        assert "3.00 V" in told(v, "c", 1)
 
 
-def test_shift_follows_sorted_subset_with_one_reading_and_no_new_reads(monkeypatch, labels):
+def test_the_pointed_row_has_its_name_value_scale_and_dot(labels):
     data = nap.TsdFrame(
         t=[0, 1, 2],
         d=[[1, 15, 100], [2, 12, 105], [3, 30, 110]],
         columns=["a", "b", "c"],
         metadata={"rank": [2, 1, 0]},
     )
-    tips, markers, bars = [], [], []
-    monkeypatch.setattr(imgui, "set_tooltip", tips.append)
-    monkeypatch.setattr(overlays, "marker", lambda draw, pt, colors: markers.append(pt))
-    with open_viewer({"raw": data}, center=1, span=2, guides="bars") as v:
+    with open_viewer({"raw": data}, center=1, span=2) as v:
         v.set_columns("raw", ["a", "c"])
         v.sort_by("raw", "rank")
-        v.color_by("raw", "rank")
         v.set_scale("raw", "independent")
-        draw(v)
-        panel = v.panels[0]
-        original = overlays.amplitude_bar
-
-        def record(panel, draw, rect, lift, row=None):
-            if row is not None:
-                bars.append((row, panel.scale.row(panel.data_order[row]).center))
-            original(panel, draw, rect, lift, row)
-
-        monkeypatch.setattr(overlays, "amplitude_bar", record)
-        rect = panel.subplot.viewport.rect
-        _, _, width, height = rect
-        point(v, width * 0.56, height * 0.25)
-        before = np.asarray(v.figure.canvas.draw()).copy()
-        assert not bars
-        line = panel.graphic.data.value.copy()
-        reads = log_reads(v)
-        send(v, "key_down", key="Shift", modifiers=("Shift",))
-        assert markers[-1] == pytest.approx((width / 2, height / 4))
-        assert tips[-1] == "raw c  ·  1.00000 s  ·  105 a.u.\nrank   0"
-        assert bars[-1] == (0, 105) and not labels
-        assert not np.array_equal(before, v.figure.canvas.draw())
-        point(v, width * 0.12, height * 0.75)
-        assert "raw a" in tips[-1] and "rank   2" in tips[-1]
-        assert bars[-1] == (1, 2)
-        send(v, "key_up", key="Shift")
-        point(v, width * 0.56, height * 0.25)
+        point(v, 640, 796)  # on the bar
+        rect = v.panels[0].subplot.viewport.rect
+        before, reads = np.asarray(v.figure.canvas.draw()).copy(), log_reads(v)
+        labels.clear()
+        v.figure.canvas.draw()
+        assert told(v, "raw") == "raw" and not labels
+        for row, column, line in (
+            (0, "c", "raw  c  105 a.u."),
+            (1, "a", "raw  a  2 a.u."),
+        ):
+            labels.clear()
+            assert told(v, "raw", 1, row) == line
+            names = [(text, y) for text, x, y in labels if x < 20]
+            y = 28 + (rect[3] - 32) * (row + 0.5) / 2  # the rows begin below the name
+            assert (column, y) in names
+            texts = [args[2] for name, args in overlaid(v) if name == "add_text"]
+            assert sum(text.endswith("a.u.") for text in texts) == 2  # the value and a bar
+            x, y = place(v, "raw", 1, y / rect[3])  # each lies in the middle of its row
+            dot = np.asarray(v.figure.canvas.draw())[round(y), round(x) + 2, :3]
+            assert dot.tolist() == rgb(v.palette.bright)
+        point(v, 640, 796)
         np.testing.assert_array_equal(before, v.figure.canvas.draw())
-        np.testing.assert_array_equal(line, panel.graphic.data.value)
-        bars.clear()
-        v.guides = "axes"
-        send(v, "key_down", key="Shift", modifiers=("Shift",))
-        assert not bars
-        assert [(s, y) for s, x, y in labels if x < 20] == [
-            ("c", height / 4),
-            ("a", 3 * height / 4),
-        ]
-        assert panel.scale.row(0).spacing != panel.scale.row(1).spacing
-        assert panel.subplot.viewport.rect == rect and not reads
+        assert v.panels[0].subplot.viewport.rect == rect and not reads
+
+
+def test_row_names_leave_room_for_each_other_and_for_the_name_of_the_view(labels):
+    units = {i: nap.Ts([i / 4]) for i in range(12)}
+    support = nap.IntervalSet(0, 3)
+    group = nap.TsGroup(units, support, metadata={"depth": np.arange(12.0)})
+    with open_viewer({"units": group}, center=1, span=3, guides="bars") as v:
+        canvas, view = v.figure.canvas, v.views["units"]
+
+        def names(height):
+            canvas.set_logical_size(640, height)
+            draw(v)
+            labels.clear()
+            canvas.draw()
+            return {text: y for text, x, y in labels if x < 20}
+
+        v._select(view, 5)
+        shown = names(170)  # rows of 12 px
+        assert "5" in shown and np.diff(sorted(shown.values())).min() >= 13
+        assert min(shown.values()) >= 32
+        assert not names(66)  # only the name of the view has room
+        v._select()
+        v.sort_by("units", "depth", scale=True)
+        assert not names(400)  # the axis has the values
+        point(v, *place(v, "units", 1, view.row_center(4)))
+        assert names(400).keys() == {"7"}  # the deepest is on top
 
 
 def test_isolating_one_channel_switches_to_numeric_y_ticks(labels):
@@ -207,7 +200,9 @@ def test_isolating_one_channel_switches_to_numeric_y_ticks(labels):
         labels.clear()
         v.set_columns("coords", ["y"])
         draw(v)
-        assert any(s == "100 a.u." and y == pytest.approx(rect[3] / 2) for s, _, y in labels)
+        assert any(
+            s == "100 a.u." and y == pytest.approx(rect[3] / 2 + 12) for s, _, y in labels
+        )
         labels.clear()
         v.set_columns("coords")
         draw(v)
@@ -215,62 +210,76 @@ def test_isolating_one_channel_switches_to_numeric_y_ticks(labels):
         assert v.panels[0].subplot.viewport.rect == rect
 
 
-def test_shift_picks_the_displayed_segment_and_breaks_at_gaps(monkeypatch):
+def test_the_name_of_a_view_fits_a_thin_row_and_appears_once(labels):
+    data = {f"row {i}": nap.Ts(t=[0, 1, 2]) for i in range(10)}
+    with open_viewer(data, center=1, span=2, guides="axes") as v:
+        draw(v)
+        assert not {text for text, _, _ in labels} & data.keys()
+        v.figure.canvas.set_logical_size(600, 200)
+        draw(v)
+        panel = v.panels[4]
+        _, top, _, height = panel.subplot.viewport.rect
+        assert height < 20
+        drag(v, top + height / 2, 25)  # a click on the name
+        assert v.controls.inspector.view is panel
+
+
+def test_no_value_is_told_in_a_gap_or_where_one_is_missing():
     support = nap.IntervalSet([0, 3], [1, 4])
     t = [0, 1, 3, 4]
     objects = {
         "slope": nap.Tsd(t=t, d=[0, 10, 1, 2], time_support=support),
         "flat": nap.Tsd(t=t, d=[6, 6, 6, np.nan], time_support=support),
     }
-    tips = []
-    monkeypatch.setattr(imgui, "set_tooltip", tips.append)
-    with open_viewer(objects, center=2, span=4, guides="axes") as v:
+    with open_viewer(objects, center=2, span=4) as v:
         v.add_layer("slope", source="flat")
         v.hide("flat")
         draw(v)
-        panel = v.views["slope"]
-        _, _, w, h = panel.subplot.viewport.rect
-        point(v, w / 8, h / 2)
-        send(v, "key_down", key="Shift", modifiers=("Shift",))
-        # At t=0.5, the slope passes through 5 but both endpoints are far away.
-        assert tips[-1].startswith("• slope") and "flat" in tips[-1]
-        point(v, w / 8, panel.scale.screen_y(6, h / 2, h))
-        assert tips[-1].startswith("• flat")
-        point(v, w / 2, h / 2)
-        assert tips[-1] == "slope  ·  2.00000 s"
-        point(v, 0.98 * w, h / 2)
-        assert "flat" not in tips[-1]
+        assert told(v, "slope", 0.1) == "slope  0.0 a.u.  flat  6 a.u."
+        assert told(v, "slope", 2) == "slope  flat"
+        assert told(v, "slope", 3.95) == "slope  2.0 a.u.  flat"
 
 
-def test_heatmap_row_ids_and_sparse_event_inspection(monkeypatch, labels):
+def test_the_pointer_finds_the_cell_of_an_image_and_the_spike_of_a_sparse_unit(labels):
     values = np.arange(9.0).reshape(3, 3)
     values[1, 0] = np.nan
     frame = nap.TsdFrame(t=[0, 1, 2], d=values, columns=list("abc"))
     events = nap.TsGroup(
         {4: nap.Ts(t=[0, 2]), 8: nap.Ts(t=[0.75, 0.75], time_support=nap.IntervalSet(0, 2))}
     )
-    tips = []
-    monkeypatch.setattr(imgui, "set_tooltip", tips.append)
     with open_viewer({"image": frame, "spikes": events}, center=1, span=2, guides="axes") as v:
         v.set_heatmap("image", columns=["c", "a", "b"])
         draw(v)
         assert [s for s, _, _ in labels if s in frame.columns][-3:] == ["c", "a", "b"]
-        _, _, w, h = v.panels[0].subplot.viewport.rect
-        point(v, 0.52 * w, h / 6)
-        send(v, "key_down", key="Shift", modifiers=("Shift",))
-        heat = v.panels[0].heatmap
-        heat.cell_at = Mock(wraps=heat.cell_at)
-        v.figure.canvas.draw()
-        heat.cell_at.assert_called_once()
-        assert "image c" in tips[-1] and "1.000000 s  ·  5" in tips[-1]
-        point(v, 0.52 * w, h / 2)
-        heat.cell_at.reset_mock()
-        v.figure.canvas.draw()
-        heat.cell_at.assert_called_once()
-        assert "image a" in tips[-1] and "Mean" not in tips[-1]
-        point(v, 0.4 * w, h * 1.75)
-        assert tips[-1].startswith("spikes 8  ·  0.75000 s")
+        assert "c  5" in told(v, "image", 1.04)
+        assert told(v, "image", 1.04, 1).endswith("a")  # missing
+        assert told(v, "spikes", 0.76, 1) == "spikes  8  rate 1 Hz"
+        assert v.panels[1].hover_at(0.753, 0.75).snap == 0.75
         assert len(v.panels[1].primary.data.times) == 4
+
+
+def test_every_tick_has_the_unit_of_what_it_measures(labels):
+    t = np.arange(0, 10, 0.1)
+    pose = nap.TsdFrame(t=t, d=np.column_stack((t, np.sin(t))), columns=["x", "y"])
+    objects = {"raw": nap.Tsd(t=t, d=np.sin(t)), "pose": pose}
+    units = {"raw": "mV", "pose": "cm"}
+    with open_viewer(objects, center=5, span=8, units=units, guides="axes") as v:
+        v.set_state_space("pose", "x", "y")
+        draw(v)
+        labels.clear()
+        v.figure.canvas.draw()
+        assert {text.partition(" ")[2] for text, _, _ in labels} == {"mV", "cm"}
+
+
+def test_the_cursor_passes_behind_a_long_name():
+    t = np.arange(100) / 10
+    name = "a name that reaches beyond the middle of its plot " * 4
+    with open_viewer({name: nap.Tsd(t=t, d=np.sin(t))}, center=5, span=8) as v:
+        draw(v)
+        _, y = map(round, overlays.corner(v.panels[0]))
+        line = np.asarray(v.figure.canvas.draw())[:, v.pixels // 2, :3].astype(int)
+        amber = (abs(line - rgb(v.palette.accent)) < 20).all(axis=1)
+        assert amber[y + 40 : y + 100].all() and not amber[y : y + 14].any()
 
 
 def test_dense_stack_bar_follows_gain_without_a_gutter(labels, monkeypatch):
@@ -292,9 +301,10 @@ def test_dense_stack_bar_follows_gain_without_a_gutter(labels, monkeypatch):
         monkeypatch.setattr(panel.scale, "bar", record)
         point(v, 100, 100)
         dy, distance, pixels = calls[-1]
-        assert dy == pytest.approx(rect[3] / 60)
+        assert dy == pytest.approx((rect[3] - 32) / 60)
         assert distance / pixels == pytest.approx(22 / dy)
-        send(v, "key_down", key="+")
+        panel.set_gain(2)
+        draw(v)
         assert calls[-1][1] / calls[-1][2] == pytest.approx(11 / dy)
         calls.clear()
         v.guides = "axes"
@@ -303,21 +313,93 @@ def test_dense_stack_bar_follows_gain_without_a_gutter(labels, monkeypatch):
         assert rect == v.panels[0].subplot.viewport.rect
 
 
-def test_trajectory_axes_follow_the_spatial_camera_and_current_point(labels, monkeypatch):
+def test_path_axes_follow_the_spatial_camera(labels):
     data = nap.TsdFrame(t=[0, 1, 2], d=[[1, 1], [2, 2], [3, 4]])
     with open_viewer({"xy": data}, center=1, span=2, guides="axes") as v:
         v.set_state_space("xy", 0, 1)
         draw(v)
         area = v.panels[0].subplot
         area.camera.local.x += 2
-        markers = []
-        monkeypatch.setattr(overlays, "marker", lambda draw, pt, *args: markers.append(pt))
         point(v, 100, 100)
         labels.clear()
-        send(v, "key_down", key="Shift", modifiers=("Shift",))
-        assert markers[-1] == pytest.approx(area.map_world_to_screen((2, 2, 0)))
+        v.figure.canvas.draw()
         h = area.viewport.rect[3]
         bottom = [(s, x) for s, x, y in labels if y > h - 20]
         assert bottom
         for text, x in bottom:
             assert x == pytest.approx(area.map_world_to_screen((float(text), 0, 0))[0])
+
+
+def test_one_plate_holds_the_whole_name_line_in_its_colors(labels):
+    t = np.arange(501) / 100
+    objects = {
+        "units": nap.TsGroup(
+            {i: nap.Ts(np.arange(1.0, 5)) for i in (4, 7)}, metadata={"d": [1, 9]}
+        ),
+        "speed": nap.Tsd(t=t, d=np.linspace(-9, 100, len(t))),
+        "laps": nap.IntervalSet([1], [4]),
+    }
+    with open_viewer(objects, center=2.5, span=5, units={"speed": "cm/s"}) as v:
+        v.set_color("units", by="d")
+        v.add_layer("units", source="speed")
+        view = v.views["units"]
+
+        def line():
+            """The plate of the name line, the words on it and whether the key of the colors is."""
+            draw(v)
+            left, top, width, _ = view.subplot.viewport.rect
+            calls = [q for q in overlaid(v) if q[1] and q[0] in ("add_text", "add_rect_filled")]
+            near = [
+                (name, args)
+                for name, args in calls
+                if top <= args[0][1] < top + 27 and left <= args[0][0] < left + width
+            ]
+            plates = [a[:2] for name, a in near if name == "add_rect_filled" and a[-1] == 3]
+            texts = {a[2]: a for name, a in near if name == "add_text"}
+            assert len(plates) == 1
+            keys = sum(name == "add_rect_filled" and a[1][0] - a[0][0] == 5 for name, a in near)
+            return plates[0], texts, keys
+
+        ((x0, y0), (x1, y1)), words, keys = line()
+        assert (x0 - view.subplot.viewport.rect[0], y1 - y0) == (4, 20) and keys == 10
+        assert list(words)[:2] == ["units", "speed"] and list(words)[-1] == "cm/s"
+        assert words["speed"][1] == u32(view.layers["speed"].color)
+        assert words["cm/s"][0][0] < x1
+        # The colors of the rows say nothing more about the one row that is told.
+        point(v, *place(v, "units", 3, view.row_center(1)))
+        _, words, keys = line()
+        assert {"7", "rate", "d", "speed"} <= set(words) and not keys
+        # A longer number moves neither the plate nor what follows it.
+        point(v, 640, 796)
+        widths = set()
+        for t in 0.5, 2.6, 4.9:
+            v.seek(t)
+            (low, high), words, _ = line()
+            widths.add(round(high[0] - low[0], 3))
+        assert len(widths) == 1
+
+
+def test_an_interval_without_a_label_has_its_number_in_the_ink_of_the_line():
+    laps = nap.IntervalSet([0, 4, 7], [3, 6, 7.1])
+    with open_viewer({"laps": laps}, center=5, span=10) as v:
+        drag(v, *place(v, "laps", 5)[::-1])
+        point(v, 640, 796)
+        draw(v)
+        texts = {args[2]: args[1] for name, args in overlaid(v) if name == "add_text"}
+        assert (texts["0"], "2" in texts) == (u32(v.palette.text), False)
+        assert v.views["laps"].picked == 1 and "named" not in v.code()
+        v.group_intervals("laps", named=False)
+        draw(v)
+        assert "0" not in {args[2] for name, args in overlaid(v) if name == "add_text"}
+        assert 'group_intervals("laps", named=False)' in v.code()
+
+
+def test_a_negative_number_has_a_true_minus_only_where_it_is_drawn():
+    signal = nap.TsdFrame(t=[0, 1, 2], d=np.full((3, 2), -3.5), columns=["A-1", "-7"])
+    with open_viewer({"signal": signal}, center=1, span=2) as v:
+        for row, name in enumerate(("A-1", "\u22127")):
+            v._select(v.views["signal"], row)
+            draw(v)
+            texts = [args[-1] for call, args in overlaid(v) if call == "add_text"]
+            assert name in texts and "\u22123.5" in texts
+        assert "'-7'" in v.code(selection=True).replace('"', "'")

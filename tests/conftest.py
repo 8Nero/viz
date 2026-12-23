@@ -1,4 +1,4 @@
-"""Configure rendercanvas before any test opens the first fastplotlib figure."""
+"""Fixtures for the whole suite. `offscreen` configures rendercanvas before the first figure."""
 
 import logging
 
@@ -15,21 +15,24 @@ def mp4_path(tmp_path):
 
 @pytest.fixture
 def widgets(monkeypatch):
-    """Record the real hit target of each widget by label, whatever the font or layout."""
+    """Record the real hit target of each widget by its label and by its role.
+
+    The role is what follows ### in the label, such as "row3" for a row of a table.
+    """
     from imgui_bundle import imgui
 
     widgets = {}
 
-    def measure(name, method):
+    def measure(method):
         def wrapped(label, *args):
             result = method(label, *args)
-            if name == "begin_combo" and result:
-                return result  # Already inside the list, away from the combo's frame.
             # ImGui stops showing a widget label at ##. Keep the ID for bare icons.
             visible = label.partition("##")[0].replace("\u200b", "")
-            if name == "selectable":
-                visible = visible.lstrip()  # space reserved for the colormap preview
-            widgets[visible or label] = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+            _, _, role = label.partition("###")
+            place = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+            widgets[visible or label] = place
+            if role:
+                widgets[role] = place
             return result
 
         return wrapped
@@ -38,17 +41,56 @@ def widgets(monkeypatch):
         "button",
         "invisible_button",
         "menu_item",
-        "begin_menu",
-        "begin_combo",
-        "selectable",
-        "tree_node",
-        "checkbox",
-        "color_button",
         "input_double",
         "input_text_with_hint",
     ):
-        monkeypatch.setattr(imgui, name, measure(name, getattr(imgui, name)))
+        monkeypatch.setattr(imgui, name, measure(getattr(imgui, name)))
     return widgets
+
+
+@pytest.fixture
+def labels(monkeypatch):
+    """The text and the place of every label beside an axis or a scale bar."""
+    from viz import overlays
+
+    labels, original = [], overlays._tick_label
+
+    def record(draw, colors, text, x, y, *args, **options):
+        labels.append((text, x, y))
+        original(draw, colors, text, x, y, *args, **options)
+
+    monkeypatch.setattr(overlays, "_tick_label", record)
+    return labels
+
+
+@pytest.fixture
+def movie(monkeypatch, mp4_path):
+    """Give every movie so many small frames. Return its path and the list of the decoded ones."""
+    from tests._offscreen import FakeReader
+
+    readers = []
+
+    def make(count):
+        readers.append(FakeReader((count, 12, 16, 3)))
+        monkeypatch.setattr("asyncvideo.AsyncVideoReader", lambda *args, **kwargs: readers[-1])
+        return mp4_path, readers[-1].requests
+
+    yield make
+    assert all(reader.closed for reader in readers)
+
+
+@pytest.fixture
+def rgb_camera(movie):
+    """The path of a movie of three frames and the list of the decoded ones."""
+    return movie(3)
+
+
+@pytest.fixture
+def wall(monkeypatch):
+    """The time on the wall, which a test moves by hand."""
+    wall = [1000.0]
+    monkeypatch.setattr("viz.clock.perf_counter", lambda: wall[0])
+    return wall
 
 
 @pytest.fixture

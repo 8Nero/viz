@@ -35,10 +35,15 @@ Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard 
 - Slice only what visible layers need. Share matching window results and reference epochs. Reuse graphics per placement. Profile before adding a bounded cache.
 - Snapshot read settings for the worker. Keep I/O, decoding and expensive reductions there. Let `asyncvideo` buffer frames and keep one decode in flight per camera.
 - Coalesce seeks but present each completed result at its own time so continuous scrubbing keeps updating the display. Apply results only to placements that still match.
-- Update graphics only on the render thread. Wait 0.4 s before marking a view as loading. Throttle idle draws, surface read errors and release readers on close. Call `Viewer.quit()` from draw callbacks so the surface survives the frame.
+- Update graphics only on the render thread. Wait 0.4 s before marking a view as loading. Throttle idle draws, but keep a lowest rate, or a covered window never draws again. Surface read errors and release readers on close. Call `Viewer.quit()` from draw callbacks so the surface survives the frame.
 
 ## Interface
 
-- Keep plots edge to edge with corner names, hover tools and one slim ImGui bar with a `+` menu. Hide a panel's scene and reflow the others. No Qt.
-- Leave built-in axes, gutters, titles, toolbars and hover boxes off. Draw optional bars and boxed axes inside the plot without changing its geometry. Use neutral surfaces, amber for cursor and state, and `theme.u32` for ImGui colors.
-- Derive actions from the active representation. Use `controls.KEYS` for dispatch, tooltips, menus and `?`. Give widgets stable IDs independent of user text. Search by label and act on the original column position or category code.
+- Keep plots edge to edge with names in the corner, hover tools, one slim ImGui bar with the session rows above it, a ruler below each column of time views and one inspector at the right edge. Hide a view's scene and reflow the others. No Qt.
+- The layout is a tree of rows and columns in [layout.py](src/viz/layout.py). Names move views and borders resize them. Videos, paths and probes are views like the others.
+- The cursor can sit anywhere, even out of view. Place marks with `Panel.x` and never at the middle of a plot. Rows of traces and rasters fill `Panel.lane`, which leaves room for the name.
+- Pointing tells values, row names and scales. Shift + drag measures a time. A new gesture also needs a line in `find.gestures`.
+- Give a new setting one line in the inspector of the views that have it, an automatic value and a public call that does the same. Add it to [code.py](src/viz/code.py), whose text must run and bring the same picture back. Right-click menus hold no settings. They inspect, fit, fill the window, hide and copy. Lists of colors and maps show a choice in the plots before a click keeps it.
+- Resolve every color through `ColorRule` and `Paint` in [coloring.py](src/viz/coloring.py), and every color or map name through [colormaps.py](src/viz/colormaps.py). Colors belong to source rows or labels, never to displayed rows.
+- Leave built-in axes, gutters, titles, toolbars and hover boxes off. Draw optional bars and boxed axes inside the plot without changing its geometry. Use neutral surfaces, amber for the cursor and its time, the bright ink for what is selected or pointed at, and `theme.u32` for ImGui colors.
+- Derive actions from the active representation. Use `controls.KEYS` for dispatch, tooltips, menus and Find, which also holds the actions without a key. Give widgets stable IDs independent of user text, with a role after `###` that tests click. Search by label and act on the original column position or category code.

@@ -1,4 +1,4 @@
-"""Read one window at a time and retain only results with matching consumers."""
+"""Read one window at a time and retain what still holds for its consumers."""
 
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -29,6 +29,8 @@ class WindowResult:
 class EventLookup:
     name: str
     key: ReadKey
+    row: int
+    start: tuple  # the time it began at and whether it goes forward
     future: Future
 
 
@@ -77,7 +79,8 @@ class WindowLoader:
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="viz")
         self.loaded = None
         self.results = {}
-        self.pending = None
+        self.pending = self.target = None  # the read under way and its window
+        self.requested = 0.0
         self.cancelled = Event()
         self.reading = set()
         self._navigation = None
@@ -87,6 +90,8 @@ class WindowLoader:
 
     def close(self):
         self.cancel()
+        if self.pending is not None:
+            self.target.abandoned.set()
         for decoder in self.decoders.values():
             self.worker.submit(decoder.close)
         self.worker.shutdown(wait=False)
@@ -101,10 +106,16 @@ class WindowLoader:
             self._navigation = None
 
     def find_event(self, track, key, center, forward, row):
-        """Read the selected unit on the same worker as the window slices."""
+        """Read the selected unit on the same worker as the window slices.
+
+        A held key asks again before a slow lookup is done, which then goes on.
+        """
+        asked, last = (track.name, key, row, (center, forward)), self._navigation
+        if last is not None and (last.name, last.key, last.row, last.start) == asked:
+            return
         self.cancel()
         future = self.worker.submit(track.neighbor, center, forward, row)
-        self._navigation = EventLookup(track.name, key, future)
+        self._navigation = EventLookup(*asked, future)
 
     def poll_event(self):
         """Hand a completed lookup to the viewer once, unless a seek superseded it."""
@@ -137,13 +148,21 @@ class WindowLoader:
     def waiting(self):
         return perf_counter() - self.requested if self.pending is not None else 0.0
 
+    def _settle(self, window, data):
+        """Keep what still holds for the window that is on display from now on."""
+        kept = {k: v for k, v in self.results.items() if k.holds(self.loaded, window)}
+        self.results = kept | data
+        self.loaded = window
+
     def schedule(self, target, requests, cameras, clock):
-        """Fill missing layers first. Only advance playback after a complete window."""
-        fresh = target == self.loaded
+        """Fill missing layers first. Only advance playback after a complete window.
+
+        Return the window if it can be shown without another read.
+        """
         done = self.results.keys() | self.failures.keys()
-        if clock.playing and fresh and requests.keys() <= done:
-            target = Window(clock.sample(), target.span, target.pixels)
-            fresh = target == self.loaded
+        if clock.playing and target == self.loaded and requests.keys() <= done:
+            time, center = clock.sample()
+            target = Window(center, target.span, target.pixels, time=time)
         # A failed source waits for the next seek. Playback tries it again after a rest.
         now = perf_counter()
         resting = {
@@ -154,18 +173,21 @@ class WindowLoader:
         requests = {
             key: read
             for key, read in requests.items()
-            if key not in resting and (key not in self.results or not (fresh or key.fixed))
+            if key not in resting
+            and (key not in self.results or not key.holds(self.loaded, target))
         }
         changed = {}
         for name, camera in cameras.items():
-            index = camera.video.index_at(target.center)
+            index = camera.video.index_at(target.time)
             if camera.visible and name not in resting and index not in (None, camera.index):
                 changed[name] = index
         if self.loaded is None and requests:
             changed = {}  # opening a movie takes a while, so show the signals first
-        # A camera can still be catching up after the signals have settled.
-        if fresh and not changed and not requests:
-            return
+        if not changed and not requests:
+            if target == self.loaded and not clock.playing:
+                return None  # playback goes on, if only to find that it is over
+            self._settle(target, {})
+            return target
         self.reading = requests.keys() | changed.keys()
         self.target = target = replace(target, abandoned=Event())
         self.requested = perf_counter()
@@ -174,9 +196,10 @@ class WindowLoader:
         self.pending = self.worker.submit(
             _read, requests, self.decoders, changed, target, self.cancelled, wait
         )
+        return None
 
     def poll(self, source_name):
-        """Merge reads belonging to this window, preserving fixed reference data."""
+        """Merge reads belonging to this window with those that still hold for it."""
         if self.pending is None or not self.pending.done():
             return None
         completed, self.pending = self.pending, None
@@ -184,10 +207,7 @@ class WindowLoader:
             result = completed.result()
         except Abandoned:
             return None
-        if self.loaded != result.window:
-            self.results = {k: v for k, v in self.results.items() if k.fixed}
-        self.loaded = result.window
-        self.results.update(result.data)
+        self._settle(result.window, result.data)
         for source in result.data.keys() | result.frames.keys():
             self.failures.pop(source, None)
         for source, (text, took, trace) in result.failures.items():

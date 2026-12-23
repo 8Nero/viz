@@ -53,9 +53,8 @@ def demo():
     )
     for name in ("LFP", "Units"):
         viewer.sort_by(name, "depth_order")
-        viewer.color_by(name, "shank", palette="Set2")
+        viewer.set_color(name, by="shank", cmap="Set2")
     viewer.select_contacts(probe, contacts[(row >= 8) & (row < 40)], step=8)
-    viewer.show_probe(probe)
     return viewer
 
 

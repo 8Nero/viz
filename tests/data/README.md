@@ -20,7 +20,7 @@ For a notebook started at the project root, use `from tests.data.gallery import 
 
 | Loader | Inputs | Suggested window |
 |---|---|---|
-| `head_direction()` | 13 units, 2D Isomap projection and seekable MP4 | 10–20 s for spikes, trajectory and video |
+| `head_direction()` | 13 units, 2D Isomap projection and seekable MP4 | 10–20 s for spikes, path and video |
 | `lfp()` | Memory-mapped 16-channel EEG with channel and group metadata | 600–601 s, then zoom out to 60 s |
 | `dlc()` | Four tracked body parts and the open-field MP4 | 0–10 s for the [skeleton overlay](../../docs/viewer.md#video-pose-overlays) and eight coordinate traces |
 | `ibl(videos_only=True)` | Left, body and right cameras | 12–26 s for seeking across three frame rates |

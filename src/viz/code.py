@@ -1,0 +1,353 @@
+"""A selection and the look of a figure, written as the Python that brings them back.
+
+The text uses three names: the `viewer`, the `session` that it shows and `nap` for Pynapple.
+"""
+
+import json
+import math
+
+import numpy as np
+
+from .coloring import AUTOMATIC, ONE
+from .colormaps import color_name, hex_color
+
+
+class Unwritable(ValueError):
+    """Why no call can say something, in words for the user."""
+
+
+class _Code(str):
+    """An argument that is Python already."""
+
+
+def _write(value):
+    """A value as Python, for scripts that import only viz and Pynapple."""
+    if isinstance(value, _Code):
+        return value
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, dict):
+        return f"{{{', '.join(f'{_write(k)}: {_write(v)}' for k, v in value.items())}}}"
+    if isinstance(value, list):
+        return f"[{', '.join(map(_write, value))}]"
+    if isinstance(value, tuple):
+        return f"({', '.join(map(_write, value))}{',' * (len(value) == 1)})"
+    return repr(value)
+
+
+def _call(method, *args, **options):
+    options = (f"{name}={_write(value)}" for name, value in options.items())
+    return f"viewer.{method}({', '.join([*map(_write, args), *options])})"
+
+
+def _is_plain(label):
+    """Whether a label is a text or a number, which Python can write."""
+    label = label.item() if isinstance(label, np.generic) else label
+    return isinstance(label, (str, int)) or isinstance(label, float) and math.isfinite(label)
+
+
+def _short(number):
+    """Four digits, more than anybody sees of a size."""
+    return float(f"{number:.4g}")
+
+
+def _ends(low, high):
+    """Two limits to a ten thousandth of what lies between them."""
+    digits = 4 - math.floor(math.log10(high - low))
+    return round(float(low), digits), round(float(high), digits)
+
+
+# The data.
+
+
+def source(viewer, view, index=None):
+    """The input of a view, or one row, interval, event or body part of it."""
+    if view in viewer.probe_views:
+        if index is None:
+            return _call("selected_contacts", view.name)
+        for panel in view.panels:
+            row = view.link.row(panel, index)
+            if row is not None:
+                return source(viewer, panel, row)
+        raise Unwritable(f"No input shows a row on contact {view.row_name(index)}")
+    whole = f"session[{_write(viewer.keys[view.name])}]"
+    if index is None:
+        return whole
+    if view not in viewer.panels:
+        part = view.row_name(index)
+        return f"{whole}.pose.loc[{_write([f'{part}_x', f'{part}_y'])}]"
+    label = view.track.labels[index] if view.has_rows else index
+    if view.track.is_frame:
+        # Pynapple finds no label as long as two columns share any of them.
+        named = view.track.source.columns.is_unique and _is_plain(label)
+        return f"{whole}.loc[{_write(label)}]" if named else f"{whole}[:, {index}]"
+    return f"{whole}[{_write(label)}]"
+
+
+def selection(viewer):
+    """What is selected, or else where the cursor is."""
+    if viewer.range is not None:
+        return f"nap.IntervalSet{_write(tuple(round(t, 9) for t in viewer.range))}"
+    view = viewer.selected
+    if view is not None and viewer._in_sight(view) and view.told is not None:
+        return source(viewer, view, view.told)
+    return _call("seek", round(viewer.time, 9), round(viewer.span, 9))
+
+
+# The look.
+
+
+def look(viewer):
+    """What the figure shows and viz.show(session) does not, one call per line.
+
+    A comment tells what no call can say. Settings of looks that are not on show are left out.
+    """
+    lines = []
+    if viewer.theme != "dark":
+        lines.append(f"viewer.theme = {_write(viewer.theme)}")
+    if viewer.guides != "none":
+        lines.append(f"viewer.guides = {_write(viewer.guides)}")
+    for panel in viewer.panels:
+        if panel.track.kind == "intervals":
+            lines.extend(_intervals(viewer, panel))
+    # The rows first, because a layout checks what fits on them.
+    for link in viewer._probes.values():
+        lines.extend(_contacts(link))
+    for panel in viewer.panels:
+        if panel.track.kind != "intervals":
+            lines.extend(_rows(viewer, panel))
+    lines.extend(_layout(viewer))
+    for view in viewer.views.values():
+        if view in viewer.panels:
+            lines.extend(_scale(view))
+        lines.extend(_colors(view))
+        if view in viewer.cameras.values():
+            pose = {"points": view.show_points, "links": view.show_connections}
+            if hidden := {key: False for key, on in pose.items() if not on}:
+                lines.append(_call("show_pose", view.name, **hidden))
+        sizes = {}
+        for key in view.sizes:
+            size = getattr(view.marks, key)
+            if size != getattr(type(view.marks), key):
+                sizes[key] = size if isinstance(size, str) else _short(size)
+        if sizes:
+            lines.append(_call("set_marks", view.name, **sizes))
+        if view.chosen_fields is not None and view.shown_fields:
+            lines.append(_call("show_fields", view.name, *view.shown_fields))
+    timeline = viewer.controls.timeline
+    if timeline.pins != timeline.usual_pins:
+        lines.append(_call("pin", *timeline.pins))
+    return "\n".join(lines)
+
+
+def _try(write, *args):
+    """A line, or the comment that takes its place."""
+    try:
+        return write(*args)
+    except Unwritable as reason:
+        return f"# {' '.join(str(reason).split())}"
+
+
+def _label(track, i):
+    """The label of a column or unit, if it tells the row apart."""
+    label = track.labels[i]
+    if not _is_plain(label):
+        raise Unwritable(f"A label of {track.name} is neither a text nor a number: {label!r}")
+    if track.is_frame and track.source.columns.duplicated(keep=False)[i]:
+        raise Unwritable(
+            f"Several columns of {track.name} are called {_write(label)}. No call can choose "
+            "between them"
+        )
+    return label
+
+
+def _named(field, code):
+    """A label of a field. Its text can stand for it, as for those that are missing."""
+    label = field.labels[code] if code < len(field.labels) else None
+    return label if _is_plain(label) else field.groups[1][code]
+
+
+def _intervals(viewer, panel):
+    track, name, groups = panel.track, panel.name, panel.track.groups
+    field = groups and groups.name
+    options = {}
+    if groups and groups.separate:
+        options["separate"] = True
+    if not panel.named:
+        options["named"] = False
+    if options or field != track.usual_labels():
+        yield _call("group_intervals", name, *([field] if groups else ()), **options)
+    for code in np.flatnonzero(~groups.shown) if groups else ():
+        yield _call("set_category_visible", name, _named(groups.field, code), False)
+    if track.lengths is not None:
+        low, high = track.lengths
+        ends = [low] if high == math.inf else [low or None, high]
+        yield _call("show_lengths", name, *ends)
+    if panel.shades != (track is viewer.intervals[0]):
+        yield _call("shade", name, panel.shades)
+
+
+def _contacts(link):
+    options = {}
+    if link.step != 1:
+        options["step"] = link.step
+    if link.targets != set(link.contacts):
+        options["targets"] = sorted(link.targets)
+    ids = link.probe.contact_ids
+    kept = [] if link.selected.all() else [[ids[i] for i in np.flatnonzero(link.selected)]]
+    if kept or options:
+        yield _call("select_contacts", link.probe.name, *kept, **options)
+
+
+def _rows(viewer, panel):
+    """Which columns or units are on show, how they are drawn and in what order."""
+    name, track = panel.name, panel.track
+    link = viewer._probe_for.get(name)
+    usual = tuple(range(len(track.labels)))
+    if link is not None and name in link.targets:
+        usual = link.source_rows(name)  # which can still be in an order of their own
+    if panel.columns not in (None, usual):
+        yield _try(_columns, panel)
+    drawn = panel.view_type.lower()
+    other = drawn != viewer.usual_looks[name]
+    if drawn == "path":
+        columns = panel.state.reader.columns
+        yield _call("set_state_space", name, *columns, **_path(viewer, panel))
+        return
+    if drawn == "image":
+        options = {} if panel.statistic == "mean" else {"statistic": panel.statistic}
+        if panel.scaled is not None:
+            options["scale"] = panel.scaled
+        if other or options:
+            yield _call("set_heatmap", name, **options)
+    elif other:
+        yield _call("set_areas" if drawn == "areas" else "set_traces", name)
+    if not panel.graded and (panel.sort_field, panel.descending) != (None, None):
+        options = {} if panel.descending is None else {"descending": panel.descending}
+        if track.is_group and panel.scaled:
+            options["scale"] = True
+        yield _call("sort_by", name, panel.sort_field, **options)
+
+
+def _columns(panel):
+    if not panel.columns:
+        raise Unwritable(f"No call hides every row of {panel.name}")
+    return _call("set_columns", panel.name, [_label(panel.track, i) for i in panel.columns])
+
+
+def _path(viewer, panel):
+    """The options of a path that are not the usual ones."""
+    given, options = panel.state.options, {}
+    if given["trail"] is not None:
+        options["trail"] = given["trail"]
+    if given["reference"] is not None:
+        options["reference"] = _Code(_epochs(viewer, panel, given["reference"]))
+    if not given["equal_aspect"]:
+        options["equal_aspect"] = False
+    return options
+
+
+def _epochs(viewer, panel, wanted):
+    """An IntervalSet by the name that the session has for it, else by its times."""
+    if np.array_equal(wanted.values, panel.track.support):
+        return f"{source(viewer, panel)}.time_support"
+    for other in viewer.panels:
+        if other.track.source is wanted:
+            return source(viewer, other)
+    starts, ends = (_write(times.tolist()) for times in (wanted.start, wanted.end))
+    return f"nap.IntervalSet({starts}, {ends})"
+
+
+def _layout(viewer):
+    layout = viewer.layout
+    # A look without room for a layer keeps it for the others, but no call puts it there.
+    over = {
+        p.name: [layer.name for layer in p.time_layers if layer is not p.primary]
+        for p in viewer.panels
+        if p.state is None
+    }
+    placed = () if layout.automatic else layout.shown
+    if layout.automatic:
+        yield from (_call("hide", name) for name in viewer.views if name in layout.hidden)
+    else:
+        yield _call("set_layout", _Code(layout.format(over=over)))
+    for name, tops in over.items():
+        if name not in placed:
+            yield from (_call("add_layer", name, source=top) for top in tops)
+        for top, layer in viewer.views[name].layers.items():
+            if not layer.visible:
+                yield _call("set_layer_visible", name, top, False)
+    for name in over:
+        chosen = viewer.views[name].selected
+        if chosen in [track.name for track in viewer.views[name].jump_targets]:
+            yield _call("select_interval", name, chosen)
+    if layout.maximized:
+        yield _call("maximize", layout.maximized)
+
+
+def _scale(panel):
+    """The range of traces. Other looks have none, and only the traces keep theirs."""
+    scale = panel.scale
+    if panel.track.kind != "trace" or panel.state is not None or panel.primary.fills:
+        return
+    args, options = [], {}
+    if scale.independent:
+        args.append("independent")
+    if scale.locked and not scale.independent and scale.span:
+        half = scale.span / 2
+        options["limits"] = _ends(scale.center - half, scale.center + half)
+    elif scale.locked:
+        options["locked"] = True
+    if scale.gain != 1:
+        options["gain"] = _short(scale.gain)
+    if args or options:
+        yield _call("set_scale", panel.name, *args, **options)
+    if scale.locked and scale.independent:
+        yield f"# The rows of {_write(panel.name)} hold what is in view when this runs"
+
+
+def _colors(view):
+    name, look, rule = view.name, view.look, view.chosen
+    by, usual = view.follows(look, rule), view.follows(look, AUTOMATIC)
+    if by == ONE:
+        if rule.color or by != usual:
+            yield _call(
+                "set_color", name, color_name(hex_color(rule.color or view.paint.plain))
+            )
+    else:
+        options = {} if by == usual else {"by": by}
+        if by in rule.limits:
+            options["limits"] = _ends(*rule.limits[by])
+        yield from _mapped(name, rule.maps.get(by), options)
+    rows = {i: color for (owner, i), color in rule.own.items() if owner is None}
+    labels = {i: color for (owner, i), color in rule.own.items() if owner == by}
+    if rows:
+        yield _try(_own_rows, view, rows)
+    if labels:
+        field = view.fields[by]
+        keys = [_named(field, code) for code in labels]
+        named = dict(zip(keys, map(color_name, labels.values())))
+        yield _call("set_color", name, named, **({} if rule.by is None else {"by": by}))
+
+
+def _own_rows(view, colors):
+    if view.look == "rows":
+        keys = [_label(view.track, i) for i in colors]
+    else:
+        names = view.link.probe.contact_ids if view.look == "contacts" else view.video.parts
+        keys = [names[i] for i in colors]
+    return _call("set_color", view.name, dict(zip(keys, map(color_name, colors.values()))))
+
+
+def _mapped(name, cmap, options):
+    """What the colors follow, through which map. One of your own has colors but no name."""
+    if isinstance(cmap, str):
+        options["cmap"] = cmap
+    elif cmap is not None and cmap.colors is not None:
+        options["cmap"] = [hex_color(color[:3]) for color in cmap.colors]
+    if options:
+        yield _call("set_color", name, **options)
+    if cmap is not None and "cmap" not in options:
+        yield f"# The color map of {_write(name)} is your own and has no name to write here"

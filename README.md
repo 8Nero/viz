@@ -7,18 +7,32 @@ Explore Pynapple signals, events, intervals and timestamped videos in one fastpl
   <img src="docs/images/viewer-dark.png" alt="A figure-eight path above a speed trace with colored bands, six stacked signals, spikes of twelve units and single events, all at one amber cursor">
 </picture>
 
-## Run locally
+## Install
 
-From the repository root, use Python 3.12+ and uv to install viz in editable mode and open a synthetic session with every Pynapple type that viz draws.
+viz needs Python 3.12 or later.
 
 ```sh
-uv sync --locked
-uv run --locked examples/quickstart.py
+uv add git+https://github.com/8Nero/viz        # in a uv project
+pip install git+https://github.com/8Nero/viz   # in any other environment
 ```
 
-Press **Space** to play, drag to pan, scroll to zoom and hold **Shift** to inspect. Press **?** for shortcuts or **R** to reset.
+To get JupyterLab with it, install `"viz[notebook] @ git+https://github.com/8Nero/viz"` instead.
 
-Try the [linked probe example](examples/README.md) or [prepare a gallery recording](tests/data/README.md) to explore synchronized video and neural data.
+## Run locally
+
+Clone the repository and open a synthetic session.
+
+```sh
+git clone https://github.com/8Nero/viz
+cd viz
+uv run examples/quickstart.py
+```
+
+- **Space** plays. Drag to move the window, scroll to zoom and click to move the cursor.
+- Click the name of a plot to change how it looks, or drag the name to move the plot.
+- **D** shows the whole session. **/** finds anything and lists all keys.
+
+There are more [examples](examples/README.md), and [recordings](tests/data/README.md) with video and neural data.
 
 ## Open a viewer from Python
 
@@ -35,4 +49,4 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-The [viewer guide](docs/viewer.md) covers [controls](docs/viewer.md#controls), the [Python API](docs/viewer.md#python-api), [video playback](docs/viewer.md#playback-and-seeking) and [testing](docs/viewer.md#testing).
+The [viewer guide](docs/viewer.md) explains the [controls](docs/viewer.md#controls), [layouts](docs/viewer.md#arrange-the-views), [colors](docs/viewer.md#colors) and the [Python API](docs/viewer.md#python-api).

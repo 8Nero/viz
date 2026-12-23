@@ -11,9 +11,9 @@ from viz.adapters import (
     neighbor,
     runs,
     spike_window,
-    union,
+    values_at,
 )
-from viz.reductions import Window, read_trace
+from viz.reductions import Window, read_heatmap, read_trace
 from viz.scales import TraceScale
 
 
@@ -22,11 +22,9 @@ def test_interval_overlap_clipping_and_metadata():
     track = Track("trials", ep)
     assert track.bounds == (0, 11)
     bands = track.read(Window(6, 2, 10))
-    np.testing.assert_array_equal(bands.ids, [1])
+    assert bands.first == 1 and len(bands.bounds) == 1
     np.testing.assert_array_equal(bands.bounds, [[-1, 1]])
-    info = track.describe(6, 0)
-    assert "#1" in info and "4.00000" in info and "9.00000" in info and "type   b" in info
-    assert not len(interval_window(ep, Window(3, 1, 10)).ids)
+    assert not len(interval_window(ep, Window(3, 1, 10)).bounds)
     clipped = interval_window(ep, Window(3, 4, 10))
     np.testing.assert_array_equal(clipped.bounds, [[-2, -1], [1, 2]])
 
@@ -35,9 +33,9 @@ def test_dense_bands_reduce_only_the_paint_geometry():
     starts = np.arange(10000) / 1000
     ep = nap.IntervalSet(np.r_[starts, 12], np.r_[starts + 0.0005, 18])
     bands = interval_window(ep, Window(10, 20, 200))
-    assert len(bands.ids) == 10001
+    assert len(bands.bounds) == 10001
     np.testing.assert_array_equal(bands.labels, [10000])
-    np.testing.assert_allclose(bands.paint, [[2, 8], [-10, 0]])
+    np.testing.assert_allclose(bands.painted()[0], [[2, 8], [-10, 0]])
     assert bands.active(0) is None and bands.active(2) == 10000
     assert bands.active(-8.0009) == 1999
     assert bands.active(-8.0001) is None
@@ -71,25 +69,43 @@ def test_trace_preserves_small_variations_on_a_large_baseline(pixels):
     data = read_trace(nap.Tsd(t=t, d=1e9 + t), Window(4.5, 8, pixels))
     assert (data.low, data.high) == (1e9 + 0.5, 1e9 + 8.5)
     scale = TraceScale()
-    scale.fit([data], stacked=False)
+    scale.fit([data.extent], stacked=False)
     xy = scale.project(data.xy, np.array([0]))
     assert xy.dtype == np.float32
     assert np.ptp(xy[0, :-1, 1]) == pytest.approx(1 / 1.1)
     assert data.xy[0, 0, 1] == data.low  # another placement can use the same data
 
 
+def test_one_wrong_number_changes_a_dense_angle_only_where_it_stands():
+    t = np.arange(20_000) / 1000
+    angle = 60 * np.sin(200 * t) % 360
+    window = Window(10, 20, 400)
+    clean = read_trace(nap.Tsd(t=t, d=angle), window, turn=360).xy[0]
+    angle[10_000] = -999
+    spoiled = read_trace(nap.Tsd(t=t, d=angle), window, turn=360).xy[0]
+    assert spoiled[:, 1].min() == -999
+    assert np.count_nonzero((clean != spoiled).any(axis=1)) <= 2
+
+
+def test_an_angle_that_rests_keeps_its_number_at_the_edges_of_the_window():
+    lowest = np.random.default_rng(0).uniform(1, 350, 2000)  # and no usual numbers above it
+    rest = nap.TsdFrame(t=[0, 1, 2], d=[lowest, lowest, lowest + 359])
+    xy = read_trace(rest, Window(1, 1, 100), turn=360).xy
+    np.testing.assert_array_equal(xy[:, :2, 1], np.column_stack([lowest] * 2))
+
+
+def test_a_whole_turn_of_float32_numbers_is_no_step_beyond_it():
+    turn = 2 * np.pi
+    phase = nap.TsdFrame(t=[0, 1, 2], d=np.float32([[0, 1], [turn, turn], [0, 1]]))
+    assert float(phase.d[1, 0]) > turn
+    trace = read_trace(phase, Window(1, 1, 100), turn=turn)
+    assert np.isfinite(trace.xy).all() and trace.high < 1.001 * turn
+
+
 def test_trace_crossings_preserve_interpolated_values_between_float32_samples():
     values = np.array([1e9, 1e9 + 64], dtype=np.float32)
     data = read_trace(nap.Tsd(t=[0, 1], d=values), Window(0.5, 0.5, 100))
     assert (data.low, data.high) == (1e9 + 16, 1e9 + 48)
-
-
-def test_epoch_readout_keeps_the_digits_of_a_long_epoch_an_id_and_a_time():
-    info = {"trial": [20240115001], "cue": [1234.56789]}
-    epochs = nap.IntervalSet([0], [28800.125], metadata=info)
-    text = Track("a", epochs).interval_details(0)
-    assert "·   28800.125 s" in text and "trial   20240115001" in text
-    assert "cue   1234.56789" in text
 
 
 def test_trace_reaches_the_window_edges_but_never_across_a_gap():
@@ -146,13 +162,13 @@ def test_state_space_keeps_original_pairs_and_breaks_at_gaps():
             [5, 2],
         ],
     )
-    assert data.current == (4, 4, 6)
-    assert reader.read(Window(0.3, 1, 10)).current == (0.3, 1, 9)
+    assert reader.read_point(Window(4, 10, 1)) == (4, 4, 6)
+    assert reader.read_point(Window(0.3, 1, 10)) == (0.3, 1, 9)
     # Invalid samples and a narrow window can put the last valid state off screen.
-    sparse = reader.read(Window(1.9, 0.01, 100))
-    assert not len(sparse.xy) and sparse.current == (0.3, 1, 9)
+    sparse = Window(1.9, 0.01, 100)
+    assert not len(reader.read(sparse).xy) and reader.read_point(sparse) == (0.3, 1, 9)
     for t in (5, 7.8):
-        assert reader.read(Window(t, 10, 100)).current is None
+        assert reader.read_point(Window(t, 10, 100)) is None
     cloud = reader.read_reference(Window(6, 1, 10))
     np.testing.assert_array_equal(cloud.xy, [[2, 0], [1, 9], [9, 1]])
     assert np.isinf(frame.d[5, 2])  # separators never mutate the input
@@ -165,8 +181,9 @@ def test_state_space_trail_current_only_and_original_labels():
     window = Window(1e6 + 1, 20, 2)
     path = StateReader(track, "v", "w", trail=0.9).read(window)
     np.testing.assert_array_equal(path.xy, [[7, 8], [10, 11]])
-    point = StateReader(track, "v", "w", trail=0).read(window)
-    assert not len(point.xy) and point.current == path.current == (1e6 + 1, 10, 11)
+    point = StateReader(track, "v", "w", trail=0)
+    assert not len(point.read(window).xy)
+    assert point.read_point(window) == (1e6 + 1, 10, 11)
     for x, y in [(0, 1), ("u", "u"), ("u", "absent")]:
         with pytest.raises(ValueError, match="column"):
             StateReader(track, x, y)
@@ -201,8 +218,22 @@ def test_state_space_slices_only_the_requested_rows_and_columns():
     reader.read_reference(window)
     assert reads == [(slice(2, 5), [1, 5]), (slice(8, 11), [1, 5])]
     reads.clear()
-    StateReader(track, 5, 1, trail=0).read(window)
+    point = StateReader(track, 5, 1, trail=0)
+    point.read(window)
+    assert not reads
+    point.read_point(window)
     assert reads == [(slice(834, 835), [1, 5])]
+
+
+def test_the_trace_behind_a_path_gives_its_nearest_sample_and_none_in_a_gap():
+    times = np.array([0.4, 0.6, 1.9, 3.4, 3.6, 5.2])
+    trace = nap.Tsd(
+        t=[0, 1, 2, 5, 6], d=[0, 10, 20, 50, 60], time_support=nap.IntervalSet([0, 5], [2, 6])
+    )
+    np.testing.assert_array_equal(values_at(trace, times), [0, 10, 20, np.nan, np.nan, 50])
+    with pytest.warns(UserWarning, match="no duration"):
+        alone = nap.Tsd(t=[1.0], d=[10])  # pynapple gives it a support without an epoch
+    assert np.isnan(values_at(alone, times)).all()
 
 
 def test_complex_samples_are_refused_and_their_magnitude_is_drawn():
@@ -297,10 +328,7 @@ def test_steps_land_on_recorded_times():
     assert Track("lfp", nap.Tsd(t=[0, 1], d=[0, 1])).neighbor(0, True) is None
 
 
-def test_overview_merges_supports_and_reduces_them_to_columns():
-    spans = [[[0, 2], [5, 6]], [(1, 3)], np.empty((0, 2)), [[3, 4], [10, 11]]]
-    np.testing.assert_array_equal(union(spans), [[0, 4], [5, 6], [10, 11]])
-    assert union([np.empty((0, 2))]).shape == (0, 2)
+def test_supports_are_reduced_to_columns():
     np.testing.assert_array_equal(runs([[0, 2], [5, 6]], 0, 10, 10), [[0, 3], [5, 7]])
     # Many short epochs cost at most one run per column.
     dense = np.column_stack([np.arange(1000), np.arange(1000) + 0.5])
@@ -318,11 +346,12 @@ def test_subpixel_coverage_stays_separate_by_category():
     track = Track("states", intervals)
     track.group_intervals("state")
     data = track.read(Window(5, 10, 10))
-    np.testing.assert_array_equal(data.paint, [[-5, 5], [-5, 5]])
-    np.testing.assert_array_equal(data.paint_codes, [0, 1])
+    bounds, codes, samples = data.painted()
+    np.testing.assert_array_equal(bounds, [[-5, 5], [-5, 5]])
+    np.testing.assert_array_equal(codes, [0, 1])
     # A second field can still give different colors to adjacent pixels in a run.
-    np.testing.assert_array_equal(data.samples, np.r_[0:1000:100, 1:1000:100])
-    track.groups.set_visible(track.groups.code_for(1), False)
+    np.testing.assert_array_equal(samples, np.r_[0:1000:100, 1:1000:100])
+    track.show_label(track.groups.field.code_for(1), False)
     assert track.interval_at(0.011) is None
     assert track.neighbor(0, True) == 0.02
 
@@ -350,12 +379,13 @@ def test_native_cells_clip_to_support_and_read_only_selected_columns():
     assert data.cell_at(start + 4.99, 0) is None
     # Even a window between adjacent timestamps can intersect a sample cell.
     data = reader.read(Window(start + 6.25, 0.1, 10))
-    assert reads[-1] == (slice(4, 5), [1, 3])
+    # With the next one, because the outline of an area goes on to it.
+    assert reads[-1] == (slice(4, 6), [1, 3])
     assert data.cell_at(start + 6.25, 0) == 0 and data.times[0] == start + 6
 
 
 def test_heatmap_bins_are_fixed_finite_and_include_partial_edges(monkeypatch):
-    monkeypatch.setattr("viz.reductions._BLOCK_VALUES", 4)  # split a bin between blocks
+    monkeypatch.setattr("viz.reductions.BLOCK_VALUES", 4)  # split a bin between blocks
     frame = nap.TsdFrame(
         t=[0, 0.1, 0.15, 0.5, 0.5, 0.8, 1, 1.05, 1.6],
         d=[
@@ -427,6 +457,41 @@ def test_cells_follow_the_clock_and_not_the_few_steps_in_view():
             np.testing.assert_array_equal(shown[:800], nearest < 0.5 / 30)
 
 
+def test_samples_of_one_time_share_the_cell_of_a_single_one():
+    frame = nap.TsdFrame(t=[0, 1, 2, 2, 3, 4], d=np.arange(12).reshape(6, 2))
+    data = Track("signals", frame).frame_reader(None, "mean").read(Window(2, 4, 100))
+    edges = [0, 0.5, 1.5, 2, 2.5, 3.5, 4]
+    np.testing.assert_allclose(data.bounds, np.column_stack((edges[:-1], edges[1:])))
+    np.testing.assert_array_equal(data.values, frame.d)
+
+
+def test_the_sample_at_the_cursor_is_read_beside_the_cells_of_an_image():
+    t = np.arange(10_000) / 1000
+    recorded = nap.IntervalSet([0, 5.5], [5, 10])
+    frame = nap.TsdFrame(t=t, d=np.column_stack((t, -t))).restrict(recorded)
+    reader = Track("signals", frame).frame_reader(None, "rms")
+    window = Window(5, 8, 100, time=3.0004)
+    assert reader.read(window).times is None  # a cell of 80 ms has many samples
+    time, values = reader.read_now(window)
+    assert time == 3.0004
+    np.testing.assert_allclose(values, [3, -3])
+    assert reader.read_now(Window(5.25, 8, 100)) is None  # nothing was recorded here
+
+
+def test_the_mean_of_angles_goes_the_short_way_around():
+    t = np.arange(4000) / 1000
+    around = np.tile([350.0, 10.0], 2000)
+    signed = np.where(around > 180, around - 360, around)
+    right = np.tile([80.0, 100.0], 2000)
+    right[2010:2050] = np.nan  # these count for nothing
+    frame = nap.TsdFrame(t=t, d=np.column_stack((around, signed, around / 2 + 90, right)))
+    means = read_heatmap(frame, Window(2, 3, 10), None, "mean", 360).values[1:-1]
+    away = (means - [0, 0, 180, 90] + 180) % 360 - 180
+    assert abs(away).max() < 1e-6
+    plain = read_heatmap(frame, Window(2, 3, 10), None, "mean").values[1:-1]
+    np.testing.assert_allclose(plain[:, 0], 180)
+
+
 def test_no_cell_is_narrower_than_a_pixel():
     jitter = np.random.default_rng(0).uniform(-0.1, 0.1, 3000)
     frame = nap.TsdFrame(t=(np.arange(3000) + jitter) / 30, d=np.ones((3000, 1)))
@@ -440,8 +505,13 @@ def test_frame_selection_preserves_mixed_labels_and_rejects_ambiguous_ones():
     track = Track("mixed", frame)
     assert track.column_indices(None) == (0, 1, 2, 3)
     assert track.column_indices(["5", 5]) == (3, 0)
-    with pytest.raises(ValueError, match="unambiguous"):
+    with pytest.raises(ValueError, match="Ambiguous column 'x'"):
         track.column_indices(["x"])
+    with pytest.raises(ValueError, match="Unknown column"):
+        track.column_indices([(5, "x", "x", "5")])
+    numbered = Track("pair", nap.TsdFrame(t=[0, 1], d=np.ones((2, 2))))
+    with pytest.raises(ValueError, match="mask"):
+        numbered.column_indices(np.array([False, True]))  # not the columns 0 and 1
     a = track.frame_reader((3, 0), "mean")
     b = track.frame_reader((0, 3), "mean")
     assert a.read_key == b.read_key

@@ -1,24 +1,51 @@
 """Windowed Pynapple reads. No graphical objects or playback state."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, partial
 
 import numpy as np
+import pandas as pd
 import pynapple as nap
 
-from .reductions import Window, read_heatmap, read_trace, support_breaks, values_for
-from .scales import duration, number
+from .fields import Field, fields_of
+from .reductions import (
+    BLOCK_VALUES,
+    Window,
+    adds_up,
+    bin_starts,
+    nearest,
+    read_heatmap,
+    read_now,
+    read_trace,
+    row_at,
+    support_breaks,
+    values_for,
+)
+from .scales import short_names
+
+FEW_LABELS = 12  # that a field can have to label intervals without being asked for
+FINE = 4  # columns per pixel in which each unit draws one event of a crowded window
 
 
 @dataclass(frozen=True)
 class ReadKey:
-    """Identify a selection shared by placements, independently of display style."""
+    """Identify a selection shared by placements, independently of display style.
+
+    A result depends on the window, on the cursor, on both or, as a reference, on neither.
+    """
 
     source: int
     kind: str
     settings: object = None
-    fixed: bool = False  # a reference epoch is independent of the moving window
+    window: bool = True
+    cursor: bool = False
+
+    def holds(self, old, new):
+        """Whether what was read for one window is still right for another."""
+        return (not self.window or old.view == new.view) and (
+            not self.cursor or old.time == new.time
+        )
 
 
 @dataclass(frozen=True)
@@ -28,38 +55,70 @@ class FrameReader:
     frame: nap.TsdFrame
     indices: tuple | None
     statistic: str | None
+    turn: float | None = None  # of angles, whose mean and line go around
 
     @property
     def read_key(self):
         kind = "heatmap" if self.statistic else "trace"
-        return ReadKey(id(self.frame), kind, (self.indices, self.statistic))
+        return ReadKey(id(self.frame), kind, (self.indices, self.statistic, self.turn))
+
+    @property
+    def now_key(self):
+        return ReadKey(id(self.frame), "now", self.indices, window=False, cursor=True)
 
     def read(self, window):
         if self.statistic is None:
-            return read_trace(self.frame, window, self.indices)
-        return read_heatmap(self.frame, window, self.indices, self.statistic)
+            return read_trace(self.frame, window, self.indices, self.turn)
+        return read_heatmap(self.frame, window, self.indices, self.statistic, self.turn)
+
+    def read_now(self, window):
+        """The sample at the cursor, whatever a cell of an image stands for."""
+        return read_now(self.frame, window, self.indices)
 
 
 @dataclass(frozen=True)
 class StateData:
-    """Paired vertices, original (time, x, y) under the cursor and finite extents."""
+    """Paired vertices and finite extents."""
 
     xy: np.ndarray
-    current: tuple | None
+    times: np.ndarray  # of each vertex, NaN between two epochs
     bounds: tuple | None
+    ages: np.ndarray | None = None  # from 0 for the oldest vertex up to 1 for the newest
+    shade: np.ndarray | None = None  # the value of another trace at each vertex
+    span: tuple | None = None  # what this trace spans here
 
     @classmethod
-    def from_points(cls, xy, current=None):
-        bounds = None
-        if len(xy):
-            bounds = np.nanmin(xy, axis=0), np.nanmax(xy, axis=0)
-        if current is not None:
-            point = np.asarray(current[1:], dtype=float)
-            if bounds is None:
-                bounds = point, point
-            else:
-                bounds = np.minimum(bounds[0], point), np.maximum(bounds[1], point)
-        return cls(xy, current, bounds)
+    def from_points(cls, xy, times, ages=None, shade=None, span=None):
+        bounds = (np.nanmin(xy, axis=0), np.nanmax(xy, axis=0)) if len(xy) else None
+        return cls(xy, times, bounds, ages, shade, span)
+
+
+def _ends(values):
+    """The lowest and the highest finite value, or None."""
+    known = values[np.isfinite(values)]
+    return (known.min(), known.max()) if known.size else None
+
+
+def values_at(trace, times, read=None):
+    """The nearest sample of a trace at each time, or NaN where the trace has a gap.
+
+    `read` takes rows and returns their values, such as a pair of columns.
+    """
+    if not len(trace) or not len(trace.time_support):  # one sample alone has no support
+        return np.full(len(times), np.nan)
+    rows = trace.get_slice(times[0], times[-1])
+    # The nearest sample can lie outside, on either side.
+    rows = slice(max(0, rows.start - 1), rows.stop + 1)
+    t = trace.t[rows]
+    i = t.searchsorted(times)
+    left, right = (i - 1).clip(min=0), i.clip(max=len(t) - 1)
+    i = np.where(times - t[left] <= t[right] - times, left, right)
+    values = np.asarray(trace.d[rows] if read is None else read(rows)).astype(float)[i]
+    starts, ends = trace.time_support.start, trace.time_support.end
+    epochs = starts.searchsorted(times, side="right") - 1
+    same = starts.searchsorted(t[i], side="right") - 1 == epochs
+    values[~same | (epochs < 0) | (times > ends[epochs])] = np.nan
+    return values
 
 
 class PoseReader:
@@ -94,9 +153,13 @@ class PoseReader:
                 raise ValueError(f"Expected two distinct pose parts, got {pair!r}")
             edges.append((indices[a], indices[b]))
         self.edges = np.asarray(edges, dtype=np.intp).reshape(-1, 2)
+        self.parts = tuple(parts)
 
     def read(self, index, shape):
-        """Discard bad points and only their incident edges before packing vertices."""
+        """Discard bad points and only their incident edges before packing vertices.
+
+        Return the points that stay, their positions among the parts, and the edges.
+        """
         height, width = shape
         xy = values_for(self.frame, index, self.indices)[self.pairs]
         valid = ((xy >= 0) & (xy < (width, height))).all(axis=1)
@@ -104,16 +167,21 @@ class PoseReader:
         # A NaN breaks the line between independent pairs, even at branch points.
         lines = np.full((len(edges), 3, 2), np.nan, dtype=np.float32)
         lines[:, :2] = xy[edges]
-        return xy[valid], lines.reshape(-1, 2)
+        return xy[valid], np.flatnonzero(valid), lines.reshape(-1, 2)
 
 
 class StateReader:
-    """One pair of original TsdFrame columns, independent of trace order and bins."""
+    """One pair of original TsdFrame columns, independent of trace order and bins.
 
-    def __init__(self, track, x, y, *, trail=None, reference=None):
+    Shade is the Tsd whose values color the path, or None.
+    """
+
+    def __init__(self, track, x, y, *, trail=None, reference=None, shade=None):
         frame = track.source
         if not isinstance(frame, nap.TsdFrame):
-            raise TypeError("Trajectory view needs a TsdFrame")
+            raise TypeError("A path needs a TsdFrame")
+        if x == y:
+            raise ValueError("A path needs two different columns")
         indices = track.column_indices((x, y))
         if trail is not None and (not math.isfinite(trail) or trail < 0):
             raise ValueError("The trail duration must be finite and nonnegative")
@@ -126,17 +194,43 @@ class StateReader:
         self.columns = tuple(frame.columns[i] for i in self.indices)
         self.trail = None if trail is None else float(trail)
         self.reference = reference
-        self.read_key = ReadKey(id(frame), "state", (self.indices, self.trail))
+        self.shade = shade
+        shaded = None if shade is None else id(shade)
+        trails = trail is not None  # up to the cursor
+        settings = self.indices, self.trail, shaded
+        self.read_key = ReadKey(id(frame), "state", settings, window=not trails, cursor=trails)
+        self.point_key = ReadKey(id(frame), "point", self.indices, window=False, cursor=True)
+        # A trail holds too few values for the ends of a map, so they come from the window.
+        self.ends_key = None
+        if trails and shade is not None:
+            self.ends_key = ReadKey(id(frame), "ends", shaded)
         self.reference_key = None
         if reference is not None:
             self.reference_key = ReadKey(
-                id(frame), "reference", (self.indices, id(reference)), fixed=True
+                id(frame), "reference", (self.indices, id(reference)), window=False
             )
 
+    @cached_property
+    def around(self):
+        """The path of the whole window, which the camera of a trail holds, or None.
+
+        A reference holds the camera instead.
+        """
+        if self.trail is None or self.reference is not None:
+            return None
+        return StateReader(self.track, *self.columns)
+
+    def with_shade(self, shade):
+        """The same path, with other values behind its colors."""
+        settings = {"trail": self.trail, "reference": self.reference, "shade": shade}
+        return StateReader(self.track, *self.columns, **settings)
+
     def readers(self):
-        reads = {self.read_key: self.read}
+        reads = {self.read_key: self.read, self.point_key: self.read_point}
         if self.reference_key is not None:
             reads[self.reference_key] = self.read_reference
+        if self.ends_key is not None:
+            reads[self.ends_key] = self.read_ends
         return reads
 
     def _pairs(self, rows):
@@ -147,62 +241,101 @@ class StateReader:
         values = values_for(self.frame, rows, sorted(self.indices))
         return values if x < y else values[:, ::-1]
 
-    def _current(self, center, first, pairs, valid):
-        """Search backwards only as far as needed within the cursor's epoch."""
-        times = self.frame.t
-        epoch = self.track._epoch(center)
+    def read_point(self, window):
+        """Original (time, x, y) of the last finite pair up to the cursor, or None.
+
+        Search backwards only as far as needed within the cursor's epoch.
+        """
+        times, now = self.frame.t, window.time
+        epoch = self.track._epoch(now)
         if epoch is None:
             # A singleton has no duration. It is valid only at its own timestamp.
             if len(self.support):
                 return None
-            start = center
+            start = now
         else:
             start = self.support.start[epoch]
         lower = times.searchsorted(start)
-        stop = times.searchsorted(center, side="right")
+        stop = times.searchsorted(now, side="right")
         block = 1
         while lower < stop:
-            if stop <= first:
-                # Sparse sampling or invalid pairs can put the state before the window.
-                first = max(lower, stop - block)
-                pairs = self._pairs(slice(first, stop))
-                valid = np.isfinite(pairs).all(axis=1)
-                block = min(4096, block * 64)
-            candidates = valid[max(0, lower - first) : stop - first]
-            if candidates.any():
-                i = stop - 1 - candidates[::-1].argmax()
-                return (times[i], *pairs[i - first])
-            stop = first
+            window.check()
+            first = max(lower, stop - block)
+            pairs = self._pairs(slice(first, stop))
+            valid = np.flatnonzero(np.isfinite(pairs).all(axis=1))
+            if len(valid):
+                return (times[first + valid[-1]], *pairs[valid[-1]])
+            stop, block = first, min(4096, block * 64)
         return None
 
     def read(self, window):
-        center = window.center
-        lo, hi = window.bounds if self.trail is None else (center - self.trail, center)
+        now = window.time
+        lo, hi = window.bounds if self.trail is None else (now - self.trail, now)
         rows = self.frame.get_slice(lo, hi)
         if self.trail == 0:
             rows = slice(rows.stop, rows.stop)
         pairs = self._pairs(rows)
         valid = np.isfinite(pairs).all(axis=1)
-        current = self._current(center, rows.start, pairs, valid)
         if not valid.any():
-            return StateData.from_points(np.empty((0, 2), dtype=np.float32), current)
+            return StateData.from_points(np.empty((0, 2), dtype=np.float32), np.empty(0))
         xy = pairs.astype(np.float32)
         xy[~valid] = np.nan
-        breaks = support_breaks(self.frame.t[rows], self.support)
+        times = self.frame.t[rows]
+        ages = (times - lo) / (hi - lo)
+        shade = span = None
+        if self.shade is not None:
+            shade = values_at(self.shade, times)
+            span = _ends(shade)
+        breaks = support_breaks(times, self.support)
         if len(breaks):
             xy = np.insert(xy, breaks, np.nan, axis=0)
-        return StateData.from_points(xy, current)
+            times = np.insert(times, breaks, np.nan)
+            ages = np.insert(ages, breaks, np.nan)
+            if shade is not None:
+                shade = np.insert(shade, breaks, np.nan)
+        return StateData.from_points(xy, times, ages, shade, span)
+
+    def read_ends(self, window):
+        """What the trace behind the colors spans in the whole window, or None."""
+        return _ends(np.asarray(self.shade.d[self.shade.get_slice(*window.bounds)]))
 
     def read_reference(self, window):
         """Read only the requested epochs, once for this pair of columns."""
-        pieces = []
+        pieces, times = [np.empty((0, 2))], [np.empty(0)]
         for start, end in self.reference.values:
-            pairs = self._pairs(self.frame.get_slice(start, end))
-            pieces.append(pairs[np.isfinite(pairs).all(axis=1)])
-        xy = (
-            np.concatenate(pieces, dtype=np.float32) if pieces else np.empty((0, 2), np.float32)
-        )
-        return StateData.from_points(xy)
+            rows = self.frame.get_slice(start, end)
+            pairs = self._pairs(rows)
+            valid = np.isfinite(pairs).all(axis=1)
+            pieces.append(pairs[valid])
+            times.append(self.frame.t[rows][valid])
+        xy = np.concatenate(pieces, dtype=np.float32, casting="same_kind")
+        return StateData.from_points(xy, np.concatenate(times))
+
+
+@dataclass(frozen=True)
+class PathSpikes:
+    """Where a path was at each spike of one unit in the window."""
+
+    path: StateReader
+    track: "Track"
+    unit: int  # source position
+
+    @property
+    def read_key(self):
+        settings = self.path.indices, id(self.track.source), self.unit
+        return ReadKey(id(self.path.frame), "spikes", settings)
+
+    @cached_property
+    def times(self):
+        return self.track._event_times(self.unit)
+
+    def read(self, window):
+        frame, (lo, hi) = self.path.frame, window.bounds
+        first, last = self.times.searchsorted(lo), self.times.searchsorted(hi, side="right")
+        if first == last or not len(frame) or not len(frame.time_support):
+            return ()
+        xy = values_at(frame, self.times[first:last], self.path._pairs)
+        return xy[np.isfinite(xy).all(axis=1)]
 
 
 @dataclass(frozen=True)
@@ -227,6 +360,8 @@ class Events:
     window: Window
     times: np.ndarray
     xy: np.ndarray
+    drawn: np.ndarray | slice = slice(None)  # which of them get a tick
+    crowd: np.ndarray | int = 1  # how many events each tick stands for
 
     def row_times(self, row, bounds=None):
         """Select an original row, optionally clipped to the visible part of the slice."""
@@ -238,11 +373,40 @@ class Events:
         return times[rows == -row]
 
 
+def _thin(times, y, window):
+    """The first event of each row in each column of the window, and how many it stands for.
+
+    They keep the order of the last events there, as where rows overlap the latest is on top.
+    """
+    rows = 1 - int(y.min())
+    cuts = np.r_[0, bin_starts(times, window.bin_edges()[1:-1]), len(times)]
+    # Neither the events nor the rows of a block of columns take much memory.
+    step = max(1, BLOCK_VALUES // max(rows, len(times) // len(cuts)))
+    drawn, crowd = [], []
+    for i in range(0, len(cuts) - 1, step):
+        window.check()
+        edges = cuts[i : i + step + 1]
+        start, stop = edges[0], edges[-1]
+        cell = np.repeat(rows * np.arange(len(edges) - 1), np.diff(edges))
+        cell -= y[start:stop].astype(np.intp)
+        count = np.bincount(cell)
+        places = np.arange(stop - start)
+        first, last = np.empty((2, len(count)), dtype=np.intp)
+        # Of several values for one cell the last one stays.
+        last[cell] = places
+        first[cell[::-1]] = places[::-1]
+        cell = cell[np.sort(last[count > 0])]
+        drawn.append(start + first[cell])
+        crowd.append(count[cell])
+    return np.concatenate(drawn), np.concatenate(crowd)
+
+
 def spike_window(group, window, indices=None):
     """Use group.index for the rows and keep every visible event, including duplicates."""
     if isinstance(group, nap.Ts):
         times = group.t[group.get_slice(*window.bounds)]
-        y = 0
+        y = np.zeros(len(times))
+        count = 1
     else:
         # Pynapple can slice the merged times once for the entire group.
         rows = -np.arange(len(group))
@@ -253,30 +417,42 @@ def spike_window(group, window, indices=None):
         events = group.get(*window.bounds).to_tsd(rows)
         keep = slice(None) if indices is None else events.d <= 0
         times, y = events.t[keep], events.d[keep]
+        count = len(rows) if indices is None else len(indices)
     xy = np.empty((len(times), 2), dtype=np.float32)
     xy[:, 0] = times - window.center
     xy[:, 1] = y
-    return Events(window, times, xy)
+    fine = replace(window, pixels=FINE * window.pixels)
+    if len(times) <= count * fine.pixels:
+        return Events(window, times, xy)
+    return Events(window, times, xy, *_thin(times, y, fine))
 
 
 @dataclass(frozen=True)
 class Bands:
     """Keep exact matches separate from pixel coverage and potential labels."""
 
-    ids: np.ndarray
     bounds: np.ndarray
-    paint: np.ndarray
     labels: np.ndarray
     window: Window
-    codes: np.ndarray | None = None
-    paint_codes: np.ndarray | None = None
-    first: int = 0  # source position of the first visible interval, independent of its ID
-    samples: np.ndarray | None = None
+    codes: np.ndarray | None
+    first: int  # source position of the first visible interval, independent of its ID
+    paint: tuple
+
+    def painted(self, keep=None):
+        """The rectangles of the intervals to keep, their codes and their positions.
+
+        See `_painted`. Only a filter needs to work them out again.
+        """
+        if keep is None:
+            return self.paint
+        rows = np.flatnonzero(keep[self.first : self.first + len(self.bounds)])
+        codes = None if self.codes is None else self.codes[rows]
+        bounds, codes, samples = _painted(self.bounds[rows], codes, self.window)
+        return bounds, codes, rows[samples]
 
     def active(self, offset):
         """Position of the original interval at a local time, even in dense coverage."""
-        i = self.bounds[:, 0].searchsorted(offset, side="right") - 1
-        return i if i >= 0 and offset <= self.bounds[i, 1] else None
+        return row_at(self.bounds, offset)
 
     def near(self, offset):
         """Positions of the bands up to 1.5 pixels from a local time, the one on top first."""
@@ -310,92 +486,59 @@ def _tiny_runs(bounds, codes, window):
     return coverage * pixel - half, groups, samples
 
 
+def _painted(bounds, codes, window):
+    """Merge intervals shorter than a pixel with their neighbors of the same code.
+
+    Return the rectangles, the code of each and the intervals that have to be drawn if each
+    has a color of its own. Longer ones always are.
+    """
+    tiny = bounds[:, 1] - bounds[:, 0] < window.pixel
+    if not tiny.any():
+        return bounds, codes, np.arange(len(bounds))
+    some = None if codes is None else codes[tiny]
+    coverage, groups, samples = _tiny_runs(bounds[tiny], some, window)
+    if codes is not None:
+        codes = np.concatenate((codes[~tiny], groups))
+    samples = np.r_[np.flatnonzero(~tiny), np.flatnonzero(tiny)[samples]]
+    return np.concatenate((bounds[~tiny], coverage)), codes, samples
+
+
 def interval_window(epochs, window, *, codes=None):
     # A long epoch can cover the entire viewport with neither endpoint inside it.
     lo, hi = window.bounds
     first = epochs.end.searchsorted(lo, side="left")
     stop = epochs.start.searchsorted(hi, side="right")
     bounds = np.clip(epochs.values[first:stop], lo, hi) - window.center
-    pixel = window.pixel
-    widths = bounds[:, 1] - bounds[:, 0]
-    tiny = widths < pixel
     if codes is not None:
         codes = codes[first:stop]
-    paint, paint_codes = bounds, codes
-    samples = None
-    if tiny.any():
-        coverage, groups, representatives = _tiny_runs(
-            bounds[tiny], None if codes is None else codes[tiny], window
-        )
-        samples = np.r_[np.flatnonzero(~tiny), np.flatnonzero(tiny)[representatives]]
-        paint = np.concatenate((bounds[~tiny], coverage))
-        if codes is not None:
-            paint_codes = np.concatenate((codes[~tiny], groups))
-    labels = np.flatnonzero(widths >= 2 * pixel)
-    return Bands(
-        epochs.index[first:stop],
-        bounds,
-        paint,
-        labels,
-        window,
-        codes,
-        paint_codes,
-        first,
-        samples,
-    )
+    labels = np.flatnonzero(bounds[:, 1] - bounds[:, 0] >= 2 * window.pixel)
+    paint = _painted(bounds, codes, window)
+    return Bands(bounds, labels, window, codes, first, paint)
 
 
-class Categories:
-    """One stable code and an unambiguous name per distinct metadata value."""
+class IntervalGroups:
+    """One label per interval, and which of the labels are on show."""
 
-    def __init__(self, epochs, field):
-        if field not in epochs.metadata_columns:
-            raise ValueError(f"Unknown interval metadata field {field!r}")
+    def __init__(self, name, field):
+        if not field.plain:
+            raise ValueError(f"Choose a field with one value per interval, not {name!r}")
+        self.name = name
         self.field = field
-        try:
-            self.codes, self.values = epochs.get_info(field).factorize(use_na_sentinel=False)
-        except TypeError as exc:
-            raise ValueError("Choose a scalar metadata field") from exc
-        # A literal "Missing" and a null (or 1 and "1") can share their text.
-        missing = "Missing (null)" if "Missing" in self.values else "Missing"
-        names, used = [], set()
-        for code, is_null in enumerate(self.values.isna()):
-            name = missing if is_null else str(self.values[code])
-            while name in used:
-                name += f" · {code}"
-            names.append(name)
-            used.add(name)
-        self.names = tuple(names)
-
-
-class IntervalGroups(Categories):
-    """Filtering and navigation share the same original positions."""
-
-    def __init__(self, epochs, field):
-        super().__init__(epochs, field)
+        self.codes, self.names = field.groups
         self.shown = np.ones(len(self.names), dtype=bool)
+        self.counts = None  # of the intervals with each label
         self.positions = np.arange(len(self.names))
         self.n_visible = len(self.names)
         self.separate = False
-        self._all_starts = self.starts = epochs.start
-
-    def code_for(self, category):
-        """Resolve a Python value or display name. None selects all categories."""
-        if category is None:
-            return None
-        if category in self.values:
-            return self.values.get_loc(category)
-        return self.names.index(str(category))
 
     def set_visible(self, code, visible):
-        """Keep row positions and jump times in sync with the category filter."""
+        """Keep the rows in sync with the labels on show. None stands for all labels."""
         if code is None:
             self.shown[:] = visible
         else:
             self.shown[code] = visible
         self.positions = np.cumsum(self.shown) - 1
         self.n_visible = int(self.shown.sum())
-        self.starts = self._all_starts[self.shown[self.codes]]
 
 
 def neighbor(times, t, forward):
@@ -407,17 +550,6 @@ def neighbor(times, t, forward):
     return float(times[i]) if 0 <= i < len(times) else None
 
 
-def union(spans):
-    """Merge lists of (start, end) rows into sorted rows that do not overlap."""
-    rows = np.concatenate([np.reshape(span, (-1, 2)) for span in spans])
-    if not len(rows):
-        return rows
-    rows = rows[rows[:, 0].argsort(kind="stable")]
-    ends = np.maximum.accumulate(rows[:, 1])
-    first = np.r_[True, rows[1:, 0] > ends[:-1]]
-    return np.column_stack([rows[first, 0], ends[np.r_[first[1:], True]]])
-
-
 def runs(spans, lo, hi, pixels):
     """Runs of the pixel columns between lo and hi that any (start, end) row touches."""
     columns = (np.reshape(spans, (-1, 2)) - lo) * (pixels / (hi - lo))
@@ -425,13 +557,6 @@ def runs(spans, lo, hi, pixels):
     count = partial(np.bincount, minlength=pixels + 1)
     covered = np.cumsum(count(first) - count(last + 1))[:-1] > 0
     return np.flatnonzero(np.diff(covered, prepend=False, append=False)).reshape(-1, 2)
-
-
-def _display_fields(obj):
-    """Offer numeric, boolean and text metadata in row and interval menus."""
-    for key, series in obj.metadata.items():
-        if series.dtype.kind in "biuf" or all(isinstance(v, str) for v in series.dropna()):
-            yield key, series
 
 
 class Track:
@@ -460,7 +585,6 @@ class Track:
             self.kind = "intervals"
             self.labels = [self.name]
             self.read = partial(interval_window, obj)
-            self._interval_fields = tuple(key for key, _ in _display_fields(obj))
         else:
             raise TypeError(
                 f"{name} must be a Tsd, TsdFrame, Ts, TsGroup, IntervalSet or Video"
@@ -468,32 +592,27 @@ class Track:
         if not len(self.labels):
             raise ValueError(f"{name} needs a channel or unit")
         self.state_columns = ()
+        self.row_names = tuple(map(str, self.labels))
         if self.is_frame:
-            # Menu entries use source positions so labels need not be text or comparable.
+            # Lists use source positions so labels need not be text or comparable.
             duplicate = obj.columns.duplicated(keep=False)
             self.state_columns = np.flatnonzero(~duplicate).tolist()
             # Format once. Even distinct labels such as 5 and "5" can look alike.
-            names = obj.columns.map(str)
+            names = pd.Index(short_names(obj.columns))
             ambiguous = duplicate | names.duplicated(keep=False)
-            self.column_names = tuple(
+            self.row_names = tuple(
                 f"{name}  ·  column {i}" if ambiguous[i] else name
                 for i, name in enumerate(names)
             )
         # Aliases and multiple placements of a source use the same window read.
         self.read_key = ReadKey(id(obj), self.kind)
-        self.groups = None
-        if self.kind == "intervals":
-            labels = [k for k in self._interval_fields if k in ("category", "label")]
-            if len(labels) == 1:
-                self.group_intervals(labels[0])
         # Metadata and reader output stay in source order, including silent units.
-        self.fields = {}
-        self.category_codes = {}  # shared probe categories override local first-seen order
-        if self.is_frame or self.is_group:
-            for key, series in _display_fields(obj):
-                self.fields[key] = series.reset_index(drop=True)
+        self.fields = fields_of(obj)
         support = obj if self.kind == "intervals" else obj.time_support
         self.support = support.values  # one (start, end) row per epoch
+        self.groups = self.lengths = self.visible = None
+        if self.kind == "intervals":
+            self.group_intervals(self.usual_labels())
         self.bounds = None
         if len(support):
             self.bounds = support.start[0], support.end[-1]
@@ -502,215 +621,188 @@ class Track:
             self.bounds = obj.t[0], obj.t[-1]
 
     def column_indices(self, labels):
-        """Resolve original frame labels before any sorting, selection or reduction."""
-        if not self.is_frame:
-            raise TypeError("Column selection needs a TsdFrame")
+        """Resolve labels of columns or units before any sorting, selection or reduction."""
+        if not (self.is_frame or self.is_group):
+            raise TypeError(f"{self.name} is not a TsdFrame or TsGroup")
         if labels is None:
             return tuple(range(len(self.labels)))
-        if np.isscalar(labels):
-            labels = (labels,)
-        try:
-            indices = tuple(self.labels.get_loc(label) for label in labels)
-        except KeyError as exc:
-            raise ValueError(f"Unknown column {exc.args[0]!r} for {self.name}") from exc
-        if (
-            not indices
-            or not all(np.isscalar(i) for i in indices)
-            or len(set(indices)) != len(indices)
-        ):
-            raise ValueError("Choose distinct, unambiguous column labels")
-        return tuple(map(int, indices))
+        indices = tuple(map(self.position, (labels,) if np.isscalar(labels) else labels))
+        if not indices or len(set(indices)) != len(indices):
+            raise ValueError(f"Choose at least one {self._noun}, and each of them once")
+        return indices
 
-    def frame_reader(self, indices, statistic=None):
+    def position(self, label):
+        """Source position of a column or unit by its original label."""
+        labels = np.asarray(self.labels)
+        if isinstance(label, (bool, np.bool_)) and labels.dtype != bool:
+            raise ValueError(f"Pass labels of {self.name}, not a mask, such as labels[mask]")
+        rows = np.flatnonzero(labels == label) if np.ndim(label) == 0 else ()
+        if len(rows) != 1:
+            problem = "Ambiguous" if len(rows) else "Unknown"
+            raise ValueError(f"{problem} {self._noun} {label!r} for {self.name}")
+        return int(rows[0])
+
+    @property
+    def _noun(self):
+        return "column" if self.is_frame else "unit"
+
+    def frame_reader(self, indices, statistic=None, turn=None):
         """Share reads for equivalent subsets, including an explicitly selected full frame."""
-        if not self.is_frame:
-            raise TypeError("Image view needs a TsdFrame")
         if indices is not None:
             indices = tuple(sorted(indices)) if len(indices) < len(self.labels) else None
-        if indices is None and statistic is None:
+        if indices is None and statistic is None and turn is None:
             return self
-        return FrameReader(self.source, indices, statistic)
+        return FrameReader(self.source, indices, statistic, turn)
 
-    def row_reader(self, indices):
-        """Use the default reader whenever every source row is selected."""
-        if self.is_group:
-            if len(indices) == len(self.labels):
-                return self
-            return EventReader(self.source, indices)
-        return self.frame_reader(indices)
+    def row_reader(self, indices, turn=None):
+        """What a raster or the traces of these rows read. Their order makes no difference."""
+        if not self.is_group:
+            return self.frame_reader(indices, turn=turn)
+        if len(indices) == len(self.labels):
+            return self
+        return EventReader(self.source, tuple(sorted(indices)))
 
     @cached_property
     def unit(self):
         """Infer only a single unambiguous unit label for the full frame."""
         names = set()
-        for field in ("unit", "units"):
-            if field in self.fields:
-                names.update(self.fields[field])
+        for name in ("unit", "units"):
+            if name in self.fields:
+                names.update(self.fields[name].values)
         if len(names) == 1:
             value = names.pop()
             if isinstance(value, str):
                 return value
         return ""
 
-    def _field(self, field):
-        if field not in self.fields:
-            raise ValueError(f"Unknown metadata field {field!r} for {self.name}")
-        return self.fields[field]
-
     @cached_property
-    def numeric_fields(self):
-        """Include geometry fields added when the track is bound to a probe."""
-        return {key for key, values in self.fields.items() if values.dtype.kind in "iuf"}
+    def shares(self):
+        """Whether each row holds shares of one, such as the states of a decoder."""
+        return self.is_frame and adds_up(self.source)
+
+    def field(self, name):
+        if not isinstance(name, str) or name not in self.fields:
+            raise ValueError(f"Unknown metadata field {name!r} for {self.name}")
+        return self.fields[name]
 
     def row_order(self, field, descending=False, columns=None):
         """Display row to source position. Equal keys keep their original order."""
+        if columns is None:
+            columns = np.arange(len(self.labels))
         if field is None:
-            return (
-                np.arange(len(self.labels))
-                if columns is None
-                else np.asarray(columns, dtype=np.intp)
-            )
-        values = self._field(field)
-        if columns is not None and len(columns) < len(self.labels):
-            values = values.iloc[sorted(columns)]
-        sorted_values = values.sort_values(
-            kind="stable", ascending=not descending, na_position="last"
-        )
-        return sorted_values.index.to_numpy()
+            order = np.asarray(columns, dtype=np.intp)  # as given, which can be any order
+            return order[::-1] if descending else order
+        order = self.field(field).order(descending)
+        return order[np.isin(order, columns)]
 
-    def color_values(self, field, categorical):
-        """Category codes or measurements, always indexed by the original position."""
-        values = self._field(field)
-        if categorical:
-            if field in self.category_codes:
-                return self.category_codes[field]
-            return values.factorize()[0]  # -1 is missing
-        if field not in self.numeric_fields:
-            raise ValueError("Continuous colors need a numeric metadata field")
-        return values.to_numpy(dtype=float)
-
-    @property
-    def interval_fields(self):
-        """Include a mixed-type field while it is selected through the Python API."""
-        fields = self._interval_fields
-        if self.groups and self.groups.field not in fields:
-            return (*fields, self.groups.field)
-        return fields
+    def usual_labels(self):
+        """The field that labels the intervals until the user chooses another, or None."""
+        fields = self.fields.items()
+        named = [name for name, q in fields if name in ("label", "category") and q.labels]
+        few = [name for name, q in fields if q.texts and 1 < q.values.nunique() <= FEW_LABELS]
+        return next(iter(named + few), None)
 
     def group_intervals(self, field):
         """A new field changes the worker input. Visibility does not."""
-        self.groups = None if field is None else IntervalGroups(self.source, field)
+        self.groups = None if field is None else IntervalGroups(field, self.field(field))
         codes = None if self.groups is None else self.groups.codes
         self.read_key = ReadKey(id(self.source), self.kind, field)
         self.read = partial(interval_window, self.source, codes=codes)
+        self._filter()
+
+    def share_labels(self, names):
+        """Give fields with no other labels than these their order, and so their colors."""
+        for key, field in list(self.fields.items()):
+            used = set(field.values.dropna()) if field.texts else ()
+            if used and used.issubset(names):
+                self.fields[key] = Field(key, field.values, labels=tuple(names))
+        if self.groups is not None:
+            self.group_intervals(self.groups.name)
+
+    def show_label(self, code, visible):
+        """Show or hide the intervals with one label, or all of them with None."""
+        self.groups.set_visible(code, visible)
+        self._filter()
+
+    def show_lengths(self, lengths):
+        """Leave out the intervals beyond these two lengths. None brings them back."""
+        self.lengths = lengths
+        self._filter()
+
+    def _filter(self):
+        """Work out once which intervals are left, for drawing, navigation and the table."""
+        groups, starts, masks = self.groups, self.support[:, 0], []
+        if self.lengths is not None:
+            # A difference of two times is not exact to the last digit, and pynapple cuts a
+            # microsecond off an interval that touches the next one.
+            low, high = self.lengths[0] - 1.5e-6, self.lengths[1] + 1.5e-6
+            taken = self.support[:, 1] - starts
+            masks.append((low <= taken) & (taken <= high))
+        if groups is not None:
+            codes = groups.codes[masks[0]] if masks else groups.codes
+            groups.counts = np.bincount(codes, minlength=len(groups.names))
+            if not groups.shown.all():
+                masks.append(groups.shown[groups.codes])
+        self.visible = np.logical_and.reduce(masks) if masks else None
+        self.starts = starts if self.visible is None else starts[self.visible]
 
     @property
-    def has_visible_categories(self):
-        return self.groups is None or len(self.groups.starts) > 0
+    def has_visible_intervals(self):
+        return self.visible is None or len(self.starts) > 0
 
     def interval_visible(self, row):
-        """Apply the category filter at an original interval position."""
-        return self.groups is None or self.groups.shown[self.groups.codes[row]]
+        """Whether the labels and lengths on show leave the interval at a source position."""
+        return self.visible is None or self.visible[row]
 
     def _epoch(self, t):
         """Row of the support epoch that contains t, or None."""
-        i = self.support[:, 0].searchsorted(t, side="right") - 1
-        return i if i >= 0 and t <= self.support[i, 1] and self.interval_visible(i) else None
+        i = row_at(self.support, t)
+        return i if i is not None and self.interval_visible(i) else None
 
     def interval_at(self, t):
         """Original bounds of the interval that contains t, or None."""
         i = self._epoch(t) if self.kind == "intervals" else None
         return None if i is None else tuple(self.support[i])
 
-    def interval_details(self, i):
-        """Describe the original, unclipped interval at a source position."""
-        if i is None:
-            return None
-        start, end = self.support[i]
-        ep = self.source
-        info = f"#{ep.index[i]}   {start:.5f} – {end:.5f} s   ·   {duration(end - start)}"
-        # A row of the table would turn whole numbers next to decimals into decimals.
-        fields = ((key, values.iat[0]) for key, values in ep[i].metadata.items())
-        return info + _metadata_text(fields)
+    def position_at(self, t):
+        """Position of the event or interval that starts at exactly this time."""
+        times = self.support[:, 0] if self.kind == "intervals" else self.source.t
+        return int(times.searchsorted(t))
 
-    def _nearest(self, times, t, reach):
-        """Nearest index in this support interval, never across a gap."""
-        epoch = self._epoch(t)
-        if epoch is None and len(self.support):
-            return None
-        i = times.searchsorted(t)
-        candidates = [
-            j for j in (i - 1, i) if 0 <= j < len(times) and self._epoch(times[j]) == epoch
-        ]
-        if not candidates:
-            return None
-        j = min(candidates, key=lambda j: abs(times[j] - t))
-        # A single time has no support of its own, so accept it from a few pixels away.
-        return j if epoch is not None or abs(times[j] - t) <= reach else None
+    def nearest_sample(self, data, t):
+        """Time and values of the sample next to a time in view, or None in a gap.
 
-    def sample_at(self, data, t, row):
+        Zoomed in between two samples it lies outside of the window.
+        """
         lo, hi = data.window.bounds
         if not lo <= t <= hi:
             return None
-        j = self._nearest(data.times, t, 6 * data.window.pixel)
-        if j is None:
-            return None
-        value = data.values[j, row]
-        if np.isfinite(value):
-            return data.times[j], value
-        return None
+        times, values = data.near
+        i = nearest(times, self.support, t, 6 * data.window.pixel)
+        return None if i is None else (times[i], values[i])
+
+    def sample_at(self, data, t, row):
+        """The same for one row, or None if its value is missing."""
+        time, values = self.nearest_sample(data, t) or (t, None)
+        return None if values is None or not np.isfinite(values[row]) else (time, values[row])
 
     def _event_times(self, row):
         if self.is_group:
             return self.source[self.labels[row]].t
         return self.source.t
 
-    def event_at(self, data, t, row, bounds, reach=0.0):
-        """Inspect the loaded slice without opening a lazy group on the render thread."""
-        lo, hi = bounds
-        start, stop = data.window.bounds
-        if not (lo <= t <= hi and start <= t <= stop):
-            return None
-        times = data.row_times(row, bounds)
-        index = self._nearest(times, t, reach)
-        return times[index] if index is not None else None
+    def event_at(self, data, t, row, reach):
+        """Time of the loaded event next to t, or None if it is further away than `reach`.
+
+        This opens no lazy group on the render thread.
+        """
+        times = data.row_times(row, (t - reach, t + reach))
+        return float(times[abs(times - t).argmin()]) if len(times) else None
 
     def neighbor(self, t, forward, row=0):
         """Time of the next or previous visible interval start or event."""
         if self.kind == "intervals":
-            starts = self.groups.starts if self.groups is not None else self.support[:, 0]
-            return neighbor(starts, t, forward)
+            return neighbor(self.starts, t, forward)
         if self.kind == "events":
             return neighbor(self._event_times(row), t, forward)
         return None
-
-    def describe(self, t, row, reading=None):
-        """Hover details, with the original boundaries even for clipped epochs."""
-        label = self.column_names[row] if self.is_frame else str(self.labels[row])
-        heading = self.name if label == self.name else f"{self.name} {label}"
-        if reading is None:
-            reading = f"{t:.5f} s"
-        info = f"{heading}  ·  {reading}"
-        if self.kind == "intervals":
-            details = self.interval_details(self._epoch(t))
-            return info if details is None else f"{info}\n{details}"
-
-        # A common frame unit is already reflected in the value label, which
-        # can be overridden. Retain per-channel metadata for mixed units.
-        fields = (
-            (key, values.iat[row])
-            for key, values in self.fields.items()
-            if not (self.is_frame and key in ("unit", "units") and self.unit)
-        )
-        return info + _metadata_text(fields)
-
-
-def _metadata_text(fields):
-    text = ""
-    for key, value in fields:
-        if isinstance(value, (float, np.floating)):
-            if np.isnan(value):
-                continue
-            value = number(value, digits=9)  # it can be a time
-        text += f"\n{key}   {value}"
-    return text

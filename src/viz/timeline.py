@@ -1,0 +1,614 @@
+"""The bar at the bottom and the session above it: when every input has its timestamps."""
+
+import logging
+import math
+from typing import NamedTuple
+
+import numpy as np
+from imgui_bundle import icons_fontawesome_6 as icons
+from imgui_bundle import imgui
+
+from .adapters import runs
+from .loader import describe_error
+from .scales import decimals, grouped, lasting, tick_step
+from .theme import mix, u32
+from .timestamps import Timestamps
+from .widgets import FONT_SIZE, NAME, dragged, fit, text_width, typeset
+
+logger = logging.getLogger(__name__)
+
+BAR = 30  # pixels of the bar, and of one row of the session
+ROW = 24
+LANES = {1: (12, 0), 2: (7, 3), 3: (5, 2)}  # height and gap of the pinned rows in the bar
+SPEEDS = [0.25, 0.5, 1.0, 2.0, 4.0]
+LIGHT = 0.13  # share of the bright color in what lies in the window
+
+
+class Spot(NamedTuple):
+    """What the pointer is on in the session."""
+
+    name: str | None  # of the row
+    time: float
+    position: int | None = None  # of the event or interval there
+    exact: bool = False  # whether this is the time of an event or an end
+
+
+class Lane(NamedTuple):
+    """Where the timestamps of one input are drawn, around the middle `y`."""
+
+    name: str
+    y: float
+    height: int
+    lit: bool = False  # whether the pointer is on its row
+
+
+class Timeline:
+    """One row for each input. Folded, the bar keeps only the pinned ones."""
+
+    def __init__(self, controls):
+        self.ui = controls
+        self.viewer = viewer = controls.viewer
+        self.open = False
+        self.start = viewer.start
+        self.length = (viewer.stop - viewer.start) or 1.0
+        # A probe has no times.
+        sources = {name: camera.video for name, camera in viewer.cameras.items()}
+        sources |= {panel.name: panel.track for panel in viewer.panels}
+        ends = self.start, self.start + self.length
+        self.stamps = {
+            name: Timestamps(sources[name], *ends) for name in viewer.views if name in sources
+        }
+        rank = {"intervals": 0, "events": 1, "samples": 2}
+        self._pins = sorted(self.stamps, key=lambda name: rank[self.stamps[name].kind])[:1]
+        self.usual_pins = self.pins
+        self._reads = {}  # futures of what became of the timestamps in files
+        self._marks = {}  # what the row of an input shows, and what that depends on
+        self._spot = None
+        self._grip = None  # pixels from the pointer to the middle of the window in a drag
+
+    # Its state.
+
+    @property
+    def pins(self):
+        """The names of the pinned inputs in the order of the rows."""
+        return tuple(name for name in self.stamps if name in self._pins)
+
+    def pin(self, names):
+        for name in names:
+            if name not in self.stamps:
+                raise ValueError(f"{name} has no times to keep on the timeline")
+        if len(names) > len(LANES):
+            raise ValueError(f"The timeline has room for {len(LANES)} inputs, not {len(names)}")
+        self._pins = list(names)
+
+    def toggle_pin(self, name):
+        """Pin an input, in the place of the oldest one if there is no room, or take it off."""
+        others = [pin for pin in self._pins if pin != name]
+        added = len(others) == len(self._pins)
+        self._pins = [*others, name][-len(LANES) :] if added else others
+
+    def shows(self, name):
+        """Whether the timestamps of an input are on screen."""
+        return self.open or name in self._pins
+
+    def marks(self, name):
+        """Whether what is selected of an input stands out here. A row of samples has no marks."""
+        return self.shows(name) and name in self.stamps and self.stamps[name].kind != "samples"
+
+    def toggle(self):
+        self.open = not self.open
+        self.fit_size()
+
+    def fit_size(self):
+        """Take room for the rows, at most half of the window. The rest scrolls."""
+        size = BAR
+        if self.open:
+            half = int(self.viewer.figure.canvas.get_logical_size()[1]) // 2
+            size += min(half, len(self.viewer.views) * ROW + 8)
+        if size != self.ui.size:  # laying out the figure takes a while
+            self.ui.size = size
+            self.viewer._arrange()
+
+    # Timestamps in files.
+
+    def _fetch(self, name):
+        """Runs on the worker. Return why it failed, or None."""
+        try:
+            self.stamps[name].read()
+        except Exception as exc:
+            logger.error("Could not read the times of %s", name, exc_info=exc)
+            return describe_error(exc)
+
+    def _read(self):
+        """Ask for the timestamps of a row on show, after the window has got its data.
+
+        One at a time, so that the reads of the window can go in between. Playback always has
+        one of those under way, so this does not wait for a free worker.
+        """
+        loader = self.viewer.loader
+        if loader.loaded is None or not all(read.done() for read in self._reads.values()):
+            return
+        for name, stamps in self.stamps.items():
+            if not stamps.ready and name not in self._reads and self.shows(name):
+                self._reads[name] = loader.worker.submit(self._fetch, name)
+                return
+
+    def _problem(self, name):
+        read = self._reads.get(name)
+        return read.result() if read is not None and read.done() else None
+
+    # Places.
+
+    def _x(self, t):
+        return self.left + (t - self.start) / self.length * self.width
+
+    def _time_at(self, x):
+        share = min(1.0, max(0.0, (x - self.left) / self.width))
+        return min(self.viewer.stop, self.start + share * self.length)
+
+    def draw(self):
+        self._read()
+        ui, colors, size = self.ui, self.ui.colors, imgui.get_io().display_size
+        flags = imgui.WindowFlags_
+        self.right, self.low, self.top = size.x, size.y, size.y - ui.size
+        imgui.set_next_window_pos((0, self.top))
+        imgui.set_next_window_size((size.x, ui.size))
+        imgui.push_style_var(imgui.StyleVar_.window_padding, (0, 0))
+        rest = flags.no_move | flags.no_scrollbar | flags.no_scroll_with_mouse | flags.no_nav
+        imgui.begin("##timeline", None, ui.window_flags | rest)
+        imgui.pop_style_var()  # tooltips keep theirs
+        counts = {name: q.count for name, q in self.stamps.items() if q.count is not None}
+        self.counts = {name: grouped(count) for name, count in counts.items()}
+        widest = max(map(text_width, self.counts.values()), default=0)
+        self.left = 132 if size.x < 760 else 196
+        self.width = int(size.x - self.left - 62 - max(42, widest + 8))
+        self._spot = None
+        ui.widgets.rect(0, self.top, size.x, 1, colors.divider, 0)
+        if self.width >= 40:
+            lanes = list(self._rows() if self.open else self._lanes())
+            self._strip(lanes)
+            # In front of the list of rows, which is a window of its own.
+            imgui.set_cursor_screen_pos((0, self.top))
+            imgui.begin_child("##marks", (size.x, ui.size), 0, flags.no_inputs)
+            self._session(lanes)
+            imgui.end_child()
+        elif self.open:
+            list(self._rows())
+        with ui.widgets.font(size=NAME):
+            self._bar(self.low - BAR / 2)
+        imgui.end()
+
+    def _lanes(self):
+        """The pinned rows share the height of the bar."""
+        pins = self.pins
+        if not pins:
+            return
+        height, gap = LANES[len(pins)]
+        y = self.low - (BAR + len(pins) * (height + gap) - gap - height) / 2
+        for name in pins:
+            yield Lane(name, y, height)
+            y += height + gap
+
+    def _rows(self):
+        """The name, the count, the pin and the eye of each input. Yield where its times go."""
+        viewer, colors, w = self.viewer, self.ui.colors, self.ui.widgets
+        views, mouse = list(viewer.views.values()), imgui.get_io().mouse_pos
+        height = self.low - BAR - self.top - 8
+        rows = w.rows("##session", 0, self.top + 6, self.right, height, len(views), ROW, None)
+        for i, y in rows:
+            view = views[i]
+            name, shown = view.name, viewer._shown(view)
+            here = imgui.is_window_hovered() and y - ROW / 2 <= mouse.y < y + ROW / 2
+            if here:
+                w.rect(
+                    0, y - ROW / 2, self.right, ROW, mix(colors.surface, colors.hover, 0.7), 0
+                )
+            timed = name in self.stamps
+            if timed and self.width >= 40:
+                self._times(i, name, y)
+            words = self._words(self._spot) if here and self._spot else None
+            kind = fit(words or view.type_name, self.left - 80)
+            ink = colors.text if words else colors.hint
+            w.text(self.left - 14, y, kind, ink, right=True)
+            self._name(i, view, y, shown, here, self.left - 38 - text_width(kind))
+            if timed:
+                w.text(self.right - 62, y, self.counts.get(name, ""), colors.hint, right=True)
+                self._pin(i, name, y, here)
+            glyph = icons.ICON_FA_EYE if shown else icons.ICON_FA_EYE_SLASH
+            tip = "Hide its view" if shown else "Show its view"
+            ink = colors.text if shown else colors.muted
+            if w.icon(glyph, tip, f"shown{i}", self.right - 21, y, ink=ink, width=24):
+                (viewer.hide if shown else viewer.show)(name)
+            yield Lane(name, y, 14, here)
+
+    def _name(self, i, view, y, shown, here, room):
+        """Click it to bring a view on screen, drag it to place the view."""
+        w, colors = self.ui.widgets, self.ui.colors
+        clicked, _ = w.target(view.name, f"view{i}", 0, y, self.left - 6, ROW)
+        with w.font(bold=True, size=NAME):
+            text = fit(view.name, room)
+            ink = (colors.bright if here else colors.text) if shown else colors.hint
+            w.text(14, y, text, ink)
+        if text != view.name:
+            w.tip(view.name)
+        if imgui.is_item_activated():
+            self.ui.moving.take(view, None)
+        elif clicked and not dragged():
+            if not view.visible:
+                self.viewer.show(view.name)
+            self.ui.focus(view)
+
+    def _pin(self, i, name, y, here):
+        w, colors, x = self.ui.widgets, self.ui.colors, self.right - 45
+        pinned = name in self._pins
+        clicked, hot = w.target("", f"pin{i}", x - 11, y, 22, ROW)
+        off, on = "Take it off the folded timeline", "Keep it on the folded timeline"
+        imgui.set_item_tooltip(off if pinned else on)
+        if pinned:
+            w.glyph(x, y, icons.ICON_FA_THUMBTACK, colors.bright if hot else colors.text, 12)
+        elif here:
+            # Font Awesome's free set has no outline of it.
+            ink, draw = u32(colors.bright if hot else colors.hint), imgui.get_window_draw_list()
+            head = [(-2.5, -5), (-2.5, -1), (-4.5, 1.5), (4.5, 1.5), (2.5, -1), (2.5, -5)]
+            draw.add_polyline([(x + a, y + b) for a, b in head], ink, 1.3, 0)
+            draw.add_line((x - 3.5, y - 5), (x + 3.5, y - 5), ink, 1.3)
+            draw.add_line((x, y + 1.5), (x, y + 6), ink, 1.3)
+        if clicked:
+            self.toggle_pin(name)
+
+    # The pointer.
+
+    def _aim(self, name, x):
+        """The event or the interval next to the pointer in a row, or else only the time."""
+        t, stamps = self._time_at(x), self.stamps.get(name)
+        found = stamps and stamps.ready and stamps.nearest(t, 5 * self.length / self.width)
+        return Spot(name, found[1], found[0], found[1] != t) if found else Spot(name, t)
+
+    def _times(self, i, name, y):
+        """Click to go to a timestamp and select it, drag to move the cursor."""
+        clicked, _ = self.ui.widgets.target(
+            "", f"times{i}", self.left - 4, y, self.width + 8, ROW
+        )
+        x = imgui.get_io().mouse_pos.x
+        if imgui.is_item_hovered():
+            self._spot = self._aim(name, x)
+            imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
+        if self._drags():
+            if self._grip is None:
+                self.viewer._clock.remember()
+                self._grip = 0.0
+            t = self._time_at(x)
+            if t != self.viewer.time:
+                self.viewer.pause()
+                self.viewer.seek(t)
+        elif clicked and not dragged():
+            self._go(self._aim(name, x))
+
+    def _drags(self):
+        """Whether the pointer drags the last item, also in the draw that lets it go."""
+        if imgui.is_item_activated():
+            self._grip = None
+        return (imgui.is_item_active() or imgui.is_item_deactivated()) and dragged()
+
+    def _go(self, spot):
+        viewer = self.viewer
+        if self._problem(spot.name):
+            del self._reads[spot.name]  # another try
+        viewer.jump(spot.time)
+        if spot.position is not None:
+            viewer._select(viewer.views[spot.name], spot.position)
+        if spot.name is not None:
+            self.ui.focus(viewer.views[spot.name])
+
+    def _strip(self, lanes):
+        """The bar's part of the session. Drag the window here, or click a pinned row."""
+        viewer, x = self.viewer, imgui.get_io().mouse_pos.x
+        clicked, _ = self.ui.widgets.target(
+            "", "strip", self.left - 4, self.low - BAR / 2, self.width + 8, BAR
+        )
+        spot = None
+        if imgui.is_item_hovered():
+            y = imgui.get_io().mouse_pos.y
+            below = (lane.name for lane in lanes if y < lane.y + lane.height / 2 + 1.5)
+            name = None if self.open or not lanes else next(below, lanes[-1].name)
+            spot = self._spot = self._aim(name, x)
+            imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
+            self.ui.scroll(None, viewer._anchor_time)
+        if self._drags():
+            if self._grip is None:
+                low, high = self._window()
+                press = x - imgui.get_mouse_drag_delta(0, 0).x
+                held = low - 3 <= press <= high + 3
+                self._grip = self._x(viewer.center) - press if held else 0.0
+                viewer._clock.remember()
+            # Beyond the ends too, or the window could not get there with its edge held.
+            t = self.start + (x + self._grip - self.left) / self.width * self.length
+            if t != viewer.center:
+                viewer._carry(t)
+        elif clicked and spot is not None and not dragged():
+            self._go(spot)
+
+    def _window(self):
+        """The left and the right edge of the window on the session, wide enough to find."""
+        low, high = (self._x(t) for t in self.viewer.window.bounds)
+        end = self.left + self.width
+        low, high = min(max(low, self.left - 3), end), min(max(high, self.left), end + 3)
+        wide = max(4, high - low)
+        low = min(max((low + high - wide) / 2, self.left - 2), end - wide + 2)
+        return round(low), round(low + wide)
+
+    # Drawing.
+
+    def _session(self, lanes):
+        viewer, colors, draw = self.viewer, self.ui.colors, imgui.get_window_draw_list()
+        low, high = self._window()
+        end = self.low - BAR if self.open else self.low
+        top, bottom = self.top + 2, end - 2
+        above = self.top + 6 if self.open else top  # where rows that scroll are cut
+        if self.open:
+            self._axis(end)
+        draw.push_clip_rect((0, above), (self.right, bottom))
+        for lane in lanes:
+            self._lane(draw, lane, 0)
+        draw.pop_clip_rect()
+        if not lanes:
+            y = self.low - BAR / 2
+            draw.add_rect_filled(
+                (self.left, y), (self.left + self.width, y + 1), u32(colors.rail)
+            )
+        # What lies in the window once more, lighter. ImGui would mix light and wash it out.
+        ground = u32(mix(colors.surface, colors.bright, LIGHT))
+        draw.add_rect_filled((low, top), (high, bottom), ground)
+        draw.push_clip_rect((low, above), (high, bottom))
+        for lane in lanes:
+            self._lane(draw, lane, 1, low, high)
+        draw.pop_clip_rect()
+        edge = u32(mix(colors.surface, colors.bright, 0.75))
+        draw.add_rect((low, top), (high, bottom), edge, 2)
+        if viewer.loop is not None:
+            start, stop = map(self._x, viewer.loop)
+            corners = (start, bottom - 2), (max(stop, start + 2), bottom)
+            draw.add_rect_filled(*corners, u32(colors.bright))
+        now = math.floor(self._x(viewer.time))
+        draw.add_rect_filled((now, top), (now + 2, bottom), u32(colors.accent))
+        if self._spot is not None:
+            self._flag(end)
+
+    def _lane(self, draw, lane, light, low=-math.inf, high=math.inf):
+        """The marks of one row, or only those between two places in the `light` of the window."""
+        name, y, height, lit = lane
+        colors, ends = self.ui.colors, (self.left, self.left + self.width)
+        if light and lit:
+            ground = mix(mix(colors.surface, colors.hover, 0.7), colors.bright, LIGHT)
+            draw.add_rect_filled((low, y - ROW / 2), (high, y + ROW / 2), u32(ground))
+        words = self._instead(name)
+        if words is not None and self.open:
+            text, ink = words
+            ink = u32(mix(ink, colors.bright, light * LIGHT))
+            draw.add_text(
+                (ends[0], math.ceil(y - FONT_SIZE / 2 - 0.5)), ink, fit(text, self.width)
+            )
+            return
+        if not self.open:
+            rail = mix(colors.rail, colors.bright, light * LIGHT)
+            middle = math.floor(y)
+            draw.add_rect_filled((ends[0], middle), (ends[1], middle + 1), u32(rail))
+        for x0, x1, half, *inks in self._drawn(name, height):
+            if x1 > low and x0 < high:
+                draw.add_rect_filled((x0, y - half), (x1, y + half), inks[light])
+        self._chosen(draw, lane)
+
+    def _instead(self, name):
+        """What to say about a row without marks, and its ink."""
+        viewer, colors = self.viewer, self.ui.colors
+        if name not in self.stamps:
+            *names, last = viewer.layout.views[name].follows or ("nothing",)
+            views = f"{', '.join(names)} and {last}" if names else last
+            return f"No times. It follows {views}.", colors.hint
+        if self.stamps[name].ready:
+            return None
+        if problem := self._problem(name):
+            return f"Could not read its times. {problem}. Click to try again", colors.error
+        return "Reading its times…", colors.hint
+
+    def _chosen(self, draw, lane):
+        """The event or interval that is selected or under the pointer, in bright."""
+        viewer, spot, stamps = self.viewer, self._spot, self.stamps[lane.name]
+        view, ink = viewer.views[lane.name], u32(self.ui.colors.bright)
+        if stamps.kind == "samples" or stamps.kind == "events" and view.has_rows:
+            return
+        chosen = {view.picked, spot.position if spot and spot.name == lane.name else None}
+        for i in chosen - {None}:
+            half = lane.height / 2 + 1
+            if stamps.kind == "events":
+                x = math.floor(self._x(stamps.times()[i]))
+                low, high = (x - 0.5, lane.y - half), (x + 2, lane.y + half)
+                draw.add_rect_filled(low, high, ink)
+            elif view.track.interval_visible(i):
+                x0, x1 = (round(self._x(t)) for t in view.track.support[i])
+                low, high = (x0 - 1, lane.y - half), (max(x0 + 2, x1 + 1), lane.y + half)
+                draw.add_rect(low, high, ink, 1.5, thickness=1.5)
+
+    def _drawn(self, name, height):
+        """Rectangles around the middle of a row: left, right, half the height and two inks.
+
+        They stay the same until the input, its colors or the size of the window change.
+        """
+        view, stamps, colors = self.viewer.views[name], self.stamps[name], self.ui.colors
+        if not stamps.ready:
+            return ()
+        paint = None if stamps.kind == "samples" else view.primary.paint
+        row = view.picked if stamps.kind == "events" and view.has_rows else None
+        groups = view.track.groups if stamps.kind == "intervals" else None
+        shown = view.track.visible if stamps.kind == "intervals" else None
+        # The objects themselves, so that no other one gets the identity of an old one.
+        needs = paint, groups, shown, colors
+        sizes = height, row, self.left, self.width
+        last = self._marks.get(name)
+        if last and last[1] == sizes and all(a is b for a, b in zip(last[0], needs)):
+            return last[2]
+        marks = list(self._make(view, stamps, height, row))
+        self._marks[name] = needs, sizes, marks
+        return marks
+
+    def _inks(self, color, share):
+        """A color at this strength over the surface, and the same in the light of the window."""
+        ink = mix(self.ui.colors.surface, color, share)
+        return u32(ink), u32(mix(ink, self.ui.colors.bright, LIGHT))
+
+    def _make(self, view, stamps, height, row):
+        colors, left, width = self.ui.colors, self.left, self.width
+        if stamps.kind == "samples":
+            inks, half = self._inks(colors.stack, 0.5), min(5, height) / 2
+            for first, stop in runs(stamps.spans, self.start, self.start + self.length, width):
+                yield left + first, left + max(stop, first + 1.5), half, *inks
+        elif stamps.kind == "intervals":
+            bounds, positions = stamps.interval_blocks(width)
+            table, inks = view.primary.paint.table, {}
+            for (start, end), i in zip(bounds, positions):
+                color = table[i]
+                key = color.tobytes()
+                if key not in inks:
+                    inks[key] = self._inks(color, 0.62)
+                x0 = round(self._x(start))
+                yield x0, max(x0 + 1, round(self._x(end))), height / 2, *inks[key]
+        else:
+            color = view.primary.color if not view.has_rows else view.chosen.color
+            inks = self._inks(color or colors.stack, 0.72 if row is None else 0.24)
+            yield from self._crowd(stamps, None, height, inks)
+            if row is not None:
+                inks = self._inks(view.primary.paint.table[row], 1.0)
+                yield from self._crowd(stamps, row, height, inks)
+
+    @property
+    def _columns(self):
+        """How many parts of the session have a count of their own, two pixels wide."""
+        return max(20, self.width // 2)
+
+    def _crowd(self, stamps, row, height, inks):
+        """Single marks while there is room for them. Where they crowd, height is how many."""
+        count = self._columns
+        if stamps.few(count, row):
+            for t in stamps.times(row):
+                x = math.floor(self._x(t))
+                yield x, x + 2, height / 2, *inks
+            return
+        counts, top = stamps.columns(count, row)
+        # In half pixels, so that columns of about the same height are one rectangle.
+        halves = np.where(counts, np.maximum(1, np.rint(counts / top * height) / 2), 0)
+        first = np.flatnonzero(np.diff(halves, prepend=-1))
+        edges = self.left + np.append(first, count) * self.width / count
+        for x0, x1, half in zip(edges.tolist(), edges[1:].tolist(), halves[first].tolist()):
+            if half:
+                yield x0, x1, half, *inks
+
+    def _words(self, spot):
+        """What the pointer is on, in a few words, or None if there is nothing to say."""
+        name, t, i, _ = spot
+        stamps, view = self.stamps[name], self.viewer.views[name]
+        if not stamps.ready:
+            return None
+        if i is not None and stamps.kind == "events":
+            return f"{grouped(i)}  {t:.3f} s"
+        if i is not None:
+            start, end = view.track.support[i]
+            groups = view.track.groups
+            label = f"{groups.names[groups.codes[i]]}  " if groups else ""
+            return f"{view.row_name(i)}  {label}{lasting(end - start)}"
+        near = stamps.spans[:, 1].searchsorted(t)
+        inside = near < len(stamps.spans) and stamps.spans[near, 0] <= t
+        if stamps.kind != "samples" and not (inside and view.has_rows) or not inside:
+            return "none here"
+        if stamps.kind == "events":
+            row, count = view.picked, self._columns
+            counts, _ = stamps.columns(count, row)
+            here = min(count - 1, int((t - self.start) / self.length * count))
+            unit = "" if row is None else f"unit {view.row_name(row)}  "
+            return f"{unit}{grouped(round(counts[here] * count / self.length))} spikes/s"
+        if name in self.viewer.cameras:
+            return f"frame {grouped(view.video.index_at(t))}"
+        return None
+
+    def _written(self, spot):
+        digits = decimals(self.length / 2000) + 2 * spot.exact
+        return f"{spot.time:.{min(6, digits)}f}"
+
+    def _flag(self, end):
+        """The time under the pointer, on the axis or above the bar with what is there."""
+        w, colors, spot = self.ui.widgets, self.ui.colors, self._spot
+        time, x = self._written(spot), math.floor(self._x(spot.time))
+        draw = imgui.get_window_draw_list()
+        line = u32(mix(colors.surface, colors.bright, 0.5))
+        size = w.width(time, bold=True) + 14
+        if self.open:
+            draw.add_rect_filled((x, self.top + 1), (x + 1, end + 5), line)
+            place = min(max(x - size / 2, self.left - 4), self.left + self.width - size + 4)
+            w.card(place, end + 5, size, 18, 3)
+            w.text(place + 7, end + 14, time, colors.bright, bold=True)
+            return
+        draw.add_rect_filled((x, self.top + 1), (x + 1, self.low - 3), line)
+        words = spot.name and self._words(spot)
+        about = "  ".join(filter(None, (spot.name, words)))
+        wide = size + (text_width(about) + 10 if about else 0)
+        place, y = max(4, min(x - wide / 2, self.right - wide - 4)), self.top - 20
+        place = self.ui.rulers.beside(place, y, wide)
+        front = imgui.get_foreground_draw_list()  # over the rulers, which are windows
+        w.card(place, y, wide, 18, 3, front)
+        with w.font(bold=True):
+            front.add_text((round(place + 7), y + 2), u32(colors.bright), typeset(time))
+        if about:
+            front.add_text((round(place + size + 3), y + 2), u32(colors.hint), about)
+
+    def _axis(self, y):
+        """Session time below the rows."""
+        w, colors = self.ui.widgets, self.ui.colors
+        step = tick_step(self.length, self.width, 90)
+        digits = max(0, -math.floor(math.log10(step) + 1e-9))
+        first = math.ceil(self.start / step - 1e-9)
+        last = math.floor((self.start + self.length) / step + 1e-9)
+        spot = self._spot and self._x(self._spot.time)
+        room = self._spot and w.width(self._written(self._spot), bold=True) / 2 + 12
+        for k in range(first, last + 1):
+            x = self._x(k * step)
+            text = f"{k * step:.{digits}f}" if digits else grouped(round(k * step))
+            text += " s" * (k == last)
+            w.rect(math.floor(x), y + 1, 1, 5, colors.muted, 0)
+            half = text_width(text) / 2
+            x = min(x, self.left + self.width + 6 - half)  # clear of the speed
+            if spot is None or abs(x - spot) > half + room:
+                w.text(x - half, y + 15, text, colors.hint)
+
+    def _bar(self, y):
+        viewer, ui, w, colors = self.viewer, self.ui, self.ui.widgets, self.ui.colors
+        keys, act, text = ui.shortcuts, ui.commands, colors.text
+        sign = icons.ICON_FA_PAUSE if viewer.playing else icons.ICON_FA_PLAY
+        if w.icon(sign, keys["toggle"].tip, "play", 21, y, ink=text, width=30):
+            act["toggle"]()
+        looping = viewer.loop is not None
+        label = fit(ui.steps.label, self.left - 92 - 24 * looping)
+        size = text_width(label)
+        small = {"ink": text, "size": 9, "width": 20}
+        if w.icon(icons.ICON_FA_CHEVRON_LEFT, "Previous (←)", "previous", 50, y, **small):
+            act["step"](-1)
+        w.text(62, y, label, text)
+        if w.icon(icons.ICON_FA_CHEVRON_RIGHT, "Next (→)", "next", 74 + size, y, **small):
+            act["step"](1)
+        if looping:
+            sign, tip = icons.ICON_FA_REPEAT, f"Stop looping ({keys['loop'].label})"
+            if w.icon(sign, tip, "looping", 100 + size, y, ink=colors.bright, width=24):
+                act["loop"]()
+        right = self.right - 6
+        clicked, hot = w.target("", "speed", right - 92, y, 34)
+        imgui.set_item_tooltip(f"Playback speed. {keys['rate'].tip}")
+        rate = f"{viewer.speed:g}×"
+        ink = colors.bright if hot or viewer.speed != 1 else colors.hint
+        w.middle(right - 92, y, 34, rate, ink)
+        if clicked:
+            viewer.speed = next((s for s in SPEEDS if s > viewer.speed), SPEEDS[0])
+        chevron = icons.ICON_FA_CHEVRON_DOWN if self.open else icons.ICON_FA_CHEVRON_UP
+        tip = f"{'Fold' if self.open else 'Show'} the session ({keys['session'].label})"
+        if w.icon(chevron, tip, "session", right - 44, y, ink=text, size=10, width=28):
+            self.toggle()
+        lens = icons.ICON_FA_MAGNIFYING_GLASS
+        if w.icon(lens, keys["find"].tip, "find", right - 15, y, ink=text, width=28):
+            act["find"]()

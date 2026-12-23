@@ -14,7 +14,7 @@ from asyncvideo import vr_async
 
 from tests._offscreen import FakeReader
 from viz import Video
-from viz.video import Decoder, _threaded, frame_step
+from viz.video import Decoder, _threaded
 
 
 def test_video_uses_presentation_times_and_hides_outside_coverage(mp4_path):
@@ -27,6 +27,9 @@ def test_video_uses_presentation_times_and_hides_outside_coverage(mp4_path):
         3,
         None,
     ]
+    # The values of a Tsd, such as frame numbers, are no times.
+    for times in nap.Ts([5, 6]), nap.Tsd([5, 6], [0, 1]):
+        assert Video(mp4_path, t=times).t.tolist() == [5, 6]
     for bad_times in ([], [[1]], [1, np.nan], [2, 1]):
         with pytest.raises(ValueError):
             Video(mp4_path, t=bad_times)
@@ -73,16 +76,11 @@ def test_a_stream_without_a_decoder_does_not_stop_the_others(monkeypatch):
     assert streams[0].codec_context.thread_type == "AUTO"
 
 
-def test_steps_across_cameras(mp4_path):
-    slow, fast = Video(mp4_path, t=[0, 1, 2]), Video(mp4_path, t=[0.5, 1.5])
-    # Every frame of either camera is a stop. The fast camera is hidden after 1.5 s.
-    assert frame_step([slow, fast], 0.2, True) == 0.5 and frame_step([fast], 9, True) is None
-    stops, t = [], 1.7
-    while (t := frame_step([slow, fast], t, False)) is not None:
-        stops.append(t)
-    assert stops == [1.5, 1, 0.5, 0]
+def test_a_camera_steps_from_frame_to_frame(mp4_path):
+    movie = Video(mp4_path, t=[0, 1, 2])
+    assert [movie.step(t, True) for t in (-1, 0.2, 2, 9)] == [0, 1, None, None]
     # From the middle of a frame, the previous frame is the one before it.
-    assert frame_step([slow], 1.7, False) == 0
+    assert [movie.step(t, False) for t in (1.7, 1, 0, 9)] == [0, 0, None, 2]
 
 
 def test_pose_requires_frame_alignment_and_named_pairs(mp4_path):
@@ -133,9 +131,9 @@ def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypa
     futures[1].set_result(np.zeros((1, 2, 2, 3), dtype=np.uint8))
     index, pixels, overlay = decoder.take(idle, wait=False)
     assert index == 1 and pixels.shape == (2, 2, 3)
-    points, lines = overlay
+    points, parts, lines = overlay
     np.testing.assert_allclose(points, [[0.2, 0.25]])
-    assert not len(lines)
+    assert list(parts) == [0] and not len(lines)
     assert requests == [1, 3]  # the latest position starts as soon as 1 is taken
 
     # A damaged frame matters only while it is the wanted one.

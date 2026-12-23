@@ -18,6 +18,9 @@ def head_direction(*, include_video=True):
         inputs = {"units": data["units"], "manifold": data["manifold"]}
     finally:
         data.close()
+    units = inputs["units"]
+    units["preferred_direction"] = units["peak"]  # viz knows an angle by its name
+    units.drop_info("peak")
     if include_video:
         inputs["video"] = Video(session.with_name("seekable.mp4"), np.arange(3003) / 25)
     return inputs

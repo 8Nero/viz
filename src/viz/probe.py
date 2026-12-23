@@ -1,9 +1,11 @@
-"""Shared probe geometry and the contact selection belonging to one viewer."""
+"""The geometry of a probe, the contacts selected on it and the rows that belong to them."""
 
 from dataclasses import dataclass
 from numbers import Integral
 
 import numpy as np
+
+from .fields import Field
 
 
 def _ids(values, kind):
@@ -72,6 +74,9 @@ class ProbeSelection:
         self.step = 1
 
     def indices(self, ids):
+        ids = tuple(ids)
+        if any(isinstance(key, (bool, np.bool_)) for key in ids):
+            raise ValueError("Pass contact IDs, not a mask, such as contact_ids[mask]")
         try:
             return np.array([self.lookup[key] for key in ids], dtype=np.intp)
         except (KeyError, TypeError) as exc:
@@ -113,20 +118,46 @@ class ProbeSelection:
         shanks = [self.probe.shank_ids[i] for i in sites]
         if "shank" in metadata and not metadata["shank"].eq(shanks).fillna(False).all():
             raise ValueError(f"{track.name} shank metadata disagrees with {self.probe.name}")
-        for key, values in (
-            (field, [self.probe.contact_ids[i] for i in sites]),
-            ("shank", shanks),
-            ("x_um", self.xy[sites, 0]),
-            ("y_um", self.xy[sites, 1]),
-        ):
-            if key not in metadata:
-                metadata[key] = values
-                track.fields[key] = metadata[key].reset_index(drop=True)
+        ids = self.probe.contact_ids
+        # With the labels of the whole probe, a shank has one color in every panel.
+        track.fields[field] = Field(field, [ids[i] for i in sites], labels=ids)
+        track.fields["shank"] = Field("shank", shanks, labels=tuple(self.shanks))
+        # A depth has one color as well, whichever contacts an input has.
+        for key, values, places in zip(("x_um", "y_um"), self.xy[sites].T, self.xy.T):
+            ends = places.min().item(), places.max().item()
+            track.fields[key] = Field(key, metadata.get(key, values), "µm", ends=ends)
         self.contacts[track.name] = sites
-        shank_code = {key: i for i, key in enumerate(self.shanks)}
-        track.category_codes["shank"] = np.array([shank_code[key] for key in shanks])
-        track.category_codes[field] = sites
         self.targets.add(track.name)
+
+    @property
+    def lit(self):
+        """The contacts with rows on show: those of a frame that follows, else all selected."""
+        return self.sampled if self.frames & self.targets else self.selected
+
+    def site(self, view, row):
+        """The contact behind a row of a view, by its name. In the probe's own a row is one."""
+        if view == self.probe.name or row is None:
+            return row
+        return self.contacts[view][row].item() if view in self.contacts else None
+
+    def row(self, view, site):
+        """The first row of a view on a contact, or None if it shows no such row."""
+        if site is None:
+            return None
+        rows = np.flatnonzero(self.contacts[view.name] == site)
+        return next((i for i in rows.tolist() if view.shows(i)), None)
+
+    def keep(self, shank, more=False):
+        """The contacts after a click on a shank: it alone, or none if it was alone before.
+
+        With `more` it only joins the others or leaves them.
+        """
+        alone = np.zeros_like(self.selected)
+        alone[self.shanks[shank]] = True
+        if more:
+            on = (self.selected & alone).any()
+            return self.selected & ~alone if on else self.selected | alone
+        return alone & (not np.array_equal(self.selected, alone))
 
     def select(self, selected, step, targets):
         if not isinstance(step, Integral) or isinstance(step, bool) or step < 1:

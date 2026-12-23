@@ -1,0 +1,519 @@
+"""The rulers, the bar and the session above it."""
+
+from threading import Event
+
+import numpy as np
+import pynapple as nap
+import pytest
+from imgui_bundle import imgui
+
+import viz
+from tests._offscreen import (
+    click,
+    drag,
+    draw,
+    flick,
+    inspect,
+    middle,
+    open_viewer,
+    overlaid,
+    place,
+    plates,
+    point,
+    pull_to,
+    refresh,
+    release,
+    rgb,
+    send,
+    strike,
+    sweep,
+    told,
+)
+from viz.timestamps import Timestamps
+
+pytestmark = pytest.mark.usefixtures("offscreen")
+
+
+def objects():
+    t = np.arange(0, 100, 0.05)
+    return {
+        "speed": nap.Tsd(t, np.sin(t)),
+        "units": nap.TsGroup({i: nap.Ts(np.arange(i + 0.5, 100, 2)) for i in range(3)}),
+        "licks": nap.Ts([10, 20.25, 60, 99]),
+        "laps": nap.IntervalSet([5, 40, 70], [30, 60, 90], metadata={"side": list("LRL")}),
+        "rest": nap.IntervalSet([30], [50]),
+    }
+
+
+@pytest.fixture
+def session():
+    with open_viewer(objects(), center=50, span=10) as v:
+        draw(v)
+        yield v
+
+
+def on_ruler(v, t):
+    """The place of a time on the ruler."""
+    ((left, top, width, height),) = v.placed.rulers.values()
+    return left + width * (0.5 + (t - v.center) / v.span), top + height / 2
+
+
+def on_session(v, name, t):
+    """The place of a time in the row of an input, or in the bar without a name."""
+    timeline = v.controls.timeline
+    y = v.figure.canvas.get_logical_size()[1] - 15
+    if name is not None:
+        y = timeline.top + 6 + 24 * (list(v.views).index(name) + 0.5)
+    return timeline._x(t), y
+
+
+def press(v, place):
+    click(v, (place, place))
+    draw(v)
+
+
+def show_rows(v):
+    strike(v, "d", "d")
+    draw(v)
+    draw(v)
+
+
+def test_the_ruler_tells_the_time_of_the_cursor_the_pointer_and_a_range(session):
+    v = session
+    assert plates(v) == ["50.000 s"]
+    for at in on_ruler(v, 52), place(v, "speed", 52):
+        point(v, *at)
+        assert plates(v) == ["50.000 s", "52.000  +2.000"]
+    point(v, *on_ruler(v, 48))
+    assert plates(v)[1] == "48.000  -2.000"
+    v.range = 47, 48.5
+    assert plates(v)[1] == "1.500 s"
+
+
+def test_a_drag_on_the_ruler_moves_the_cursor_in_a_window_that_holds_still(session):
+    v, pixel = session, session.window.pixel
+    (x, y), (end, _) = on_ruler(v, 47), on_ruler(v, 53)
+    drag(v, y, x)
+    assert v.time == pytest.approx(47, abs=pixel) and v.center == 50
+    # A press on its time keeps the distance from the pointer to the cursor.
+    before = v.time
+    drag(v, y, x + 9, x + 20, end + 9)
+    assert v.time == pytest.approx(before + (end - x) * pixel, abs=1e-6) and v.center == 50
+
+
+def test_each_column_has_a_ruler_with_a_scale_of_its_own_width(session):
+    v = session
+    v.set_layout((0.3, "speed", 0.7, ["units", "licks"]))
+    draw(v)
+    assert v.placed.rulers.keys() == {"speed", "licks"}
+    for left, top, width, _ in v.placed.rulers.values():
+        v.time = 50
+        drag(v, top + 11, left + width / 2, left + 0.75 * width)
+        assert v.time == pytest.approx(52.5, abs=v.span / width) and v.center == 50
+    # At the end of the window the cursor stays in its own plot.
+    v._scrub(55)
+    left, top, width, _ = v.placed.views["speed"]
+    row = np.asarray(v.figure.canvas.draw())[top + 50, :, :3]
+    amber = np.flatnonzero((row == rgb(v.palette.accent)).all(axis=1))
+    assert amber[:2].tolist() == [left + width - 2, left + width - 1]
+    assert len(amber) == 4 and amber[3] == 1279
+
+
+def test_a_typed_time_is_exact_and_a_click_brings_a_lost_cursor_back(widgets):
+    with open_viewer({"epochs": nap.IntervalSet(0, 20_000)}, center=100, span=10) as v:
+        draw(v)
+        click(v, widgets["ruler0"])
+        draw(v)  # the field takes the keyboard one frame after it opens
+        for character in "18000.0004":  # a float32 widget would return 18000.0
+            send(v, "char", data=character)
+        strike(v, "Enter")
+        assert v.time == 18000.0004 and not v.controls.rulers.typing
+        v._pan(18_050)
+        draw(v)
+        plate = plates(v)[0]
+        assert "18000.000 s" in plate and plate != "18000.000 s"  # with an arrow
+        ((left, top, _, height),) = v.placed.rulers.values()
+        press(v, (left + 30, top + height / 2))
+        assert v.time == v.center == 18000.0004
+
+        click(v, widgets["ruler0"])
+        assert v.controls.rulers.typing
+        v.hide("epochs")  # and its ruler with it
+        draw(v)
+        assert not v.controls.rulers.typing
+
+
+def test_the_field_of_the_time_leaves_the_keys_to_others_once_it_has_lost_them(session):
+    v, canvas = session, session.figure.canvas
+    x, y = on_ruler(v, 50)
+    sweep(v, (x, y))
+    draw(v)
+    up = {"x": x, "y": y, "button": 1, "buttons": (), "modifiers": ()}
+    canvas.submit_event({"event_type": "pointer_up", **up})
+    canvas.submit_event({"event_type": "key_down", "key": "/", "modifiers": ()})
+    canvas._process_events()  # both before the click has been drawn
+    for _ in range(4):
+        draw(v)
+    assert v.controls.find.opened and not v.controls.rulers.typing
+    strike(v, "Escape")
+    draw(v)
+    draw(v)
+    strike(v, "d", "d")
+    assert v.controls.timeline.open
+
+
+def test_a_flick_between_two_draws_moves_the_cursor_or_the_window_all_the_way(session):
+    v = session
+    timeline = v.controls.timeline
+    for start, pixels, moved in (
+        (on_ruler(v, 50), 256, (52, 50)),
+        (on_session(v, None, 50), timeline.width // 4, (75, 75)),
+    ):
+        v.seek(50)
+        flick(v, *start, pixels)
+        assert (v.time, v.center) == pytest.approx(moved, abs=0.2)
+
+
+def test_esc_ends_a_drag_on_the_ruler_or_in_the_session_and_nothing_else(session):
+    v = session
+    show_rows(v)
+    v.range = 47, 48
+    draw(v)
+    for x, y in on_ruler(v, 52), on_session(v, None, 50), on_session(v, "licks", 40):
+        sweep(v, (x, y), (x + 30, y))
+        strike(v, "Escape")
+        draw(v)
+        moved = v.time, v.center
+        assert moved != (50, 50)
+        pull_to(v, x + 90, y)
+        release(v, x + 90, y)
+        draw(v)
+        assert (v.time, v.center) == moved
+        assert v.range == (47, 48) and v.controls.timeline.open
+        v.center = 50
+        draw(v)
+
+
+def test_a_drag_in_the_bar_moves_the_window_and_keeps_the_place_of_the_cursor(session):
+    v = session
+    v.time = 48
+    timeline = v.controls.timeline
+    step = v.stop / timeline.width
+    x, y = on_session(v, None, 50)
+    drag(v, y, x, x + 40, x + 100)
+    assert v.center == pytest.approx(50 + 100 * step) and v.time == pytest.approx(v.center - 2)
+    draw(v)
+    strike(v, "Backspace")
+    assert (v.center, v.time) == (50, 48)
+    # Beside the window, its middle comes to the pointer.
+    x, _ = on_session(v, None, 20)
+    drag(v, y, x, x + 40)
+    assert v.center == pytest.approx(20 + 40 * step, abs=step)
+    drag(v, y, timeline._x(v.center), 1279)  # nothing is lost at an end
+    assert v.time == pytest.approx(v.center - 2) and v.time <= v.stop
+    # The wheel zooms around the cursor here, and around the pointer on the ruler.
+    v.seek(50, span=10)
+    for where, t in (lambda: on_session(v, None, 10), 50), (lambda: on_ruler(v, 53), 53):
+        (x, y), before = where(), ((t - v.center) / v.span, v.span)
+        point(v, x, y)
+        send(v, "wheel", x=x, y=y, dx=0, dy=-200)
+        draw(v)
+        assert v.span < before[1]
+        assert (t - v.center) / v.span == pytest.approx(before[0], abs=0.01)
+
+
+def test_pins_choose_what_the_bar_shows_and_a_fourth_takes_the_oldest_place(session, widgets):
+    v = session
+    assert v.controls.timeline.pins == ("laps",)
+    v.pin("rest", "licks")
+    assert v.controls.timeline.pins == ("licks", "rest")  # in the order of the rows
+    show_rows(v)
+    for name in ("units", "speed"):
+        i = list(v.views).index(name)
+        point(v, *on_session(v, name, 50))
+        refresh(v, widgets)
+        click(v, widgets[f"pin{i}"])
+    assert v.controls.timeline.pins == ("speed", "units", "licks")
+    v.pin()
+    assert v.controls.timeline.pins == ()
+    draw(v)
+    with pytest.raises(ValueError, match="room for 3"):
+        v.pin("speed", "units", "licks", "laps")
+    with pytest.raises((KeyError, ValueError), match="nobody"):
+        v.pin("nobody")
+    for first, rest in ("licks", ["speed", "units", "licks"]), ("speed", ["speed"]):
+        with open_viewer({name: objects()[name] for name in rest}) as other:
+            assert other.controls.timeline.pins == (
+                ("units",) if first == "licks" else ("speed",)
+            )
+
+
+def test_the_inspector_of_a_set_keeps_it_on_the_timeline(session, widgets):
+    v = session
+    inspect(v, widgets, "rest")
+    for pins in (("laps", "rest"), ("laps",)):
+        click(v, widgets["keep"])
+        assert v.controls.timeline.pins == pins
+    inspect(v, widgets, "speed")
+    assert "keep" not in widgets
+
+
+def test_l_loops_the_pinned_interval_before_one_of_another_set(session):
+    v = session  # laps and rest both have an interval at 45 s
+    v.time = 45
+    strike(v, "l", "l")
+    assert v.loop == (40, 60)
+    strike(v, "l", "l")
+    strike(v, "Escape")  # and of the selected interval
+    assert v.picked_interval is None
+    v.hide("rest")
+    v.pin("rest")
+    strike(v, "l", "l")
+    assert v.loop == (30, 50)
+
+
+def test_a_click_in_a_row_goes_to_what_is_next_to_it_and_selects_it(session):
+    v = session
+    v.hide("licks")
+    show_rows(v)
+    x, y = on_session(v, "licks", 20.25)
+    press(v, (x + 3, y))
+    assert v.time == 20.25 and v.focused is v.views["licks"] and v.views["licks"].picked == 1
+    strike(v, "ArrowRight")  # also without a view of its own
+    assert v.time == 60 and not v.views["licks"].visible
+    v.hide("speed")
+    press(v, on_session(v, "speed", 50))  # a row that cannot tell what is selected
+    assert v.focused is v.views["units"]
+    press(v, on_session(v, "laps", 80))
+    assert v.picked_interval == (70, 90) and v.time == pytest.approx(80, abs=0.1)
+    x, y = on_session(v, "speed", 10)
+    drag(v, y, x, x + 30, on_session(v, "speed", 33)[0])
+    assert v.time == v.center == pytest.approx(33, abs=0.1)
+
+
+def test_rows_that_share_the_bar_answer_each_for_itself(session):
+    v = session  # laps and rest both have an interval at 45 s
+    v.pin("laps", "rest")
+    x, y = on_session(v, None, 45)
+    for above, bounds in (5, (40, 60)), (-5, (30, 50)):
+        press(v, (x, y - above))
+        assert v.picked_interval == bounds and v.time == pytest.approx(45, abs=0.1)
+
+
+def test_a_row_shows_hides_and_places_its_view(session, widgets):
+    v = session
+    v.hide("rest")
+    show_rows(v)
+    refresh(v, widgets)
+    click(v, widgets["shown0"])
+    assert not v.views["speed"].visible
+    click(v, widgets["view0"])
+    draw(v)
+    assert v.views["speed"].visible and v.focused is v.views["speed"]
+    assert v.controls.inspector.view is None
+
+    # In the middle of a view there is no swap with one that is hidden, only a side.
+    left, top, width, height = v.views["speed"].subplot.viewport.rect
+    x, y = (sum(q) / 2 for q in zip(*widgets["view4"]))
+    sweep(v, (x, y))
+    to = left + width / 2, top + 0.6 * height
+    pull_to(v, *to)
+    release(v, *to)
+    draw(v)
+    assert v.views["rest"].visible and v.views["speed"].visible
+    tops = {name: v.views[name].subplot.viewport.rect[1] for name in ("speed", "rest", "units")}
+    assert sorted(tops, key=tops.get) == ["speed", "rest", "units"]
+    assert v.controls.inspector.view is None
+
+
+def test_the_session_brings_the_other_views_back_when_one_fills_the_window(session, widgets):
+    v = session
+    v.hide("licks")
+    show_rows(v)
+    v.maximize("speed")
+    refresh(v, widgets)
+    click(v, widgets["view1"])
+    assert v.maximized is None and v.focused is v.views["units"] and v.views["units"].visible
+    v.maximize("speed")
+    draw(v)
+    x, y = middle(widgets["view2"])
+    top = v.views["speed"].subplot.viewport.rect[1]
+    sweep(v, (x, y), (600, top + 20))
+    release(v, 600, top + 20)
+    assert v.maximized is None and v.views["licks"].visible
+
+
+def test_a_hidden_view_and_an_empty_window_tell_how_to_go_on(session):
+    v = session
+    v.focused = v.views["laps"]
+    v.hide("laps")
+    draw(v)
+    for key in "i", "f":
+        strike(v, key, key)
+        assert v.controls._told[0].startswith("laps is hidden") and v.maximized is None
+        v.controls._told = "", 0.0
+
+    def written():
+        return any("All views are hidden" in str(q) for name, q in overlaid(v))
+
+    assert not written()
+    for name in v.layout.shown:
+        v.hide(name)
+    draw(v)
+    assert written()
+
+
+def test_the_session_takes_at_most_half_of_the_window_and_scrolls_the_rest(
+    widgets, monkeypatch
+):
+    many = {f"trace {i}": nap.Tsd(t=[0, 10], d=[0, 1]) for i in range(20)}
+    with open_viewer(many, center=5, span=4) as v:
+        for name in list(many)[3:]:
+            v.hide(name)
+        draw(v)
+        height = v.figure.canvas.get_logical_size()[1]
+        low = v.placed.rulers["trace 2"][1]
+        show_rows(v)
+        assert v.controls.size == 30 + height // 2
+        assert v.placed.rulers["trace 2"][1] == low - height // 2
+        arrange, calls = v._arrange, []
+        monkeypatch.setattr(v, "_arrange", lambda: calls.append(arrange()))
+        refresh(v, widgets)
+        assert not calls and "view0" in widgets and "view19" not in widgets
+        x, y = on_session(v, "trace 1", 5)
+        point(v, x, y)
+        for _ in range(8):
+            send(v, "wheel", x=x, y=y, dx=0, dy=600)
+        refresh(v, widgets)
+        assert "view19" in widgets and "view0" not in widgets
+        v.figure.canvas.set_logical_size(1280, 500)
+        draw(v)
+        assert v.controls.size == 30 + 250
+        strike(v, "Escape")
+        draw(v)
+        assert v.controls.size == 30 and not v.controls.timeline.open
+
+
+def test_spikes_in_a_file_are_read_after_the_window_without_keeping_it_waiting(
+    monkeypatch, tmp_path, caplog
+):
+    from tests.test_timestamps import on_disk
+
+    entered, release, fail = Event(), Event(), [True]
+    read = Timestamps.read
+
+    def slow(self):
+        entered.set()
+        assert release.wait(10)
+        if fail.pop():
+            raise OSError("the disk is gone")
+        read(self)
+
+    monkeypatch.setattr(Timestamps, "read", slow)
+    group = nap.TsGroup({i: nap.Ts(np.arange(i + 0.5, 100, 2)) for i in range(3)})
+    with open_viewer({"units": on_disk(tmp_path, group)}, center=50, span=10) as v:
+        try:
+            timeline = v.controls.timeline
+            draw(v)
+            v.figure.canvas.draw()
+            assert entered.wait(5) and not v.loader.busy
+            assert timeline._instead("units")[0].startswith("Reading")
+            fail.append(True)
+        finally:
+            release.set()
+        timeline._reads["units"].result(5)
+        show_rows(v)
+        assert "the disk is gone" in timeline._instead("units")[0] and v.error is None
+        caplog.clear()  # expected here, while the fixture fails on any other
+        fail[:] = [False]
+        press(v, on_session(v, "units", 30))  # another try
+        draw(v)
+        timeline._reads["units"].result(5)
+        assert timeline._instead("units") is None and timeline._drawn("units", 14)
+
+
+def test_spikes_in_a_file_are_read_during_playback_too(tmp_path):
+    from tests.test_timestamps import on_disk
+
+    group = nap.TsGroup({i: nap.Ts(np.arange(i + 0.5, 1000, 2)) for i in range(3)})
+    with open_viewer({"units": on_disk(tmp_path, group)}, center=50, span=10) as v:
+        v.play(4)
+        for _ in range(100):
+            v.figure.canvas.draw()  # each one asks for the next window
+        assert v.playing and v.controls.timeline.stamps["units"].ready
+
+
+def test_a_late_view_says_so_with_a_line_along_its_top(session, monkeypatch):
+    v = session
+    ink = rgb(v.palette.text)
+
+    def lines():
+        """How many pixels at the top of the view have the color of the line."""
+        left, top, width, _ = map(round, v.views["speed"].subplot.viewport.rect)
+        row = np.asarray(v.figure.canvas.draw())[top + 1, left : left + width, :3]
+        return (abs(row.astype(int) - ink) < 3).all(axis=1).sum()
+
+    monkeypatch.setattr("viz.overlays.perf_counter", lambda: 0.8)
+    assert not lines() and "reading" not in told(v, "speed")
+    monkeypatch.setattr(v, "view_waiting", lambda view: 0.5)
+    v.figure.canvas.draw()
+    width = v.views["speed"].subplot.viewport.rect[2]
+    assert lines() == pytest.approx(0.24 * width, abs=3)
+    assert told(v, "speed") == "speed  reading"
+    assert not any("Loading" in str(args) for _, args in overlaid(v))
+
+
+def test_a_name_says_what_it_is_for_once_the_pointer_rests_on_it(session, monkeypatch):
+    v, now, tips = session, [100.0], []
+    monkeypatch.setattr("viz.legends.perf_counter", lambda: now[0])
+    monkeypatch.setattr(imgui, "set_tooltip", tips.append)
+    left, top, *_ = v.views["speed"].subplot.viewport.rect
+    point(v, left + 20, top + 14)
+    assert not tips
+    now[0] += 1
+    draw(v)
+    assert set(tips) == {"Click to inspect, drag to move"}
+
+
+def test_a_movie_that_cannot_be_read_is_not_called_late(monkeypatch, mp4_path, caplog):
+    def broken(*args, **options):
+        raise OSError("no such movie")
+
+    monkeypatch.setattr("asyncvideo.AsyncVideoReader", broken)
+    with open_viewer({"camera": viz.Video(mp4_path, t=[0, 1, 2])}, center=1) as v:
+        camera = v.views["camera"]
+        v.figure.canvas.draw()
+        v.loader.pending.result(5)
+        v.figure.canvas.draw()
+        camera.caught_up -= 1  # a second later
+        v.figure.canvas.draw()
+        assert "no such movie" in v.error and not camera.late
+    caplog.clear()  # expected here, while the fixture fails on any other
+
+
+def test_words_in_front_of_the_rulers_leave_the_time_of_the_cursor_in_sight(
+    session, monkeypatch
+):
+    v, cards = session, []
+    card = v.controls.widgets.card
+
+    def record(x, y, width, height, *args):
+        cards.append((x, y, width, height))
+        card(x, y, width, height, *args)
+
+    monkeypatch.setattr(v.controls.widgets, "card", record)
+    for t in 0.5, 3, 50, 99.5:
+        v.seek(t)
+        for away in -40, -3, 0, 3, 40:
+            x, y = on_session(v, None, t)
+            left = v.controls.timeline.left
+            point(v, min(max(x + away, left), left + v.controls.timeline.width), y)
+            v.controls.tell("Something has changed")
+            cards.clear()
+            draw(v)
+            (at, top, size), *_ = v.controls.rulers._cursors
+            assert len(cards) >= 2
+            for left, y, width, height in cards:
+                assert 0 <= left and left + width <= 1280
+                clear = left + width <= at or at + size <= left
+                assert clear or y + height <= top or top + 18 <= y

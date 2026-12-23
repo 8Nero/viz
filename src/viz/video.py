@@ -22,20 +22,22 @@ class Video:
     """A timestamped movie with optional frame-aligned pose in top-left image pixels.
 
     Pair <name>_x and <name>_y columns in a TsdFrame. Each connection names two
-    parts, e.g. ("snout", "ear"). Presentation times are in session seconds.
+    parts, e.g. ("snout", "ear"). Presentation times are in session seconds, as an
+    array or as the timestamps of a Ts or Tsd.
     """
 
     path: Path | str
     t: np.ndarray
     pose: nap.TsdFrame | None = None
     connections: Sequence[tuple[str, str]] | None = None
+    parts: tuple = field(default=(), init=False, repr=False)  # names of the body parts
     _pose_reader: PoseReader | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
         path = Path(self.path).expanduser()
         if not path.is_file():
             raise FileNotFoundError(path)
-        times = np.asarray(self.t, dtype=np.float64)
+        times = np.asarray(getattr(self.t, "t", self.t), dtype=np.float64)
         if times.ndim != 1 or not len(times) or not np.isfinite(times).all():
             raise ValueError("Expected a nonempty vector of finite frame times")
         if np.any(times[1:] < times[:-1]):
@@ -46,35 +48,26 @@ class Video:
         if self.pose is not None:
             reader = PoseReader(self.pose, times, connections)
             object.__setattr__(self, "_pose_reader", reader)
+            object.__setattr__(self, "parts", reader.parts)
         elif connections:
             raise ValueError("Connections require a video pose")
         object.__setattr__(self, "connections", tuple(map(tuple, connections)))
 
-    def index_at(self, center):
-        """Last frame at or before center, or None outside recorded coverage."""
-        if center < self.t[0] or center > self.t[-1]:
+    def index_at(self, time):
+        """Last frame at or before a session time, or None outside recorded coverage."""
+        if time < self.t[0] or time > self.t[-1]:
             return None
-        return int(self.t.searchsorted(center, side="right")) - 1
+        return int(self.t.searchsorted(time, side="right")) - 1
 
+    def step(self, time, forward):
+        """Time of the next or the previous frame, or None.
 
-def frame_step(videos, center, forward):
-    """Time of the nearest frame, of any camera, that changes the pictures on display.
-
-    Going back from the middle of a frame skips that frame's own start, which would
-    leave the same pictures on screen.
-    """
-
-    def toward(t):
-        times = [neighbor(video.t, t, forward) for video in videos]
-        return (min if forward else max)((t for t in times if t is not None), default=None)
-
-    def shown(t):
-        return [video.index_at(t) for video in videos]
-
-    t = toward(center)
-    if not forward and t is not None and shown(t) == shown(center):
-        t = toward(t)
-    return t
+        Going back skips the start of the frame on display, which would leave it there.
+        """
+        index = self.index_at(time)
+        if not forward and index is not None:
+            time = self.t[index]
+        return neighbor(self.t, time, forward)
 
 
 def _threaded(read, **kwargs):

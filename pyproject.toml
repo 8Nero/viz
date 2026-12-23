@@ -6,17 +6,22 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "asyncvideo>=0.1.2",
+    "cmap>=0.8",
     "fastplotlib[imgui]>=0.7.0",
     "glfw>=2.11.1",
     "jupyter-rfb>=1.0.2",
-    "jupyterlab>=4.7.0",
     "numpy>=1.26",
+    "pandas>=2.2.2",
     "pynapple>=0.12.0",
+    "scipy>=1.11",
 ]
+
+[project.optional-dependencies]
+notebook = ["jupyterlab>=4.7.0"]
 
 [build-system]
 requires = ["uv_build>=0.11.1,<0.12"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["jupyterlab>=4.7.0", "pytest>=8"]

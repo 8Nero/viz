@@ -35,7 +35,7 @@ def session():
         "signals": nap.TsdFrame(t=t, d=signals),
         "units": nap.TsGroup(
             {i: nap.Ts(t=t[fired]) for i, fired in enumerate(spikes.T)},
-            metadata={"preferred": preferred},
+            metadata={"preferred_phase": preferred},
         ),
         "crossings": nap.Ts(t=crossings),
         "sides": nap.IntervalSet(start, end, metadata={"label": side}),
@@ -50,7 +50,9 @@ def demo():
     # Draw x against y: the last four seconds over the path of the whole session.
     support = data["position"].time_support
     viewer.set_state_space("position", "x", "y", reference=support, trail=4)
-    viewer.color_by("units", "preferred", palette="phase")
+    # Colors follow another trace or a metadata field. A phase gets a cyclic map by itself.
+    viewer.set_color("position", by="speed")
+    viewer.set_color("units", by="preferred_phase")
     return viewer
 
 

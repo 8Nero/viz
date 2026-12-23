@@ -1,15 +1,23 @@
-"""Tick, scale bar and amplitude calculations in data units and logical pixels."""
+"""Ticks, scale bars and the axes of rows, and how numbers and times are written."""
 
 import math
 from dataclasses import dataclass, field
+from numbers import Real
 
 import numpy as np
+
+TURNS = {"rad": math.tau, "radians": math.tau, "deg": 360.0, "degrees": 360.0, "°": 360.0}
 
 
 def nice_distance(limit):
     """Largest multiple of a power of ten that fits, using factors of 1, 2 or 5."""
     base = 10.0 ** math.floor(math.log10(limit))
     return max(k * base for k in (1, 2, 5) if k * base <= limit * (1 + 1e-12))
+
+
+def tick_step(span, pixels, separation):
+    """The smallest round step that is at least `separation` pixels wide."""
+    return 1 / nice_distance(pixels / (separation * span))
 
 
 def ticks(center, span, pixels, separation):
@@ -20,7 +28,7 @@ def ticks(center, span, pixels, separation):
     """
     if pixels < separation or span <= 0:
         return
-    step = 1 / nice_distance(pixels / (separation * span))
+    step = tick_step(span, pixels, separation)
     first = math.ceil((center - span / 2) / step)
     last = math.floor((center + span / 2) / step)
     digits = max(0, -math.floor(math.log10(step)))
@@ -38,6 +46,92 @@ def ticks(center, span, pixels, separation):
         yield offset, label
 
 
+@dataclass(frozen=True)
+class Axis:
+    """A value scale. After a `turn` the same angle returns."""
+
+    low: float
+    high: float
+    unit: str = ""
+    turn: float | None = None  # 2π or 360 for angles
+    margin: float = 0.0  # share of the height below the scale, for rows without a value
+    flipped: bool = False  # the lowest value on top, such as a depth below the surface
+
+    def along(self, values):
+        """Values on this scale. An angle beyond one end goes on at the other end."""
+        if self.turn is None:
+            return values
+        inside = (self.low <= values) & (values <= self.high)
+        return np.where(inside, values, self.low + (values - self.low) % self.turn)
+
+    def fraction(self, values):
+        """Height of values, from the margin at the bottom to 1 at the top."""
+        share = (self.along(values) - self.low) / (self.high - self.low)
+        share = 1 - share if self.flipped else share
+        return self.margin + (1 - self.margin) * share
+
+    def ticks(self, pixels):
+        """Values and labels: parts of a turn, or round numbers with room between them."""
+        # Look a little beyond both ends. Rounding can put a mark such as 0 or 2π outside.
+        wide = 1 + 1e-6
+        center, span = (self.low + self.high) / 2, (self.high - self.low) * wide
+        if self.turn is None:
+            # One mark alone gives no scale. Steps of a fifth of what the corner tools and the
+            # lower edge leave free show at least two, but a label needs 18 pixels.
+            least = max(18, min(40, (pixels - 42) / 5))
+            marks = ticks(center, span, pixels * wide, least)
+            return [(float(label), label) for _, label in marks]
+        parts = 8 if pixels >= 260 else 4 if pixels >= 90 else 2
+        step = self.turn / parts
+        first = math.ceil((center - span / 2) / step)
+        last = math.floor((center + span / 2) / step)
+        return [
+            (k * step, _times_pi(2 * k / parts) if self.turn == math.tau else f"{k * step:g}")
+            for k in range(first, last + 1)
+        ]
+
+
+def _times_pi(share):
+    """Halves and quarters of π as they are written by hand, such as -3π/4."""
+    top, bottom = share.as_integer_ratio()
+    text = {-1: "-π", 0: "0", 1: "π"}.get(top, f"{top}π")
+    return text if bottom == 1 else f"{text}/{bottom}"
+
+
+def column_axis(labels, unit="", *, asked=False):
+    """The scale that the columns are even steps along, such as bins of a decoder, or None.
+
+    Whole numbers that count up from 0 or 1 are names, unless the user asked for a scale or
+    they are degrees of a full turn.
+    """
+    numeric = all(isinstance(q, Real) and not isinstance(q, bool) for q in labels)
+    if len(labels) < 3 or not numeric:
+        return None
+    values = np.asarray(labels, dtype=float)
+    steps = np.diff(values)
+    step = steps.mean()
+    if not (abs(steps - step) < 1e-3 * abs(step)).all():
+        return None
+    low, high = sorted((values[0] - step / 2, values[-1] + step / 2))
+    turn = TURNS.get(unit)
+    if turn and abs(high - low - turn) > turn / 100:
+        turn = None
+    if not asked and turn is None and values[0] in (0, 1) and (steps == 1).all():
+        return None
+    return Axis(low, high, unit, turn)
+
+
+def field_axis(field, flipped=False):
+    """The scale of a metadata field: the full turn of an angle, or just beyond its range."""
+    values = field.values.to_numpy(dtype=float, na_value=math.nan)
+    margin = 0.0 if np.isfinite(values).all() else 0.06
+    if field.turn:
+        low = -field.turn / 2 if field.low < 0 else 0.0
+        return Axis(low, low + field.turn, field.unit, field.turn, margin, flipped)
+    pad = 0.04 * (field.high - field.low) or 0.5
+    return Axis(field.low - pad, field.high + pad, field.unit, None, margin, flipped)
+
+
 def number(value, digits=6):
     """Integers in full, floats with six digits, or nine from 100,000 on."""
     if isinstance(value, (int, np.integer)):
@@ -46,6 +140,38 @@ def number(value, digits=6):
     if isinstance(value, np.float32) and not exact.is_integer():
         exact = float(str(value))  # the shortest decimal, so 0.1 and not 0.100000001
     return f"{exact:.{digits if abs(exact) < 1e5 else 9}g}"
+
+
+def grouped(value):
+    """A number in full, with thin spaces between the thousands."""
+    text = f"{value:,}" if isinstance(value, (int, np.integer)) else f"{value:,.15g}"
+    return text.replace(",", "\u2009")
+
+
+def counted(count, noun):
+    """How many there are of something, such as 1 unit or 12 units."""
+    return f"{grouped(count)} {noun}{'s' * (count != 1)}"
+
+
+def within(value, span):
+    """A value with the decimals that tell hundredths of a span apart."""
+    if span == 0:
+        return number(value)
+    if not 1e-4 <= span < 1e7:
+        return f"{value:.3g}"
+    return f"{value:z.{max(0, 2 - math.floor(math.log10(span)))}f}"
+
+
+def short_names(labels):
+    """Labels as text. Long decimals keep only the digits that tell neighbors apart."""
+    names = [str(label) for label in labels]
+    values = np.asarray(labels)
+    if values.dtype.kind != "f" or max(map(len, names)) < 7:
+        return names
+    steps = np.diff(np.unique(values[np.isfinite(values)]))
+    if not len(steps):
+        return names
+    return [within(value, 10 * steps.min()) for value in values]
 
 
 def duration(seconds):
@@ -58,6 +184,17 @@ def duration(seconds):
     return f"{seconds / 1e-6:g} µs"
 
 
+def decimals(resolution):
+    """Digits after the point that tell apart times a resolution in seconds from each other."""
+    return min(6, max(0, math.ceil(-math.log10(resolution))))
+
+
+def lasting(seconds):
+    """How long an interval is, with two decimals or as many as leave a short one two digits."""
+    digits = max(2, 1 - math.floor(math.log10(seconds))) if seconds > 0 else 2
+    return f"{seconds:.{digits}f} s"
+
+
 def visible_time(span):
     """Three digits for the bar, in minutes from 2 min and in hours from 2 h."""
     span = float(f"{span:.3g}")
@@ -65,6 +202,22 @@ def visible_time(span):
         if span >= 2 * size:
             return f"{float(f'{span / size:.3g}'):g} {unit}"  # 1390 h, not 1.39e+03 h
     return duration(span)
+
+
+def bounded(value, held, low, high):
+    """Keep a dragged number between two ends, or where it was if that is beyond them."""
+    return min(max(held, high), max(min(held, low), value))
+
+
+def increasing(limits):
+    """The ends of a range as floats. Anything else than low and high raises ValueError."""
+    try:
+        low, high = map(float, limits)
+    except (TypeError, ValueError):
+        low = high = math.nan
+    if not (math.isfinite(low) and math.isfinite(high) and low < high):
+        raise ValueError(f"Limits must be two finite numbers, the lower one first: {limits!r}")
+    return low, high
 
 
 @dataclass
@@ -76,7 +229,9 @@ class TraceScale:
     gain: float = 1.0
     independent: bool = False
     locked: bool = False
-    _fitted: bool = False
+    axis: Axis | None = None  # of the image below a line, whose rows it crosses
+    known: bool = False  # whether a value or the user has given the range
+    given: bool = False  # whether it holds, also against a fit that waits for its samples
     _rows: list = field(default_factory=list)
 
     @property
@@ -85,9 +240,9 @@ class TraceScale:
 
     def include(self, low, high, stacked):
         """Grow only when needed. Stacks share a zero baseline and one gain."""
-        if low > high or (self.locked and self._fitted):
+        if low > high or (self.locked and self.known):
             return
-        self._fitted = True
+        self.known = True
         if stacked:
             # Unlocking manual limits can leave a nonzero row midpoint.
             peak = max(abs(low - self.center), abs(high - self.center))
@@ -103,10 +258,19 @@ class TraceScale:
             self.span = 1.1 * (high - low)
 
     @classmethod
+    def over(cls, axis, rows):
+        """The scale of a line on an image whose rows are even steps along an axis."""
+        step = (axis.high - axis.low) / rows
+        return cls(axis.high - step / 2, step, locked=True, axis=axis, known=True)
+
+    def across(self, rows):
+        """The same range over the whole height of a plot with many rows."""
+        step = self.spacing / rows
+        return TraceScale(self.center + step * (rows - 1) / 2, step, locked=True, known=True)
+
+    @classmethod
     def fixed(cls, low, high):
-        if not (math.isfinite(low) and math.isfinite(high) and low < high):
-            raise ValueError("Limits must be finite and increasing")
-        return cls((low + high) / 2, high - low, locked=True, _fitted=True)
+        return cls((low + high) / 2, high - low, locked=True, known=True, given=True)
 
     def select(self, before, after):
         """A new scale for other columns. A locked stack keeps the rows that stay."""
@@ -115,6 +279,7 @@ class TraceScale:
             gain=self.gain,
             independent=self.independent,
             locked=self.locked,
+            given=self.given,
             _rows=[rows.get(i) or TraceScale() for i in sorted(after)] if rows else [],
         )
 
@@ -124,30 +289,35 @@ class TraceScale:
 
     def screen_y(self, value, midpoint, row_height):
         """Position a stored value using the same transform as the line vertices."""
-        return midpoint - (float(value) - self.center) * row_height / self.spacing
+        value = self.axis.along(float(value)) if self.axis else float(value)
+        return midpoint - (value - self.center) * row_height / self.spacing
 
-    def fit(self, traces, stacked, *, refit=False):
-        """Fit the union once so layer order and sampling rates cannot bias the scale."""
+    def fit(self, extents, stacked, *, refit=False):
+        """Fit the union once so layer order and sampling rates cannot bias the scale.
+
+        Every trace brings the lowest and the highest value of its rows.
+        """
         if refit and not self.locked:
             self.center = self.span = 0.0
             self._rows.clear()
-            self._fitted = False
-        if not traces:
+            self.known = False
+        if not extents:
             return
         if self.independent:
             # Only a stack can request per-channel ranges. It has one source.
-            data = traces[0]
+            rows = list(zip(*extents[0]))
             if not self._rows:
-                self._rows = [TraceScale() for _ in data.row_low]
-            for row, low, high in zip(self._rows, data.row_low, data.row_high):
+                self._rows = [TraceScale() for _ in rows]
+            for row, (low, high) in zip(self._rows, rows):
                 row.gain = self.gain
                 row.locked = self.locked
                 row.include(float(low), float(high), stacked=False)
         else:
-            self.include(min(t.low for t in traces), max(t.high for t in traces), stacked)
+            low = min(float(low.min()) for low, _ in extents)
+            self.include(low, max(float(high.max()) for _, high in extents), stacked)
 
     def project(self, data, order):
-        """Transform a shared, unmodified trace to this panel's row coordinates."""
+        """Put the vertices of a shared trace, which stay as they are, into the rows."""
         xy = np.empty((len(data), data.shape[1] + 1, 2), dtype=np.float32)
         xy[:, -1] = np.nan
         xy[:, :-1, 0] = data[order, :, 0]

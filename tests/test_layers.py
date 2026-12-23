@@ -1,28 +1,37 @@
 """Layer placement, shared reads and scene geometry on a real offscreen figure."""
 
+import tracemalloc
 from collections import Counter
+from dataclasses import replace
 from unittest.mock import Mock
 
 import numpy as np
 import pynapple as nap
 import pytest
-from imgui_bundle import imgui
 
 from tests._offscreen import (
-    describe,
+    band,
+    click,
+    corner_menu,
     drag,
     draw,
+    inspect,
     log_reads,
     menu,
     open_viewer,
+    overlaid,
     pending_read,
     point,
+    refresh,
     rgb,
     right_click,
-    send,
     shade,
-    sliders,
+    strike,
+    told,
+    write,
 )
+from viz.adapters import Track
+from viz.reductions import Window
 from viz.theme import u32
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -46,15 +55,16 @@ def comparison():
 def test_same_scale_native_times_and_one_band_read(comparison):
     v, reads = comparison
     raw, filtered, licks, trials = v.panels
-    v.add_layer("raw", source="filtered", kind="trace")
+    v.add_layer("raw", source="filtered")
     v.hide("filtered")
-    v.add_layer("raw", source="trials", kind="bands")
-    v.add_layer("licks", source="trials", kind="bands")
+    v.add_layer("raw", source="trials")
+    v.add_layer("licks", source="trials")
     draw(v)
     assert Counter(reads) == Counter(["raw", "filtered", "licks", "trials"])
-    assert not trials.visible and not filtered.visible
+    assert trials.visible and not filtered.visible
     assert set(raw.layers) == {"raw", "filtered", "trials"}
-    assert shade(raw) is not shade(licks)
+    bands = raw.layers["trials"], licks.layers["trials"]
+    assert bands[0].graphic is not bands[1].graphic and not raw.tints
     assert raw.layers["trials"].data is licks.layers["trials"].data
     other = raw.layers["filtered"]
     assert raw.scale.center == 4 and raw.scale.spacing == pytest.approx(8.8)
@@ -65,24 +75,25 @@ def test_same_scale_native_times_and_one_band_read(comparison):
     assert raw.graphic.data.value[1, 1] == xy[0, 1]
     assert np.isnan(raw.graphic.data.value[3, :2]).all()
     np.testing.assert_array_equal(licks.graphic.data.value[:3, 0], [-3, -3, 4])
-    assert "1.50000 s" in describe(raw, 1.6, 0) and "8 mV" in describe(raw, 1.6, 0)
-    assert "1.50000 s" not in describe(raw, 4, 0)  # no nearest sample across a gap
+    assert told(v, "raw", 1.6).startswith("raw  2.00 mV  filtered  8.00 mV")
+    assert told(v, "raw", 4).startswith("raw  filtered")  # no nearest sample across a gap
+    point(v)
 
     reads.clear()
-    raw.amplitude(1)
+    raw.set_gain(2)
     assert raw.scale.gain == 2
     assert raw.graphic.data.value[1, 1] == pytest.approx(-6 / 8.8)
     assert other.graphic.data.value[0, 1] == raw.graphic.data.value[1, 1]
-    graphics = raw.graphic, other.graphic, shade(raw)
-    v.add_layer("raw", source="filtered", kind="trace")
-    v.add_layer("raw", source="trials", kind="bands")
-    v.set_layer_color("raw", "filtered", "#00ff00")
+    graphics = raw.graphic, other.graphic, bands[0].graphic
+    v.add_layer("raw", source="filtered")
+    v.add_layer("raw", source="trials")
+    v.set_color("filtered", "lime")
     v.theme = "light"
     v.show("filtered")
     draw(v)
     assert other.data is filtered.layers["filtered"].data
-    assert graphics == (raw.graphic, other.graphic, shade(raw))
-    assert other.color == "#00ff00"
+    assert graphics == (raw.graphic, other.graphic, bands[0].graphic)
+    assert other.color == filtered.primary.color == "#00ff00"
     v.set_layer_visible("raw", "filtered", False)
     draw(v)
     assert filtered.graphic.visible and not other.graphic.visible
@@ -90,11 +101,12 @@ def test_same_scale_native_times_and_one_band_read(comparison):
     v.set_layer_visible("raw", "filtered", True)
     v.hide("filtered")
     v.hide("raw")
+    v.hide("trials")
     draw(v)
-    assert shade(licks).visible
+    assert bands[1].graphic.visible
     v.show("raw")
     draw(v)
-    assert shade(raw).visible and other.graphic.visible and not reads
+    assert bands[0].graphic.visible and other.graphic.visible and not reads
     v.set_layer_visible("raw", "filtered", False)
     v.set_layer_visible("raw", "trials", False)
     v.hide("licks")
@@ -105,7 +117,6 @@ def test_same_scale_native_times_and_one_band_read(comparison):
     draw(v)
     assert reads == ["raw", "trials"]
     np.testing.assert_array_equal(raw.layers["trials"].data.bounds, [[-0.5, 0.5]])
-    assert "0.00000 – 6.00000" in describe(raw, 3, 0)
     v.show("trials")
     v.show("licks")
     draw(v)
@@ -113,52 +124,52 @@ def test_same_scale_native_times_and_one_band_read(comparison):
     assert trials.primary.data is licks.layers["trials"].data
 
 
-def test_overlay_name_opens_local_visibility_and_shared_filter(comparison, widgets):
+def test_overlay_name_opens_its_inspector_and_an_eye_hides_it_in_one_plot(comparison, widgets):
     v, reads = comparison
     raw, _, licks, trials = v.panels
     v.add_layer("raw", source="trials")
     v.add_layer("licks", source="trials")
-    v.group_intervals("trials", "choice")
     v.seek(4, 2)
     draw(v)
-    original = v.window
-    rect = raw.subplot.viewport.rect
-    reads.clear()
     drag(v, 14, 84)  # trials in the raw panel's legend
-    draw(v)
-    assert "Show on raw" in widgets and "Layers" not in widgets
-    menu(v, widgets, "left")
+    refresh(v, widgets)
+    assert v.controls.inspector.view is trials
+    original = v.window
+    reads.clear()
+    menu(v, widgets, "show0")
     assert trials.track.interval_at(4) is None
     assert trials.track.neighbor(0, True) == 7
-    assert not shade(raw).visible and not shade(licks).visible
-    menu(v, widgets, "Show on raw", "Show all")
-    assert not shade(raw).visible and shade(licks).visible
-    sliders(v, widgets, "Layers", "trials categories")
-    widgets.clear()
-    draw(v)
-    assert "Show on raw" in widgets and "Layers" not in widgets
-    menu(v, widgets, "Show on raw")
-    assert shade(raw).visible and shade(licks).visible
-    drag(v, 100, 300)
-    assert v.window == original and raw.subplot.viewport.rect == rect and not reads
+    over = [panel.layers["trials"] for panel in (raw, licks)]
+
+    def seen():
+        return [layer.graphic.visible for layer in over]
+
+    assert seen() == [False, False]
+    menu(v, widgets, "show0")
+    assert seen() == [True, True]
+    inspect(v, widgets, "raw")
+    menu(v, widgets, "eye trials")
+    assert seen() == [False, True]
+    menu(v, widgets, "eye trials")
+    assert seen() == [True, True] and v.window == original and not reads
+    menu(v, widgets, "open trials")
+    assert v.controls.inspector.view is trials
 
     # Fitting an overlay uses the original interval, even with both ends clipped.
-    right_click(v, rect[2] / 2, rect[3] / 2)
+    _, _, width, height = raw.subplot.viewport.rect
+    right_click(v, width / 2, height / 2)
     menu(v, widgets, "Fit interval")
-    assert v.center == 3 and v.span == pytest.approx(6 * 1.16)
+    assert v.center == 3 and v.span == pytest.approx(6 * 1.3)
 
 
-def test_explicit_destination_replaces_default_and_removal_detaches(comparison):
+def test_bands_replace_the_tint_and_removal_detaches(comparison):
     v, reads = comparison
     draw(v)
-    raw, filtered, _, _ = v.panels
-    auto = shade(raw)
+    raw, filtered, licks, _ = v.panels
+    tint = shade(licks)
     reads.clear()
     v.add_layer("licks", source="trials")
-    assert "trials" not in raw.layers and auto not in raw.subplot.graphics
-    v.hide("licks")
-    draw(v)
-    assert "trials" not in raw.layers
+    assert not licks.tints and tint not in licks.subplot.graphics and shade(raw).visible
     v.add_layer("raw", source="filtered")
     line = raw.layers["filtered"].graphic
     v.remove_layer("raw", "filtered")
@@ -168,29 +179,38 @@ def test_explicit_destination_replaces_default_and_removal_detaches(comparison):
         v.remove_layer("raw", "raw")
 
 
-def test_claiming_automatic_bands_is_idempotent_and_pins_destination(comparison, widgets):
+def test_the_inspector_adds_a_layer_colors_it_and_takes_it_off(comparison, widgets):
     v, reads = comparison
-    draw(v)
     raw, filtered, _, _ = v.panels
-    mesh = shade(raw)
+    inspect(v, widgets, "raw")
+    window = v.window
     reads.clear()
-    sliders(v, widgets, "Layers", "Pin here")
-    v.hide("raw")  # also dismiss the open corner popup
-    widgets.clear()
-    draw(v)
-    assert "Layers" not in widgets and "trials" not in filtered.layers
-    menu(v, widgets, "###menu", "raw")
-    bands = raw.layers["trials"]
-    bands.plot = Mock(wraps=bands.plot)
-    v.add_layer("raw", source="trials", kind="bands")
-    draw(v)
-    bands.plot.assert_not_called()
-    assert raw.visible and shade(raw) is mesh and len(raw.layers) == 2 and not reads
-    v.add_layer("raw", source="trials", color="#ff0000")
-    draw(v)
-    bands.plot.assert_called_once_with()
-    v.add_layer("licks", source="trials")
-    assert shade(raw) is mesh
+    click(v, widgets["add"])
+    refresh(v, widgets)
+    assert {"filtered", "trials"} <= widgets.keys() and "licks" not in widgets
+    menu(v, widgets, "filtered")
+    line = raw.layers["filtered"].graphic
+    assert line.visible
+    menu(v, widgets, "layer filtered", "swatch2")
+    assert raw.layers["filtered"].color == filtered.primary.color == v.palette.labels[0]
+    menu(v, widgets, "off filtered")
+    assert set(raw.layers) == {"raw"} and line not in raw.subplot.graphics
+    assert filtered.primary.color == v.palette.labels[0]  # it is a color of the input
+    assert v.window == window and not reads
+
+
+def test_layers_answer_a_click_whatever_their_names_hold(widgets):
+    names = "rest###1", "run###1"
+    sets = {name: nap.IntervalSet(i, i + 1) for i, name in enumerate(names)}
+    with open_viewer({"signal": nap.Tsd(t=[0, 4], d=[0, 1]), **sets}) as v:
+        for name in names:
+            v.add_layer("signal", source=name)
+        for name in names:
+            inspect(v, widgets, "signal")
+            low, high = widgets[f"Color of {name}"]
+            beside = high.x + 10, (low.y + high.y) / 2  # the name follows its color
+            click(v, (beside, beside))
+            assert v.controls.inspector.view is v.views[name]
 
 
 def test_seek_uses_current_placements_and_keeps_the_completed_origin(comparison):
@@ -213,7 +233,7 @@ def test_seek_uses_current_placements_and_keeps_the_completed_origin(comparison)
     assert v.offset == 1 and v.loader.loaded.center == 7
     assert raw.graphic.data.value[0, 0] == -1
     assert set(raw.layers) == {"raw"}
-    assert not licks.graphic.visible and shade(licks).visible
+    assert not licks.graphic.visible and licks.layers["trials"].graphic.visible
     draw(v)
     assert not v.offset and licks.graphic.visible
     assert Counter(reads) == Counter(raw=2, filtered=1, trials=2, licks=1)
@@ -225,30 +245,41 @@ def test_overlapping_sets_and_interval_navigation(widgets):
     with open_viewer(
         {"signal": nap.Tsd(t=[0, 10], d=[0, 1]), "sleep": a, "trials": b}, center=2, span=10
     ) as v:
-        panel = v.panels[0]
         for name in ("sleep", "trials"):
-            v.add_layer("signal", source=name, kind="bands")
+            v.add_layer("signal", source=name)
             v.hide(name)
         draw(v)
-        info = describe(panel, 2, 0)
-        assert "stage   REM" in info and "choice   left" in info
-        sliders(v, widgets, "Layers", "Jump and loop", "trials")
-        point(v)
-        send(v, "key_down", key="l")
+        inspect(v, widgets, "signal")
+        menu(v, widgets, "jump", "item1")
+        strike(v, "l")
         assert v.loop == (1, 3)
-        send(v, "key_down", key="n")
-        assert v.center == 7
+        strike(v, "l")
         v.set_layer_visible("signal", "trials", False)
-        assert "choice" not in describe(panel, 2, 0)
-        send(v, "key_down", key="p")
-        assert v.center == 6
+        strike(v, "l")
+        assert v.loop == (0, 4)
         v.set_layer_visible("signal", "trials", True)
-        v.group_intervals("sleep", "stage")
+        refresh(v, widgets)
+        assert "jump" in widgets
         for stage in ("REM", "wake"):
             v.set_category_visible("sleep", stage, False)
-        widgets.clear()
-        sliders(v, widgets, "Layers")
-        assert "Jump and loop" not in widgets and "sleep categories" in widgets
+        refresh(v, widgets)
+        assert "jump" not in widgets and "eye sleep" in widgets
+
+
+def test_a_selected_interval_has_edges_only_while_it_is_in_sight(widgets):
+    objects = {
+        "raw": nap.Tsd(t=np.arange(9), d=np.arange(9) % 4),
+        "laps": nap.IntervalSet([1, 5], [3, 7]),
+    }
+    with open_viewer(objects, center=4, span=8) as v:
+        v.pin()  # or the timeline would show it
+        inspect(v, widgets, "laps")
+        menu(v, widgets, "row1")
+        for shown in False, True:
+            (v.show if shown else v.hide)("laps")
+            assert (v.picked_interval is not None) == shown
+            assert any(u32(v.palette.bright, 0.35) in args for _, args in overlaid(v)) == shown
+        assert tuple(v.picked_interval) == (5, 7)
 
 
 def test_invalid_placements_and_conflicting_units():
@@ -260,18 +291,16 @@ def test_invalid_placements_and_conflicting_units():
         span=1,
         units={"b": "mV", "c": "px"},
     ) as v:
-        for dest, source in [("a", "stack"), ("stack", "a"), ("licks", "a"), ("a", "licks")]:
+        for dest, source in [("a", "stack"), ("stack", "a"), ("a", "licks")]:
             with pytest.raises(ValueError):
                 v.add_layer(dest, source=source)
-        with pytest.raises(ValueError, match="bands"):
-            v.add_layer("a", source="b", kind="bands")
         with pytest.raises(ValueError, match="units"):
             v.add_layer("b", source="c")
         v.add_layer("a", source="b")
         with pytest.raises(ValueError, match="units"):
             v.add_layer("a", source="c")
         with pytest.raises(ValueError, match="color"):
-            v.set_layer_color("a", "b", "unrecognized")
+            v.set_color("b", "unrecognized")
         draw(v)
         assert v.panels[0].layers["a"].data is v.panels[1].layers["b"].data
 
@@ -294,13 +323,14 @@ def test_export_contains_both_lines_and_aligned_bands_in_each_theme():
             image = v.figure.export_numpy()[:, :, :3]
             raw, _, licks, _ = v.panels
             width = image.shape[1]
-            band = rgb(v.palette.interval)
             for panel in (raw, licks):
-                _, top, _, height = panel.subplot.viewport.rect
-                pixels = image[round(top + height / 4)]
-                coverage = np.flatnonzero(np.all(pixels == band, axis=1))
+                top = panel.subplot.viewport.rect[1]
+                pixels = image[round(top) + 1]
+                # A lick covers a pixel of each edge.
+                near = abs(pixels - band(panel.layers["trials"])) <= 1
+                coverage = np.flatnonzero(near.all(axis=1))
                 np.testing.assert_allclose(
-                    coverage[[0, -1]], [width / 4, width * 3 / 4], atol=1
+                    coverage[[0, -1]], [width / 4, width * 3 / 4], atol=2
                 )
             column = image[: int(raw.subplot.viewport.rect[3]), width // 2]
             for name in ("raw", "other"):
@@ -311,17 +341,19 @@ def test_export_contains_both_lines_and_aligned_bands_in_each_theme():
 def test_sample_dots_keep_the_color_of_their_row_at_the_plot_edges():
     frame = nap.TsdFrame(t=np.arange(20), d=np.ones((20, 4)), metadata={"shank": np.arange(4)})
     with open_viewer({"signal": frame}, center=10.25, span=4.5) as v:
-        v.color_by("signal", "shank", palette="Set2")
+        v.set_color("signal", by="shank", cmap="Set2")
         panel = v.panels[0]
         for center, count in ((10.25, 5), (10.5, 4)):
-            v.seek(center)
+            v.center = center
             draw(v)
             # Both lines have six points per row, but the second has one dot less.
             line, dots = panel.graphic, panel.primary.samples
             assert line.data.buffer.draw_range[1] == 4 * 7
             assert dots.data.buffer.draw_range[1] == 4 * count
             rows = dots.colors.buffer.data[: 4 * count].reshape(4, count, 4)
-            np.testing.assert_array_equal(rows, panel.row_colors[:, None].repeat(count, 1))
+            np.testing.assert_array_equal(
+                rows, panel.primary.paint.table[:, None].repeat(count, 1)
+            )
 
 
 def test_dots_mark_samples_and_not_the_vertices_of_reduced_epochs():
@@ -342,9 +374,9 @@ def test_comparison_color_is_independent_of_primary_row_colors():
     reference = nap.Tsd(t=[0, 2], d=[1, 1])
     with open_viewer({"raw": raw, "reference": reference}, center=1, span=2) as v:
         v.hide("reference")
-        v.color_by("raw", "region", palette="Set2")
-        v.add_layer("raw", source="reference", color="#ff0000")
-        layer = v.views["raw"].layers["reference"]
+        v.set_color("raw", by="region", cmap="Set2")
+        v.add_layer("raw", source="reference")
+        v.set_color("reference", "red")
         for theme in ("dark", "light"):
             v.theme = theme
             draw(v)
@@ -352,19 +384,16 @@ def test_comparison_color_is_independent_of_primary_row_colors():
             column = image[:, image.shape[1] // 2, :3]
             assert np.any(np.all(column == [255, 0, 0], axis=1))
 
-            # Shift inspection should use the same ink as the line and legend.
-            overlay = Mock()
-            layer.highlight(overlay, 0, layer.screen_row(0, v.window))
-            assert overlay.add_polyline.call_args.args[1] == u32(layer.color)
-
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_legend_shows_the_colors_of_the_bands_as_painted(monkeypatch, theme):
     found = nap.IntervalSet([0, 5], [3, 8], metadata={"label": ["A", "B"]})
     signal = nap.Tsd(t=[0, 8], d=[0, 0])
     with open_viewer({"signal": signal, "found": found}, center=4, span=8, theme=theme) as v:
-        swatch = Mock(wraps=v.controls._band_swatch)
-        monkeypatch.setattr(v.controls, "_band_swatch", swatch)
+        v.add_layer("signal", source="found")
+        legends = v.controls.legends
+        swatch = Mock(wraps=legends._band_swatch)
+        monkeypatch.setattr(legends, "_band_swatch", swatch)
 
         def frame():
             draw(v)
@@ -384,33 +413,65 @@ def test_legend_shows_the_colors_of_the_bands_as_painted(monkeypatch, theme):
         np.testing.assert_allclose(legend, [a, a], atol=3)
 
 
+def test_legend_leaves_out_the_color_of_bands_that_are_hidden_by_length():
+    found = nap.IntervalSet([0, 5], [1, 8], metadata={"label": ["A", "B"]})
+    signal = nap.Tsd(t=[0, 8], d=[0, 0])
+    with open_viewer({"signal": signal, "found": found}, center=4, span=8) as v:
+        layer = v.views["found"].primary
+        v.set_category_visible("found", "A", False)
+        only = layer.key(None)
+        v.show_categories("found")
+        v.show_lengths("found", shortest=2)
+        np.testing.assert_array_equal(layer.key(None), only)
+
+
 def test_a_colored_set_can_be_empty():
     trials = nap.IntervalSet([0], [1], metadata={"outcome": ["hit"]})
     misses = trials[trials["outcome"] == "miss"]
     with open_viewer(
         {"signal": nap.Tsd(t=[0, 8], d=[0, 0]), "misses": misses}, center=4, span=8
     ) as v:
-        v.color_intervals("misses", "outcome")
-        draw(v)
+        for by in ("outcome", "length"):
+            v.set_color("misses", by=by)
+            draw(v)
 
 
-def test_highlight_of_a_noisy_trace_never_turns_a_sharp_corner():
-    noise = nap.Tsd(t=np.arange(100) / 10, d=np.random.default_rng(0).normal(size=100))
+def test_a_lone_row_of_events_has_taller_ticks():
     events = {"pulse": nap.Ts(t=[5]), "train": nap.Ts(t=np.linspace(0, 10, 40_000))}
-    with open_viewer({"noise": noise, **events}, center=5, span=10) as v:
+    with open_viewer(events, center=5, span=10) as v:
         draw(v)
-        layer = v.panels[0].primary
-        points = layer.screen_row(0, v.window)
-        overlay = Mock()
-        layer.highlight(overlay, 0, points)
-        lines = [np.array(call.args[0]) for call in overlay.add_polyline.call_args_list]
-        steps = [np.diff(line, axis=0) for line in lines]
-        assert all(np.all((s[1:] * s[:-1]).sum(axis=1) >= 0) for s in steps)
-        # The pieces still join up to the whole trace.
-        joined = np.concatenate([points[:1], *(line[1:] for line in lines)])
-        np.testing.assert_array_equal(joined, points)
-        # A lone row of events gets taller ticks than a raster, unless there are many.
-        assert [panel.primary.tick for panel in v.panels[1:]] == [64, 24]
+        # Taller than in a raster of many rows, unless there are many events.
+        assert [panel.primary.tick for panel in v.panels] == [30, 24]
+
+
+def test_a_line_over_a_raster_keeps_its_color_and_can_be_fitted_again(widgets):
+    t = np.arange(0, 60, 0.1)
+    objects = {
+        "speed": nap.Tsd(t, np.where(t > 30, 100, 1) * np.sin(t)),
+        "units": nap.TsGroup({i: nap.Ts(t[i::9]) for i in range(3)}),
+    }
+    with open_viewer(objects, center=5, span=10, layout="units + speed") as v:
+        draw(v)
+        line, units = v.views["units"].layers["speed"], v.views["units"]
+        assert line.color == v.views["speed"].primary.color == v.palette.trace
+        fitted = line.own.spacing
+        fits = (
+            lambda: v.refit("units"),
+            v.reset,
+            lambda: corner_menu(v, widgets, units, "Fit to the data"),
+        )
+        for fit in fits:
+            v.seek(50)
+            draw(v)
+            v.seek(5)
+            draw(v)
+            assert line.own.spacing > 50 * fitted
+            fit()
+            draw(v)
+            assert line.own.spacing == pytest.approx(fitted)
+        v.remove_layer("units", "speed")
+        with pytest.raises(ValueError, match="no range"):
+            v.refit("units")
 
 
 def test_events_four_pixels_apart_keep_a_gap():
@@ -420,7 +481,7 @@ def test_events_four_pixels_apart_keep_a_gap():
         draw(v)
         assert v.pixels == 1280
         image = v.figure.export_numpy()[:, :, :3]
-        gaps = np.all(image[400, 600:680] == image[5, 5], axis=1)
+        gaps = np.all(image[380, 600:680] == image[5, 5], axis=1)
         assert gaps.sum() == 40
 
 
@@ -432,16 +493,127 @@ def test_an_event_at_exactly_the_cursor_is_drawn_over_it():
         _, top, _, height = v.panels[0].subplot.viewport.rect
         rows = [round(top + part * height) for part in (0.25, 0.75)]
         colors = v.panels[0].colors
-        wanted = [rgb(color) for color in (colors.events[0], colors.accent)]
+        wanted = [rgb(color) for color in (colors.event, colors.accent)]
 
         def line():
             return np.asarray(v.figure.canvas.draw())[rows, v.pixels // 2, :3]
 
-        v.seek(2.3)
+        v.center = 2.3
         np.testing.assert_allclose(line(), wanted, atol=2)
         assert v.loader.loaded.center == 4  # so far with the old window
         draw(v)
         np.testing.assert_allclose(line(), wanted, atol=2)
+
+
+def crowded_units():
+    """Units with 100,000, 30,000, 0, 2,000 and 60,000 events in 10 s, some at the same time."""
+    rng = np.random.default_rng(0)
+    counts = 100_000, 30_000, 0, 2_000, 60_000
+    trains = [np.sort(rng.uniform(0, 10, n)).round(4) for n in counts]
+    return nap.TsGroup(
+        {3 * i: nap.Ts(t=t) for i, t in enumerate(trains)},
+        time_support=nap.IntervalSet(0, 10),
+        metadata={"depth": [4, 1, 5, 3, 2]},
+    )
+
+
+@pytest.mark.parametrize("rows", [(0, 1, 2, 3, 4), (1, 2, 4), None])
+def test_each_unit_of_a_crowded_window_draws_its_first_event_in_a_quarter_pixel(rows):
+    units, window = crowded_units(), Window(5.0003, 8, 800)
+    if rows is None:
+        rows, events = (0,), Track("train", units[0]).read(window)
+    else:
+        events = Track("units", units).row_reader(rows).read(window)
+    lo, hi = window.bounds
+    trains = [t[(t >= lo) & (t <= hi)] for t in (units[3 * i].t for i in rows)]
+    # All events stay for readings, counts and jumps.
+    np.testing.assert_array_equal(events.times, np.sort(np.concatenate(trains)))
+    quarter = window.pixel / 4
+    drawn = np.zeros(len(events.times), dtype=bool)
+    drawn[events.drawn] = True
+    assert drawn.sum() == len(events.drawn) and events.crowd.sum() == len(drawn)
+    for row, train in zip(rows, trains):
+        own = events.xy[:, 1] == -row
+        np.testing.assert_array_equal(events.times[own], train)
+        columns = np.floor(train / quarter + 1e-6)
+        first = np.unique(columns, return_index=True)[1]
+        np.testing.assert_array_equal(events.times[own & drawn], train[first])
+    # Another place of the window, a fraction of a pixel away, chooses the same events.
+    moved = replace(window, center=window.center + 0.3 * window.pixel)
+    read = Track("train", units[0]).read
+    a, b = (q.times[np.sort(q.drawn)] for q in map(read, (window, moved)))
+    a, b = (t[(t > 1.1) & (t < 8.9)] for t in (a, b))
+    np.testing.assert_array_equal(a, b)
+    # What fits is drawn whole.
+    near = read(replace(window, span=0.1))
+    assert len(near.xy[near.drawn]) == len(near.times) > 800
+
+
+def test_a_few_of_many_crowded_units_take_little_memory():
+    train = nap.Ts(t=np.linspace(0, 1, 6000))
+    units = nap.TsGroup({i: train if i == 2999 else nap.Ts(t=[0.5]) for i in range(3000)})
+    read = Track("units", units).row_reader((2999,)).read
+    tracemalloc.start()
+    events = read(Window(0.5, 1, 1280))
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert len(events.drawn) < len(events.times) == 6000
+    assert peak < 1e8
+
+
+def test_a_crowded_raster_looks_as_if_it_drew_every_event(monkeypatch):
+    def pictures():
+        with open_viewer({"units": crowded_units()}, center=5, span=10) as v:
+            v.set_color("units", by="depth")
+            draw(v)
+            layer, images = v.panels[0].primary, []
+
+            def shoot():
+                draw(v)
+                images.append(v.figure.export_numpy()[:, :, :3].astype(int))
+
+            shoot()
+            v.seek(5.003)  # less than half a pixel
+            shoot()
+            v.sort_by("units", "depth")
+            v._select(v.panels[0], 3)
+            shoot()
+            v.set_columns("units", [0, 9, 12])
+            v._select()
+            shoot()
+            v.set_marks("units", opacity=0.1)
+            shoot()
+            return images, layer.tick, layer.graphic.data.buffer.draw_range[1]
+
+    images, tick, count = pictures()
+    monkeypatch.setattr("viz.adapters.FINE", 10**6)
+    whole, whole_tick, whole_count = pictures()
+    assert count < 4 * 3 * 1280 + 3 < 160_000 < whole_count
+    assert tick == whole_tick == 24  # which follows the number of all events
+    for i, (image, wanted) in enumerate(zip(images, whole, strict=True)):
+        away = abs(image - wanted).max(axis=-1)
+        # Faint, the soft edges of many ticks add up to a little more than those of one.
+        most, mean = (0.005, 2) if i == 4 else (0.003, 0.5)
+        assert (away > 32).mean() < most and away.mean() < mean
+
+
+def test_the_cursor_shows_an_event_that_has_no_tick_of_its_own():
+    units = crowded_units()
+    with open_viewer({"units": units}, center=5, span=10) as v:
+        v.set_color("units", by="depth")
+        v.sort_by("units", "depth")
+        draw(v)
+        panel = v.panels[0]
+        data = panel.primary.data
+        rows = -data.xy[:, 1].astype(int)
+        hidden = np.setdiff1d(np.flatnonzero(rows == 3), data.drawn)
+        left, top, _, height = panel.subplot.viewport.rect
+        y = round(top + height * panel.row_center(list(panel.order).index(3)))
+        color = 255 * panel.primary.paint.table[3, :3]
+        for i in hidden[::50]:
+            v.seek(data.times[i])
+            image = np.asarray(v.figure.canvas.draw())
+            np.testing.assert_allclose(image[y, round(left) + v.pixels // 2, :3], color, atol=2)
 
 
 def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
@@ -452,17 +624,18 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         metadata={"group": [2, 1, 2], "channel": [11, 7, 23]},
     )
     with open_viewer({"pose": frame}, center=1, span=2, guides="bars") as v:
-        draw(v)
+        inspect(v, widgets, "pose")
         panel = v.panels[0]
         graphic = panel.graphic
         loaded = v.loader.loaded
-        sliders(v, widgets, "Scale    Shared", "Per row")
-        sliders(v, widgets, "Sort by", "group")
-        sliders(v, widgets, "Color by", "Field", "group", "Colormap", "viz")
-        assert panel.scale.independent and panel.mapping.field == "group"
+        menu(v, widgets, "scale1")
+        menu(v, widgets, "sort", "group")
+        menu(v, widgets, "source", "group")
+        assert panel.sort_field == "group"
+        assert panel.scale.independent and panel.primary.paint.by == "group"
         assert v.loader.loaded is loaded and panel.graphic is graphic
         assert list(panel.labels) == ["x", "y", "z"]
-        assert "channel   7" in describe(panel, 1, 0) and "30" in describe(panel, 1, 0)
+        assert told(v, "pose", 1).endswith("x  30 a.u.")
         xy = graphic.data.value[:12, :2].reshape(3, 4, 2)
         np.testing.assert_allclose(xy[:, 0, 1], -np.arange(3) - 1 / 2.2)
         colors = graphic.colors.value
@@ -479,7 +652,7 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         v.set_scale("pose", limits=(0, 600))
         assert panel.scale.center == 300 and panel.scale.spacing == 600
         v.sort_by("pose", None)
-        v.color_by("pose", None)
+        v.set_color("pose")
         v.seek(2, span=4)
         draw(v)
         assert panel.scale.spacing == 600
@@ -492,8 +665,6 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
 
 
 def test_metadata_sort_missing_last_and_original_event_identity(widgets):
-    from imgui_bundle import icons_fontawesome_6 as icons
-
     group = nap.TsGroup(
         {
             4: nap.Ts(t=[0, 2, 2, 4]),
@@ -504,16 +675,15 @@ def test_metadata_sort_missing_last_and_original_event_identity(widgets):
     )
     group.set_info(order=[np.nan, 1, 0, 1], peak=[0, 2 * np.pi, np.pi, np.nan])
     with open_viewer({"units": group}, center=2, span=2) as v:
-        draw(v)
+        inspect(v, widgets, "units")
         panel = v.panels[0]
         graphic = panel.graphic
         loaded = v.loader.loaded
-        v.color_by("units", "peak", palette="phase", limits=(0, 2 * np.pi))
+        v.set_color("units", by="peak", cmap="phase", limits=(0, 2 * np.pi))
         v.sort_by("units", "order")
         draw(v)
         assert list(panel.labels) == [9, 7, 31, 4]  # two silent rows, one tie
-        assert "units 7" in describe(panel, 2, 1)
-        assert "peak" in describe(panel, 2, 1)
+        assert told(v, "units", 2, 1) == "units  7  order 1  peak 6.28  rate 0.50 Hz"
         np.testing.assert_array_equal(graphic.data.value[:4, 1], [-1, -3, -3, -1])
         colors = graphic.edge_colors.value[:4].copy()
         np.testing.assert_allclose(colors, np.repeat(colors[:1], 4, axis=0))
@@ -521,63 +691,39 @@ def test_metadata_sort_missing_last_and_original_event_identity(widgets):
         assert list(panel.labels) == [7, 31, 9, 4]
         np.testing.assert_array_equal(graphic.edge_colors.value[:4], colors)
         assert v.loader.loaded is loaded and graphic is panel.graphic
-        point(v)
-        menu(v, widgets, icons.ICON_FA_SLIDERS, "Color by", "Colormap", "phase")
-        assert panel.mapping.limits == (0, 2 * np.pi)
-        drag(v, 100, 300)
-        point(v)
-        send(v, "key_down", key="n")
-        assert v.center == 3
-        point(v, y=700)
-        send(v, "key_down", key="p")
-        assert v.center == 2
+        refresh(v, widgets)
+        menu(v, widgets, "color")
+        write(v, "phase")
+        menu(v, widgets, "item0")
+        paint = panel.primary.paint
+        assert paint.map.name == "phase" and paint.limits == (0, 2 * np.pi)
         v.theme = "light"
         draw(v)
         assert list(panel.labels) == [7, 31, 9, 4]
 
 
-def test_interval_tooltip_keeps_multiline_name_and_looks_up_epoch_once():
-    name = "trial\noutcome"
-    epochs = nap.IntervalSet(1, 6, metadata={"side": ["left"]})
-    with open_viewer(
-        {"signal": nap.Tsd(t=[0, 8], d=[0, 1]), name: epochs}, center=3, span=2
-    ) as v:
-        draw(v)
-        signal, _ = v.panels
-        (layer,) = signal.interval_layers
-        layer.near = Mock(wraps=layer.near)
-        text = describe(signal, 3, 0)
-        layer.near.assert_called_once_with(3)
-        assert f"{name} #0   1.00000 – 6.00000 s" in text
-        assert text.count("outcome") == 1 and "side   left" in text
-
-
-def test_shift_reads_marks_that_are_drawn_wider_than_they_last():
+def test_the_pointer_finds_marks_that_are_drawn_wider_than_they_last():
     lone = {"event": nap.Ts(t=[3.1234]), "sample": nap.Tsd(t=[3.1234], d=[7])}
     pulses = nap.IntervalSet([1, 5], [1.002, 5.002])
     signal = nap.Tsd(t=[0, 10], d=[0, 1])
     with open_viewer({"signal": signal, **lone, "pulses": pulses}, center=5, span=10) as v:
+        v.add_layer("signal", source="pulses")
         draw(v)
-        panel, event, sample, _ = v.panels
+        panel, event, *_ = v.panels
         pixel = v.window.pixel
         y = panel.subplot.viewport.rect[1] + 5
         for t in (1 - pixel, 1.001, 1.002 + pixel):
             _, i = panel.interval_hit(t, y)
-            assert i == 0 and "#0   1.00000 – 1.00200 s" in describe(panel, t, 0)
+            assert i == 0
         assert panel.interval_hit(1 - 3 * pixel, y) is None
         beside, far = 3.1234 + 5 * pixel, 3.1234 + 9 * pixel
-        assert (
-            event.track.event_at(event.primary.data, beside, 0, v.window.bounds, 6 * pixel)
-            == 3.1234
-        )
-        assert (
-            event.track.event_at(event.primary.data, far, 0, v.window.bounds, 6 * pixel) is None
-        )
-        assert "3.12340 s" in describe(sample, beside, 0)
-        assert "3.12340 s" not in describe(sample, far, 0)
+        assert event.hover_at(beside, 0.5)[3:] == (0, 3.1234)
+        assert event.hover_at(far, 0.5)[3:] == (None, None)
+        assert told(v, "sample", beside) == "sample  7 a.u."
+        assert told(v, "sample", far) == "sample"
 
 
-def test_shift_reads_a_short_epoch_between_neighbors_that_touch_it():
+def test_the_pointer_finds_a_short_epoch_between_neighbors_that_touch_it():
     label = {"label": ["NREM", "wake", "NREM"]}
     states = nap.IntervalSet([0, 4, 4.002], [4, 4.002, 10], metadata=label)
     signal = nap.Tsd(t=[0, 10], d=[0, 1])
@@ -617,9 +763,6 @@ def test_interval_categories_share_one_read_and_preserve_original_ids():
         data = sleep.primary.data
         assert data is signal.layers["sleep"].data
         assert sleep.lanes == 2
-        assert "state   A" in describe(sleep, 1.5, 0) and "choice   1" in describe(
-            sleep, 1.5, 0
-        )
         assert sleep.track.groups.names == ("A", "B")
         np.testing.assert_array_equal(data.codes, [0, 1, 0])
         mesh = sleep.graphic
@@ -635,12 +778,12 @@ def test_interval_categories_share_one_read_and_preserve_original_ids():
         draw(v)
         assert sleep.lanes == 2 and sleep.graphic.indices.buffer.draw_range == (0, 2)
         assert sleep.primary.data is data and sleep.graphic is mesh
-        assert "state   B" not in describe(signal, 5, 0)
+        y = signal.subplot.viewport.rect[1] + 5
+        assert signal.interval_hit(5, y) is None and signal.interval_hit(9, y)[1] == 2
         assert sleep.track.neighbor(1, True) == 8 and sleep.track.interval_at(5) is None
-        assert "#2" in describe(signal, 9, 0)
         np.testing.assert_array_equal(mesh.colors.value[4], colors[8])
         v.set_category_visible("sleep", "A", False)
-        v.seek(7)
+        v.center = 7
         draw(v)
         assert sleep.primary.data is None and sleep.track.read_key not in v.loader.results
         v.show_categories("sleep")
@@ -649,61 +792,6 @@ def test_interval_categories_share_one_read_and_preserve_original_ids():
         v.group_intervals("sleep", None)
         draw(v)
         assert sleep.track.groups is None and sleep.primary.data.codes is None
-
-
-@pytest.mark.parametrize("field", ["label", "category"])
-def test_shift_hover_tints_one_epoch_across_all_time_plots(field, monkeypatch):
-    # The floating readout can cover the background pixels we want to compare.
-    monkeypatch.setattr(imgui, "set_tooltip", lambda text: None)
-    bouts = nap.IntervalSet([0, 3, 6], [2, 4, 8], metadata={field: ["A", "B", "A"]})
-    flat = nap.Tsd(t=np.arange(11), d=np.zeros(11))
-    with open_viewer({"first": flat, "bouts": bouts, "last": flat}, center=5, span=8) as v:
-        v.show("bouts")
-        draw(v)
-        first, panel, last = v.time_panels
-        assert panel.track.groups.names == ("A", "B") and panel.lanes == 1
-        reads = log_reads(v)
-        _, top, w, h = panel.subplot.viewport.rect
-        # Sample above the bands, clear of the legend and outline.
-        ys = [50, round(top + 25), round(last.subplot.viewport.rect[1] + 50)]
-        xs = [round(w * (t - 1) / 8) for t in (1.5, 2.5, 3.5, 7)]
-
-        def pixels(x=None, y=None):
-            # Sample beside the shared vertical Shift guide.
-            if x is not None:
-                point(v, x + 10, y)
-            return np.asarray(v.figure.canvas.draw())[ys, :, :3][:, xs]
-
-        middle = top + h / 2
-        plain = pixels(xs[1], middle)  # gap
-        np.testing.assert_array_equal(pixels(xs[0], middle), plain)
-        send(v, "key_down", key="Shift", modifiers=("Shift",))
-        a = pixels()  # starts offscreen
-        assert (a[:, 0, 1] > plain[:, 0, 1]).all()
-        assert (a[:, 0, 1] > a[:, 0, 0]).all()  # green Set2 swatch
-        np.testing.assert_array_equal(a[:, 1:], plain[:, 1:])
-        send(v, "key_up", key="Shift")
-        np.testing.assert_array_equal(pixels(), plain)
-        v.group_intervals("bouts", field, separate=True)
-        draw(v)
-        send(v, "key_down", key="Shift", modifiers=("Shift",))
-        y0, y1 = [top + h * np.mean(panel.primary.edges(code)) for code in (0, 1)]
-        np.testing.assert_array_equal(pixels(xs[1], y0), plain)
-        np.testing.assert_array_equal(pixels(xs[2], y0), plain)
-        b = pixels(xs[2], y1)
-        assert (b[:, 2, 0] > b[:, 2, 1]).all()  # orange Set2 swatch
-        np.testing.assert_array_equal(b[:, [0, 1, 3]], plain[:, [0, 1, 3]])
-        v.set_category_visible("bouts", "B", False)
-        np.testing.assert_array_equal(pixels(xs[2], middle), plain)
-
-        # The automatic overlay is a thin strip while the interval panel is open.
-        _, y, _, height = first.subplot.viewport.rect
-        np.testing.assert_array_equal(pixels(xs[0], y + height - 12), plain)
-        strip = pixels(xs[0], y + height - 3)
-        np.testing.assert_array_equal(strip, a)
-        send(v, "key_up", key="Shift")
-        np.testing.assert_array_equal(pixels(xs[0], y + height - 3), plain)
-        assert not reads
 
 
 def test_interval_field_change_during_read_cannot_relabel_old_codes():
@@ -716,7 +804,7 @@ def test_interval_field_change_during_read_cannot_relabel_old_codes():
         v.group_intervals("trials", "first")
         draw(v)
         panel = v.panels[0]
-        v.seek(5)
+        v.center = 5
         with pending_read(v, panel.track):
             v.group_intervals("trials", "second", separate=True)
             assert panel.primary.data is None
@@ -746,26 +834,32 @@ def test_interval_color_is_independent_of_window_filter_and_placement():
         panel, other = v.panels
         bands = panel.primary.data
         reads = log_reads(v)
-        v.color_intervals("epochs", "place", palette="tab10")
+        v.set_color("epochs", by="place", cmap="tab10")
         draw(v)
-        np.testing.assert_array_equal(bands.ids, [1, 2, 3])
+        assert (bands.first, len(bands.bounds)) == (1, 3)
         colors = panel.graphic.colors.value[:12:4].copy()
         np.testing.assert_array_equal(colors[0], colors[1])
         assert not np.array_equal(colors[0], colors[2])
         v.set_category_visible("epochs", "B", False)
         draw(v)
         np.testing.assert_array_equal(panel.graphic.colors.value[:8:4], colors[[0, 2]])
-        v.color_intervals("epochs", duration=True, palette="plasma")
+        v.set_color("epochs", by="length", cmap="plasma", limits=(0.25, 1.5))
         draw(v)
-        assert panel.interval_colors.limits == (0.25, 1.5)
-        assert other.layers["epochs"].color_at(3) == panel.primary.color_at(0)
-        assert panel.primary.color_at(1) != panel.primary.color_at(3)
+        table = panel.primary.paint.table
+        np.testing.assert_array_equal(other.layers["epochs"].paint.table[3], table[0])
+        assert not np.array_equal(table[1], table[3])
         assert panel.primary.data is bands is other.layers["epochs"].data
         assert not reads
-        v.color_intervals("epochs")
-        assert panel.primary.color_at(1) == panel.primary.color_at(3)
-        with pytest.raises(ValueError, match="duration"):
-            v.color_intervals("epochs", "stage", duration=True)
+        v.set_color("epochs")
+        table = panel.primary.paint.table
+        np.testing.assert_array_equal(table[1], table[3])
+        assert not np.array_equal(table[1], table[2])
+        # A label keeps its own color until it is taken back, whatever its neighbors get.
+        v.set_color("epochs", {"B": "tomato"})
+        np.testing.assert_array_equal(panel.primary.paint.table[[0, 1, 3]], table[[0, 1, 3]])
+        assert panel.primary.paint.table[2][0] == 1
+        v.set_color("epochs", {"B": None})
+        np.testing.assert_array_equal(panel.primary.paint.table, table)
 
 
 def test_overlapping_bands_blend_in_scene_and_combined_panel_uses_selection():
@@ -784,7 +878,7 @@ def test_overlapping_bands_blend_in_scene_and_combined_panel_uses_selection():
         width = image.shape[1]
         pixels = image[40, [width * i // 10 for i in (1, 3, 5, 7)], :3]
         assert len(np.unique(pixels, axis=0)) == 4
-        v.controls._row = v.views["a"].track, 0
+        v.focused = v.views["a"]
         v.select_interval("a", "b")
         v.controls._loop()
         assert v.loop == (2, 4)

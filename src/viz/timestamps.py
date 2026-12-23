@@ -1,0 +1,219 @@
+"""Where the timestamps of each input lie along the whole session."""
+
+import numpy as np
+import pynapple as nap
+from scipy.sparse import csr_array
+from scipy.sparse.csgraph import maximum_bipartite_matching
+
+from .video import Video
+
+PAUSE = 10  # frame intervals without a frame that count as a gap in a movie
+CACHED = 512  # widths and units to remember
+
+
+def crowd(times, start, stop, columns):
+    """How many of the sorted times lie in each column. The last one includes the stop."""
+    cuts = times.searchsorted(np.linspace(start, stop, columns + 1))
+    cuts[-1] = times.searchsorted(stop, side="right")
+    return np.diff(cuts)
+
+
+def _filmed(times):
+    """Runs of frames, from the first to the last one of each. A single frame has no length."""
+    steps = np.diff(times)
+    # Frames can share a time, even most of them if a camera reports them in batches.
+    usual = np.median(steps[steps > 0]) if steps.any() else 0.0
+    pauses = np.flatnonzero(steps > PAUSE * usual)
+    return times[np.column_stack([np.r_[0, pauses + 1], np.r_[pauses, len(steps)]])]
+
+
+class Timestamps:
+    """What the session row of one track or video counts, draws and points at.
+
+    A group that keeps its spikes in a file is not `ready` until `read` has run once, on the
+    worker of the loader. Only its kind, count and spans are known before.
+    Rows and positions are those of the source.
+    """
+
+    def __init__(self, source, start, stop):
+        self.start, self.stop = start, stop
+        self._cache = {}
+        self._filter = None, None
+        self._times = self._units = None
+        if isinstance(source, Video):
+            self.kind, self.count = "samples", len(source.t)
+            self.spans, self._times = _filmed(source.t), source.t
+            return
+        self.track, data = source, source.source
+        self.kind = "samples" if source.kind == "trace" else source.kind
+        # What the row tells at its end. The samples of a Tsd are too many to tell anything.
+        self.count = None if self.kind == "samples" else len(data)
+        if source.is_frame:
+            self.count = len(source.labels)
+        self.spans = source.support
+        if not len(self.spans) and source.bounds is not None:
+            self.spans = np.array([source.bounds])  # one timestamp alone has no support
+        if source.is_group:
+            if type(data) is nap.TsGroup:  # one that reads from a file is a subclass
+                self._times = data.to_tsd(np.zeros(len(data))).t
+        elif self.kind != "intervals":
+            self._times = data.t
+
+    @property
+    def ready(self):
+        return self.kind == "intervals" or self._times is not None
+
+    def read(self):
+        """Keep the timestamps of a group in a file, in order of time and by unit."""
+        group = self.track.source
+        events = group.to_tsd(np.arange(len(group)))
+        units = events.d.astype(np.min_scalar_type(len(group)))  # small integers sort fast
+        ends = np.cumsum(np.bincount(units, minlength=len(group)))
+        self._units = np.split(events.t[units.argsort(kind="stable")], ends[:-1])
+        self._times = events.t  # last, because now it is ready
+
+    def times(self, row=None):
+        """All timestamps in order, or those of one unit."""
+        if row is None:
+            return self._times
+        if self._units is not None:
+            return self._units[row]
+        return self.track.source[self.track.labels[row]].t
+
+    def _cached(self, key, call, *args):
+        if key not in self._cache:
+            if len(self._cache) == CACHED:
+                self._cache.clear()
+            self._cache[key] = call(*args)
+        return self._cache[key]
+
+    def columns(self, n, row=None):
+        """Counts of n columns, of all units or one, and the highest or 1 to divide by."""
+        return self._cached((n, row), self._columns, n, row)
+
+    def _columns(self, n, row):
+        counts = crowd(self.times(row), self.start, self.stop, n)
+        return counts, max(1, int(counts.max()))
+
+    def few(self, n, row=None):
+        """Whether n columns leave room to draw every event by itself."""
+        counts, top = self.columns(n, row)
+        return top <= 2 and counts.sum() < n / 3
+
+    def nearest(self, t, reach):
+        """Position and time of the event or visible interval next to t, or None.
+
+        Within an interval that is t itself, except close to its start.
+        """
+        if self.kind == "events" and not self.track.is_group:
+            times = self._times
+            i = times.searchsorted(t)
+            near = [j for j in (i, i - 1) if 0 <= j < len(times)]
+            found = min(near, key=lambda j: abs(times[j] - t), default=None)
+            if found is None or abs(times[found] - t) > reach:
+                return None
+            time = times[found]
+            return int(times.searchsorted(time)), float(time)  # the first of equal ones
+        if self.kind != "intervals":
+            return None
+        rows, bounds, _ = self._shown()
+        # Where two meet, the later one begins.
+        i = bounds[:, 1].searchsorted(t, side="right")
+        near = [j for j in (i, i - 1) if 0 <= j < len(rows)]
+        found = min(
+            near, key=lambda j: max(bounds[j, 0] - t, t - bounds[j, 1], 0), default=None
+        )
+        if found is None:
+            return None
+        start, end = bounds[found]
+        if not start - reach <= t <= end + reach:
+            return None
+        return int(rows[found]), float(start if abs(t - start) <= reach else min(t, end))
+
+    def _shown(self):
+        """Positions, bounds and label codes of the intervals that are not filtered out."""
+        groups = self.track.groups
+        chosen = self.track.visible, None if groups is None else groups.codes
+        if any(a is not b for a, b in zip(chosen, self._filter)):
+            self._filter = chosen
+            self._cache.clear()
+        return self._cached("shown", self._select, *chosen)
+
+    def _select(self, visible, codes):
+        bounds = self.track.support
+        rows = np.arange(len(bounds)) if visible is None else np.flatnonzero(visible)
+        codes = np.zeros(len(rows), dtype=int) if codes is None else codes[rows]
+        return rows, bounds[rows], codes
+
+    def interval_blocks(self, n):
+        """What to draw on n pixels: (start, end) rows that do not overlap and their positions.
+
+        Each block has the position of an interval to take the color from. One of two pixels or
+        more is a block of its own. The others fill the pixels they touch, also at the ends of
+        a longer one. There the label with the most time wins, but every label gets a pixel
+        somewhere if there are enough.
+        """
+        shown = self._shown()  # first, because it notices a change of the filter
+        return self._cached(n, self._blocks, n, *shown)
+
+    def _blocks(self, n, rows, bounds, codes):
+        pixel = (self.stop - self.start) / n
+        # One of two pixels or more covers a whole one, so nothing can hide it.
+        short = bounds[:, 1] - bounds[:, 0] < 2 * pixel
+        own = np.bincount(codes[~short], minlength=codes.max(initial=0) + 1)
+        columns, best = _share(bounds[short] - self.start, codes[short], pixel, n, own)
+        edges = np.linspace(self.start, self.stop, n + 1)
+        filled = np.zeros(n, dtype=bool)
+        filled[columns] = True
+        long = bounds[~short]
+        first, last = _pixels(long - self.start, pixel, n)
+        start = np.where(filled[first], edges[first + 1], long[:, 0])
+        end = np.where(filled[last], edges[last], long[:, 1])
+        return (
+            np.column_stack([np.r_[start, edges[columns]], np.r_[end, edges[columns + 1]]]),
+            np.r_[rows[~short], rows[short][best]],
+        )
+
+
+def _pixels(bounds, pixel, n):
+    """The first and the last pixel that each interval touches."""
+    start, end = bounds.T / pixel
+    # An interval that ends where a pixel begins does not touch it, whatever the last digit.
+    first = np.clip(start + 1e-6, 0, n - 1).astype(int)
+    return first, np.clip(np.ceil(end - 1e-6) - 1, first, n - 1).astype(int)
+
+
+def _share(bounds, codes, pixel, n, own):
+    """The occupied pixels, and for each the longest interval of the label that has it.
+
+    The bounds are shorter than two pixels, and own counts the blocks a label has anyway.
+    """
+    if not len(bounds):
+        return np.empty(0, dtype=int), np.empty(0, dtype=int)
+    first, last = _pixels(bounds, pixel, n)
+    # Cut the intervals at the pixels. Less than two of them touch three at most.
+    columns = first[:, None] + np.arange(3)
+    pieces, part = np.nonzero(columns <= last[:, None])
+    columns = columns[pieces, part]
+    start, end = bounds[pieces].T
+    taken = np.minimum(end, (columns + 1) * pixel) - np.maximum(start, columns * pixel)
+    # Add up each label in each pixel, with its longest piece first.
+    key = columns * len(own) + codes[pieces]
+    order = np.lexsort((-taken, key))
+    heads = np.flatnonzero(np.diff(key[order], prepend=-1))
+    total = np.add.reduceat(taken[order], heads)
+    longest = pieces[order[heads]]
+    columns, labels = np.divmod(key[order[heads]], len(own))
+    order = np.lexsort((-total, columns))
+    winners = order[np.flatnonzero(np.diff(columns[order], prepend=-1))]
+    places = columns[winners].searchsorted(columns)
+    held = own + np.bincount(labels[winners], minlength=len(own))
+    if not held[labels].all():
+        # Reserve a pixel for as many labels as possible. A greedy choice would miss some.
+        homeless = own[labels] == 0
+        pairs = labels[homeless], places[homeless]
+        graph = csr_array((np.ones(len(pairs[0])), pairs), shape=(len(own), len(winners)))
+        seats = maximum_bipartite_matching(graph, perm_type="column")
+        seated = np.flatnonzero(homeless & (seats[labels] == places))
+        winners[places[seated]] = seated
+    return columns[winners], longest[winners]

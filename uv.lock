@@ -2556,32 +2556,47 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "asyncvideo" },
+    { name = "cmap" },
     { name = "fastplotlib", extra = ["imgui"] },
     { name = "glfw" },
     { name = "jupyter-rfb" },
-    { name = "jupyterlab" },
     { name = "numpy" },
+    { name = "pandas" },
     { name = "pynapple" },
+    { name = "scipy" },
+]
+
+[package.optional-dependencies]
+notebook = [
+    { name = "jupyterlab" },
 ]
 
 [package.dev-dependencies]
 dev = [
+    { name = "jupyterlab" },
     { name = "pytest" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "asyncvideo", specifier = ">=0.1.2" },
+    { name = "cmap", specifier = ">=0.8" },
     { name = "fastplotlib", extras = ["imgui"], specifier = ">=0.7.0" },
     { name = "glfw", specifier = ">=2.11.1" },
     { name = "jupyter-rfb", specifier = ">=1.0.2" },
-    { name = "jupyterlab", specifier = ">=4.7.0" },
+    { name = "jupyterlab", marker = "extra == 'notebook'", specifier = ">=4.7.0" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "pandas", specifier = ">=2.2.2" },
     { name = "pynapple", specifier = ">=0.12.0" },
+    { name = "scipy", specifier = ">=1.11" },
 ]
+provides-extras = ["notebook"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8" }]
+dev = [
+    { name = "jupyterlab", specifier = ">=4.7.0" },
+    { name = "pytest", specifier = ">=8" },
+]
 
 [[package]]
 name = "wcwidth"

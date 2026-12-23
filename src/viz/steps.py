@@ -1,0 +1,118 @@
+"""What the arrows step through, which row comes next and what L loops."""
+
+import numpy as np
+
+from .scales import grouped, visible_time
+
+
+class Steps:
+    """Act on the selection first and then on the focused view, without a look at the pointer."""
+
+    def __init__(self, viewer):
+        self.viewer = viewer
+
+    @property
+    def target(self):
+        """The view whose spikes, events, intervals or frames come next, or None for the time.
+
+        A group needs a selected unit that is on show.
+        """
+        viewer, view = self.viewer, self.viewer.selected
+        if viewer.range is not None:
+            return None
+        if view is None or not viewer._in_sight(view):
+            view = viewer.focused
+        if view in viewer.probe_views:
+            return None
+        if view not in viewer.panels:
+            return view
+        if view.track.kind == "intervals":
+            return view if view.track.has_visible_intervals else None
+        events = view.track.kind == "events"
+        return view if events and (not view.has_rows or view.picked_row is not None) else None
+
+    @property
+    def label(self):
+        """The same in a few words, such as "unit 5", "trials 4", "frame 528" or "2.5 s"."""
+        viewer, view = self.viewer, self.target
+        if view is None:
+            return visible_time(viewer.span / 4)
+        if view not in viewer.panels:
+            index = view.video.index_at(viewer.time)
+            return "frame" if index is None else f"frame {grouped(index)}"
+        name = "unit" if view.has_rows else view.name
+        return name if view.told is None else f"{name} {view.row_name(view.told)}"
+
+    def step(self, forward):
+        """Go to the next or the previous one. The selection and a loop around it go along."""
+        viewer, view = self.viewer, self.target
+        if view is None:
+            self.slide(0.25 if forward else -0.25)
+        elif view not in viewer.panels:
+            t = view.video.step(viewer.time, forward)
+            if t is not None:
+                viewer.seek(t)
+        elif view.has_rows:
+            viewer._step_unit(view, forward)
+        else:
+            t = view.track.neighbor(viewer.time, forward)
+            if t is None:
+                return
+            picked = viewer.picked_interval
+            looped = picked is not None and picked == viewer.loop
+            viewer.seek(t)
+            viewer._select(view, view.track.position_at(t))
+            if looped:
+                viewer.loop = viewer.picked_interval
+
+    def slide(self, share):
+        """Move the cursor and the window on by a share of the window, wherever the cursor is."""
+        viewer, step = self.viewer, share * self.viewer.span
+        seen, center = viewer.window.in_view, viewer.center
+        viewer.seek(viewer.time + step, viewer.span)
+        if not seen:  # do not go back to a cursor that the user has left behind
+            viewer._pan(center + step)
+
+    def choose(self, down):
+        """Select the row below or above in the focused view, or its first or last one."""
+        viewer, view = self.viewer, self.viewer.focused
+        if view is None or not view.has_rows or view in viewer.spatial_panels:
+            return
+        rows = view.order
+        if not len(rows):
+            return
+        here = np.flatnonzero(rows == view.picked)
+        if not len(here):
+            row = 0 if down else -1
+        else:
+            row = min(max(here[0] + (1 if down else -1), 0), len(rows) - 1)
+        viewer._select(view, int(rows[row]))
+
+    def toggle_loop(self):
+        """Stop looping, or loop what is selected, the interval at the cursor or the window."""
+        viewer = self.viewer
+        if viewer.loop is not None:
+            viewer.loop = None
+            return
+        bounds = viewer.range or viewer.picked_interval or self._interval_here()
+        start, stop = bounds or viewer.window.bounds
+        start, stop = max(start, viewer.start), min(stop, viewer.stop)
+        if start < stop:
+            viewer.loop = start, stop
+            if not start <= viewer.time <= stop:
+                viewer.seek(start)
+
+    def _interval_here(self):
+        """Select the interval at the cursor: of the focused view, a pinned set or any other."""
+        viewer, view = self.viewer, self.viewer.focused
+        own = view.interval if view in viewer.time_panels else None
+        pinned = [viewer.views[name] for name in viewer.controls.timeline.pins]
+        pinned = [v.track for v in pinned if v in viewer.panels and v.track.kind == "intervals"]
+        for track in (own, *pinned, *viewer.intervals):
+            bounds = None if track is None else track.interval_at(viewer.time)
+            if bounds is not None and bounds[0] < bounds[1]:
+                view = viewer.views[track.name]
+                if viewer._in_sight(view):
+                    viewer._select(view, track.position_at(bounds[0]))
+                return bounds
+        return None
