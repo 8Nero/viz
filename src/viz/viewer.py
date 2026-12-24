@@ -13,6 +13,7 @@ from .adapters import StateReader, Track, neighbor
 from .clock import Clock
 from .coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
 from .colormaps import colormap, hex_color
+from .inputs import Input
 from .layers import AreaLayer, HeatmapLayer, Marks
 from .layout import EVENTS, Shape, Tree, band_height, leaves, parse, probe_width
 from .loader import WindowLoader, describe_error
@@ -64,14 +65,20 @@ class Viewer:
         self.keys = {str(name): name for name in objects}  # as the session has them
         if len(self.keys) < len(objects):
             raise ValueError("Two names are the same as text, such as 1 and '1'. Rename one")
+        # An input with settings of its own is its data to all but the calls at the end.
+        inputs = {k: v for k, v in objects.items() if isinstance(v, Input)}
+        self.inputs = {str(name): given for name, given in inputs.items()}
+        objects |= {name: given.data for name, given in inputs.items()}
         videos = {k: v for k, v in objects.items() if isinstance(v, Video)}
         self.tracks = [Track(k, v) for k, v in objects.items() if k not in videos]
         # Validate every join before allocating a figure or a worker.
         self._probes = {}
         self._probe_for = {}
-        if probes is not None:
-            if not isinstance(probes, Mapping):
+        own = {k: v.probe for k, v in inputs.items() if v.probe is not None}
+        if probes is not None or own:
+            if not isinstance(probes, Mapping | None):
                 raise TypeError("probes must map input names to Probe objects")
+            probes = own | dict(probes or {})
             tracks = {t.name: t for t in self.tracks}
             for name, probe in probes.items():
                 name = str(name)
@@ -93,7 +100,8 @@ class Viewer:
         if layout is not None:
             parse(layout, names)
         self._units = {t.name: t.unit for t in self.tracks if t.kind == "trace"}
-        for name, unit in dict(units or {}).items():
+        own = {k: v.unit for k, v in inputs.items() if v.unit is not None}
+        for name, unit in (own | dict(units or {})).items():
             if str(name) not in self._units or not isinstance(unit, str):
                 raise ValueError(
                     f"units must map names of traces to unit labels, not {name!r} to {unit!r}"
@@ -173,19 +181,21 @@ class Viewer:
             if panel.track.shares:
                 few = panel.states and len(panel.labels) <= FEW_STATES
                 panel.set_cells(AreaLayer if few else HeatmapLayer, panel.columns, "mean")
-        self.usual_looks = {panel.name: panel.view_type.lower() for panel in self.panels}
         # Only one interval set shades the others by itself. The tints of two could not be told
         # apart.
         if self.intervals:
             self.views[self.intervals[0].name].shades = True
         self.layout = Tree({name: self._shape(view) for name, view in self.views.items()})
-        try:
-            plan = self._plan(layout)
-        except (TypeError, ValueError):
-            self.figure.canvas.close()  # an empty window would stay
-            raise
         self.loader = WindowLoader(videos)
         self.controls = Controls(self)
+        try:
+            for name, given in self.inputs.items():
+                given._apply(self, name)
+            self.opened = code.settings(self)
+            plan = self._plan(layout)
+        except Exception:
+            self.close()  # an empty window would stay
+            raise
         # Another look may not take what the layout puts on top, so a reset also restores this one.
         under = [self.views[name] for name in plan.over] if plan else ()
         looks = {p.name: p.view_type.lower() for p in under if p.track.kind == "trace"}
@@ -1414,6 +1424,8 @@ def show(
 ):
     """Show named Pynapple objects and videos. Times are in seconds.
 
+    An object can bring its settings along, such as `viz.Traces(lfp, unit="µV")`. What you pass
+    here by name wins over them.
     The window opens on the first 10 s unless you pass a center or a span.
     Choose a dark or light theme and guides ('none', 'bars' or 'axes').
     Units label traces without rescaling data.

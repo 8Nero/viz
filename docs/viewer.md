@@ -27,6 +27,37 @@ if __name__ == "__main__":
 - **Theme.** The default is `"dark"`. Pass `theme="light"`, or assign `viewer.theme` to change it live.
 - **Scripts and notebooks.** In a script, use a main guard, because videos start worker processes, and call `viz.run()` once. In a notebook, end the cell with the viewer and omit `viz.run()`. Click a plot before scrolling or pressing keys.
 
+### Settings beside the data
+
+An input can bring its settings along. Any other object is drawn as viz chooses.
+
+```python
+session = {
+    "position": viz.Path(position, "x", "y", unit="cm", trail=4, color_by="speed"),
+    "speed": viz.Traces(speed, unit="cm/s"),
+    "LFP": viz.Traces(lfp, unit="µV", probe=probe, sort_by="depth", color_by="shank"),
+    "units": viz.Raster(units, probe=probe, color_by="region", cmap="tol:bright"),
+    "trials": viz.Intervals(trials, label_by="choice"),
+    "licks": licks,
+}
+viewer = viz.show(session)
+```
+
+| Input | Data | Options besides `cmap` and `limits` | The same as |
+|---|---|---|---|
+| `viz.Traces` | `Tsd`, `TsdFrame` | `color`, `color_by`, `unit`, `probe`, `sort_by`, `descending`, `scale` | `set_traces`, `sort_by`, `set_scale` |
+| `viz.Image` | `TsdFrame` | `unit`, `probe`, `statistic`, `scale`, `sort_by`, `descending` | [`set_heatmap`](#images), `sort_by` |
+| `viz.Areas` | `TsdFrame` | `color`, `color_by`, `unit` | [`set_areas`](#probabilities) |
+| `viz.Path` | `TsdFrame` | `x`, `y`, `color`, `color_by`, `unit`, `trail`, `reference`, `equal_aspect` | [`set_state_space`](#paths) |
+| `viz.Raster` | `Ts`, `TsGroup` | `color`, `color_by`, `probe`, `sort_by`, `descending`, `scale` | [`sort_by`](#scale-and-row-order) |
+| `viz.Intervals` | `IntervalSet` | `color`, `color_by`, `label_by`, `separate`, `named` | [`group_intervals`](#interval-labels-and-lengths) |
+
+- The options do what the calls of the viewer do, once, when the figure opens. `color`, `color_by`, `cmap` and `limits` are those of [`set_color`](#colors), where `color_by` is called `by`. Everything can be changed later, and **Auto** goes back to what viz chooses. Settings without an option here, such as [sizes](#sizes-and-shapes), have a call.
+- `units`, `probes` and `layout` of `viz.show` win over what an input brings.
+- To see one frame in two ways, give it two names: `{"path": viz.Path(xy, "x", "y"), "traces": xy}`. They share their reads.
+- In a file, replace only what needs settings: `viz.show({**data, "units": viz.Raster(data["units"], color_by="region")})`.
+- A wrong option raises an error, and no window stays open.
+
 ## Controls
 
 Each input has a view with its name at the top left. The amber line in the time plots is the cursor. A ruler below each column of time plots tells its time, and the bar at the bottom shows where the window lies in the session.
@@ -139,6 +170,8 @@ viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the
 **Cmd C** copies the selected data, such as `session["units"][12]`, `session["lfp"].loc[40]`, `session["laps"][3]` or `nap.IntervalSet(3.2, 4.1)` for a measured time. With nothing selected it is the `viewer.seek` that goes to the cursor. **Copy as Python** in the menu of a name copies what is selected there, or else the whole input.
 
 **Copy the layout and look as Python** in [Find](#find) writes one call for each thing that differs from what `viz.show(session)` does by itself. Run it on a viewer of the same session, units and probes to get the same picture. `viewer.code()` returns this text and `viewer.code(selection=True)` the other one.
+
+[Settings beside the data](#settings-beside-the-data) belong to the session, so the code has only what was changed since, and the data of such an input is `session["units"].data`.
 
 The code leaves out the time, the pan and zoom of pictures and the settings of looks that are not on show. A comment stands for what no call can say, such as which of two columns with the same label is hidden. The clipboard works in a desktop window. A notebook cannot reach it, so print `viewer.code()` there.
 

@@ -43,17 +43,12 @@ def demo():
         time_support=nap.IntervalSet(0, 6),
         metadata={"peak_contact": peaks, "depth_order": depth_order[peaks]},
     )
-    viewer = viz.show(
-        {"LFP": lfp, "Units": units},
-        center=2.1,
-        span=2.4,
-        guides="bars",
-        units={"LFP": "µV"},
-        probes={"LFP": probe, "Units": probe},
-    )
-    for name in ("LFP", "Units"):
-        viewer.sort_by(name, "depth_order")
-        viewer.set_color(name, by="shank", cmap="Set2")
+    look = {"probe": probe, "sort_by": "depth_order", "color_by": "shank", "cmap": "Set2"}
+    session = {
+        "LFP": viz.Traces(lfp, unit="µV", **look),
+        "Units": viz.Raster(units, **look),
+    }
+    viewer = viz.show(session, center=2.1, span=2.4, guides="bars")
     viewer.select_contacts(probe, contacts[(row >= 8) & (row < 40)], step=8)
     return viewer
 

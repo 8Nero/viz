@@ -5,8 +5,8 @@ import argparse
 PRESETS = {
     "ibl": {"center": 19, "span": 14},
     "head_direction": {"center": 15, "span": 10},
-    "dlc": {"center": 5, "span": 10, "units": {"skeleton": "px"}},
-    "lfp": {"center": 600.5, "span": 1, "units": {"lfp": "counts"}},
+    "dlc": {"center": 5, "span": 10},
+    "lfp": {"center": 600.5, "span": 1},
 }
 
 
@@ -15,20 +15,19 @@ def demo(recording="ibl"):
     from tests.data import gallery
 
     session = getattr(gallery, recording)()
-    viewer = viz.show(session, guides="bars", **PRESETS[recording])
     if recording == "head_direction":
-        manifold = session["manifold"]
-        viewer.set_state_space(
-            "manifold", *manifold.columns[:2], reference=manifold.time_support
+        manifold, direction = session["manifold"], "preferred_direction"
+        session["manifold"] = viz.Path(
+            manifold, *manifold.columns[:2], reference=manifold.time_support
         )
-        viewer.sort_by("units", "preferred_direction")
-        viewer.set_color("units", by="preferred_direction")
+        session["units"] = viz.Raster(session["units"], sort_by=direction, color_by=direction)
     elif recording == "dlc":
-        viewer.set_scale("skeleton", "independent")
+        session["skeleton"] = viz.Traces(session["skeleton"], unit="px", scale="independent")
     elif recording == "lfp":
-        viewer.sort_by("lfp", "group")
-        viewer.set_color("lfp", by="group")
-    return viewer
+        session["lfp"] = viz.Traces(
+            session["lfp"], unit="counts", sort_by="group", color_by="group"
+        )
+    return viz.show(session, guides="bars", **PRESETS[recording])
 
 
 if __name__ == "__main__":

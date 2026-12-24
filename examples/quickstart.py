@@ -26,34 +26,39 @@ def session():
     rate = 25 * np.exp(6 * (np.cos(phase[:, None] - preferred) - 1))
     spikes = rng.random(rate.shape) < rate * dt
 
+    position = nap.TsdFrame(t=t, d=np.column_stack((x, y)), columns=["x", "y"])
+    units = nap.TsGroup(
+        {i: nap.Ts(t=t[fired]) for i, fired in enumerate(spikes.T)},
+        metadata={"preferred_phase": preferred},
+    )
+
     crossings = t[1:][np.diff(np.sign(x)) != 0]
     start, end = crossings[:-1] + 0.2, crossings[1:] - 0.2
     side = np.where(np.interp((start + end) / 2, t, x) > 0, "Right", "Left")
     return {
-        "position": nap.TsdFrame(t=t, d=np.column_stack((x, y)), columns=["x", "y"]),
-        "speed": nap.Tsd(t=t, d=speed),
-        "signals": nap.TsdFrame(t=t, d=signals),
-        "units": nap.TsGroup(
-            {i: nap.Ts(t=t[fired]) for i, fired in enumerate(spikes.T)},
-            metadata={"preferred_phase": preferred},
+        # Draw x against y: the last four seconds over the path of the whole session. Its colors
+        # follow another input.
+        "position": viz.Path(
+            position,
+            "x",
+            "y",
+            unit="cm",
+            trail=4,
+            reference=position.time_support,
+            color_by="speed",
         ),
+        "speed": viz.Traces(nap.Tsd(t=t, d=speed), unit="cm/s"),
+        # Without settings viz chooses how to draw it.
+        "signals": nap.TsdFrame(t=t, d=signals),
+        # Colors can follow a metadata field. A phase gets a cyclic map by itself.
+        "units": viz.Raster(units, color_by="preferred_phase"),
         "crossings": nap.Ts(t=crossings),
         "sides": nap.IntervalSet(start, end, metadata={"label": side}),
     }
 
 
 def demo():
-    data = session()
-    viewer = viz.show(
-        data, center=20, span=12, guides="bars", units={"position": "cm", "speed": "cm/s"}
-    )
-    # Draw x against y: the last four seconds over the path of the whole session.
-    support = data["position"].time_support
-    viewer.set_state_space("position", "x", "y", reference=support, trail=4)
-    # Colors follow another trace or a metadata field. A phase gets a cyclic map by itself.
-    viewer.set_color("position", by="speed")
-    viewer.set_color("units", by="preferred_phase")
-    return viewer
+    return viz.show(session(), center=20, span=12, guides="bars")
 
 
 if __name__ == "__main__":
