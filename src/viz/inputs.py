@@ -1,7 +1,7 @@
 """Pynapple data together with how to draw it. Each option stands for a call of the viewer."""
 
 from collections.abc import Mapping
-from dataclasses import KW_ONLY, dataclass
+from dataclasses import KW_ONLY, dataclass, fields
 from typing import ClassVar
 
 import pynapple as nap
@@ -13,7 +13,8 @@ from .probe import Probe
 class Input:
     """Data to pass to `viz.show` in place of the bare Pynapple object.
 
-    `cmap` and `limits` are those of `Viewer.set_color`.
+    The data can be another input, such as one of `viz.load_session`. Only its unit and its
+    probe stay, unless you give others. `cmap` and `limits` are those of `Viewer.set_color`.
     """
 
     takes: ClassVar[tuple] = ()
@@ -26,6 +27,12 @@ class Input:
     limits: tuple[float, float] | None = None
 
     def __post_init__(self):
+        if isinstance(self.data, Input):
+            given = self.data
+            object.__setattr__(self, "data", given.data)
+            for name in {"unit", "probe"} & {field.name for field in fields(self)}:
+                if getattr(self, name) is None:
+                    object.__setattr__(self, name, getattr(given, name))
         if not isinstance(self.data, self.takes):
             types = " or ".join(kind.__name__ for kind in self.takes)
             raise TypeError(

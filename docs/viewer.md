@@ -54,9 +54,75 @@ viewer = viz.show(session)
 
 - The options do what the calls of the viewer do, once, when the figure opens. `color`, `color_by`, `cmap` and `limits` are those of [`set_color`](#colors), where `color_by` is called `by`. Everything can be changed later, and **Auto** goes back to what viz chooses. Settings without an option here, such as [sizes](#sizes-and-shapes), have a call.
 - `units`, `probes` and `layout` of `viz.show` win over what an input brings.
+- An input can take the place of another, as in `viz.Image(session["LFP"])`. It keeps the unit and the probe, and no other setting.
 - To see one frame in two ways, give it two names: `{"path": viz.Path(xy, "x", "y"), "traces": xy}`. They share their reads.
 - In a file, replace only what needs settings: `viz.show({**data, "units": viz.Raster(data["units"], color_by="region")})`.
 - A wrong option raises an error, and no window stays open.
+
+### Load a NeuroBlueprint session
+
+`viz.load_session` reads one session of a [NeuroBlueprint](https://neuroblueprint.neuroinformatics.dev/latest/specification.html) project into a dictionary for `viz.show`.
+
+```python
+session = viz.load_session("~/data/my_project", 23, 2)  # sub-023, ses-02
+session["units"] = viz.Raster(session["units"], color_by="region")
+viewer = viz.show(session)
+
+subject = viz.load_subject("~/data/my_project", 23)
+list(subject)            # ["01", "02"]
+viz.show(subject["02"])  # read now, then kept
+```
+
+The `viz` command does the same from any folder of a project. `uv tool install --editable .` in this repository puts it on your path, and `uv run --locked viz` runs it from here.
+
+```sh
+viz                          # list the subjects
+viz 23                       # list the sessions of sub-023
+viz 23 2                     # open session 2
+viz 23 2 --window 280 300    # open on 280–300 s
+viz 23 2 --only units speed --project ~/data/my_project
+```
+
+Files are read from each folder directly inside of the session, in `rawdata` and in `derivatives`. If both have a file of the same name, that of `derivatives` counts. All times of a session are in seconds on one clock.
+
+```text
+my_project/
+├── rawdata/sub-023/ses-02_date-20261015/behav/
+│   └── sub-023_ses-02_camera-top.mp4
+└── derivatives/sub-023/
+    ├── ses-02_date-20261015/
+    │   ├── behav/sub-023_ses-02_camera-top_data-times.npz    frame times, a Ts or Tsd
+    │   ├── behav/sub-023_ses-02_camera-top_data-poses.npz    optional pose, a TsdFrame
+    │   └── ephys/sub-023_ses-02_probe-A_data-units.npz       any saved Pynapple object
+    └── joined/ProbeA/                                        optional LFP of joined sessions
+        ├── eeg.dat
+        ├── probe.json
+        ├── sessions.csv
+        └── sync_map.npy
+```
+
+- **Names.** A file is called what its name says beyond the subject, the session and `data-`. These are `camera-top` and `probe-A_units`. Objects in an NWB file keep their own names. If two folders have the same name, both get their folder in front, such as `ephys/events`.
+- **Videos.** A movie needs `_data-times`, `_data-poses` or both beside its own name, in either tree. [Poses](#video-pose-overlays) are in image pixels with one row per frame.
+- **What is left out.** One warning lists files that cannot be read or drawn, with the reason. Files of other kinds are passed over. Pynapple before 0.12 saved text in a way that can run code when it is read. Pass `allow_pickle=True` or `--allow-pickle` for such files if you trust them.
+- **Units.** Those with `nearest_channel`, a column of the recording, or with the fields of a [shared probe](#shared-probes) are linked to the probe in their name, or to the only one. They come as a `viz.Raster`, and `session["probe-A_units"].data` is the `TsGroup`.
+
+**LFP of joined sessions.** A recording that joins several sessions stays in one place, in any folder of the subject that is not a session. viz takes out the part of the session without reading the rest, and calls it `probe-A_lfp`. It opens as an image in raw counts. `viz.Traces(session["probe-A_lfp"])` draws lines instead and keeps the probe.
+
+| File | Holds |
+|---|---|
+| `eeg.dat` | Samples by channels as `int16`, without a header |
+| `probe.json` | One probe as [ProbeInterface](https://probeinterface.readthedocs.io/) writes it. SpikeInterface saves it with a recording as `probe.json`, or `probegroup.json` since 0.105. |
+| `sync_map.npy` | Two columns with the same moments in seconds, on the clock of the probe since the first sample and on the clock of the ADC |
+| `sessions.csv` | A row per session, with the columns below |
+
+| Column | Meaning |
+|---|---|
+| `ses` | The session, such as `02` |
+| `start`, `stop` | Its first sample in `eeg.dat` and the one after its last |
+| `rate` | Samples per second of `eeg.dat` |
+| `offset` | Seconds from the ADC clock in `sync_map.npy` to the clock of the session |
+
+A sample `i` of `eeg.dat` is at `sync(i / rate) + offset` in the session, where `sync` goes in straight lines between the rows of `sync_map.npy` and on beyond them.
 
 ## Controls
 

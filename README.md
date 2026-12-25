@@ -16,8 +16,6 @@ uv add git+https://github.com/8Nero/viz        # in a uv project
 pip install git+https://github.com/8Nero/viz   # in any other environment
 ```
 
-To get JupyterLab with it, install `"viz[notebook] @ git+https://github.com/8Nero/viz"` instead.
-
 ## Run locally
 
 Clone the repository and open a synthetic session.

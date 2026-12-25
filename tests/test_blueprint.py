@@ -1,0 +1,396 @@
+"""Sessions of a NeuroBlueprint project: names, clocks and what is left out."""
+
+import json
+import warnings
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+import pynapple as nap
+import pytest
+
+import viz
+from tests._offscreen import draw, open_viewer
+from viz import cli
+from viz.blueprint import read_probe
+
+T = np.arange(0, 3, 0.01)
+RATE, CHANNELS = 100.0, 6
+SPEED = nap.Tsd(T, np.sin(T))
+# Two shanks of three contacts. The file has them in the order of the channels.
+IDS = ["b2", "a1", "a3", "b1", "a2", "b3"]
+SHANKS = ["10", "2", "2", "10", "2", "10"]
+XY = [[250, 20], [0, 0], [0, 40], [250, 0], [0, 20], [250, 40]]
+FROM_THE_TOP = ["a3", "a2", "a1", "b3", "b2", "b1"]
+
+
+@pytest.fixture
+def project(tmp_path):
+    """An empty project with one session in each tree. The names differ in what follows."""
+    root = tmp_path / "project"
+    for tree in ("rawdata", "derivatives"):
+        for kind in ("behav", "ephys"):
+            (root / tree / "sub-007" / "ses-02_date-20261015" / kind).mkdir(parents=True)
+    return root
+
+
+def file(project, name, tree="derivatives", ses="ses-02_date-20261015"):
+    return project / tree / "sub-007" / ses / name
+
+
+def units(**metadata):
+    trains = {i: nap.Ts(np.arange(i, 30) / 10) for i in (3, 5, 8)}
+    return nap.TsGroup(trains, time_support=nap.IntervalSet(0, 3), metadata=metadata)
+
+
+def geometry(**changes):
+    probe = {
+        "si_units": "um",
+        "contact_positions": XY,
+        "contact_ids": IDS,
+        "shank_ids": SHANKS,
+        "device_channel_indices": list(range(CHANNELS)),
+    }
+    return {"probes": [probe | changes]}
+
+
+def join(project, folder="joined/ProbeA", **columns):
+    """A recording of sessions 1 and 2 on a clock that runs 1% slower than that of the ADC."""
+    path = project / "derivatives" / "sub-007" / folder
+    path.mkdir(parents=True)
+    samples = np.arange(1000 * CHANNELS, dtype="int16").reshape(-1, CHANNELS)
+    samples.tofile(path / "eeg.dat")
+    (path / "probe.json").write_text(json.dumps(geometry()))
+    pulses = np.arange(1, 9.0)
+    np.save(path / "sync_map.npy", np.column_stack((pulses, 1.01 * pulses)))
+    table = {"ses": ["01", "02"], "start": [0, 400], "stop": [400, 1000]}
+    table |= {"rate": RATE, "offset": [6.5, -4.0]} | columns
+    pd.DataFrame(table).to_csv(path / "sessions.csv", index=False)
+    return path, samples
+
+
+def load(project, **options):
+    """A session that must be complete."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        return viz.load_session(project, 7, 2, **options)
+
+
+def load_part(project, **options):
+    """A session with something left out, and what the warning says."""
+    with pytest.warns(UserWarning, match="sub-007 ses-02") as caught:
+        session = viz.load_session(project, 7, 2, **options)
+    return session, "\n".join(str(warning.message) for warning in caught)
+
+
+def test_files_are_named_after_what_they_hold(project):
+    for name in (
+        "behav/sub-007_ses-02_data-speed.npz",
+        "behav/sub-007_ses-02_date-20261015_task-maze_run-01_data-speed.npz",
+        "behav/head_direction.npz",
+        "ephys/sub-007_ses-02.npz",
+        "ephys/._sub-007_ses-02_data-hidden.npz",
+    ):
+        SPEED.save(file(project, name))
+    file(project, "ephys/notes.csv").write_text("not for viz")
+    assert set(load(project)) == {"speed", "task-maze_run-01_speed", "head_direction", "ephys"}
+
+
+def test_derivatives_take_the_place_of_raw_data(project):
+    SPEED.save(file(project, "behav/data-speed.npz", tree="rawdata"))
+    SPEED.save(file(project, "behav/data-raw.npz", tree="rawdata"))
+    (2 * SPEED).save(file(project, "behav/data-speed.npz"))
+    session = load(project)
+    assert set(session) == {"speed", "raw"}
+    np.testing.assert_array_equal(session["speed"].d, 2 * SPEED.d)
+
+
+def test_the_same_name_in_two_folders_gets_the_folder_in_front(project):
+    SPEED.save(file(project, "behav/data-events.npz"))
+    nap.Ts(T).save(file(project, "ephys/data-events.npz"))
+    session = load(project)
+    assert {name: type(item) for name, item in session.items()} == {
+        "behav/events": nap.Tsd,
+        "ephys/events": nap.Ts,
+    }
+    SPEED.save(file(project, "ephys/events.npz"))
+    with pytest.raises(ValueError, match="ephys/events: .*data-events.npz.*events.npz"):
+        viz.load_session(project, 7, 2)
+
+
+@pytest.mark.parametrize("sub", [7, "7", "007", "sub-007"])
+@pytest.mark.parametrize("ses", [2, "02", "ses-02", "ses-02_date-20261015"])
+def test_a_number_or_text_finds_the_folder(project, sub, ses):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    assert set(viz.load_session(project, sub, ses)) == {"speed"}
+
+
+def test_a_wrong_folder_says_which_there_are(project, tmp_path):
+    with pytest.raises(FileNotFoundError, match="No sub 8 .*Found: sub-007"):
+        viz.load_session(project, 8, 2)
+    with pytest.raises(FileNotFoundError, match="No ses 20 .*Found: ses-02"):
+        viz.load_session(project, 7, 20)
+    with pytest.raises(FileNotFoundError, match="no rawdata or derivatives"):
+        viz.load_session(tmp_path, 7, 2)
+    file(project, "behav", ses="ses-2").mkdir(parents=True)
+    with pytest.raises(ValueError, match="needs one folder.*ses-02_date-20261015 and ses-2"):
+        viz.load_session(project, 7, 2)
+
+
+def test_what_cannot_be_drawn_is_left_out_and_told(project):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    nap.TsdTensor(T, np.zeros((len(T), 2, 2))).save(file(project, "behav/data-stack.npz"))
+    nap.Tsd(T, np.exp(1j * T)).save(file(project, "behav/data-phase.npz"))
+    np.savez(file(project, "behav/data-table.npz"), counts=np.arange(3))
+    file(project, "behav/data-broken.npz").write_bytes(b"nothing")
+    file(project, "ephys/data-broken.nwb").write_bytes(b"nothing")
+    session, told = load_part(project)
+    assert set(session) == {"speed"}
+    for name in ("stack", "phase", "table", "broken.npz", "broken.nwb"):
+        assert name in told
+    assert "arrays, not a Pynapple object" in told and "np.abs" in told
+    assert "allow_pickle" not in told  # it would not help
+
+
+def test_files_with_pickled_text_need_consent(project):
+    arrays = {"t": T, "d": np.zeros((len(T), 1)), "start": [0], "end": [3]}
+    names = {"columns": np.array(["x"], dtype=object), "type": np.array(["TsdFrame"])}
+    np.savez(file(project, "behav/data-old.npz"), **arrays, **names)
+    session, told = load_part(project)
+    assert not session and "--allow-pickle" in told
+    assert list(load(project, allow_pickle=True)["old"].columns) == ["x"]
+
+
+def test_an_nwb_file_gives_each_of_its_objects(project):
+    from pynwb import NWBHDF5IO, NWBFile, TimeSeries
+
+    start = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    nwb = NWBFile(session_description="test", identifier="7", session_start_time=start)
+    for name in ("speed", "heading"):
+        series = TimeSeries(name=name, data=np.arange(300.0), unit="cm", timestamps=T)
+        nwb.add_acquisition(series)
+    with NWBHDF5IO(file(project, "behav/sub-007_ses-02.nwb"), "w") as stream:
+        stream.write(nwb)
+    session = load(project)
+    assert set(session) == {"speed", "heading"}
+    # The file stays open for as long as something reads from it.
+    np.testing.assert_array_equal(session["speed"].get(1, 1.02).d, [100, 101, 102])
+
+
+def test_a_movie_takes_its_times_and_its_pose(project):
+    movie = file(project, "behav/sub-007_ses-02_camera-top.mp4", tree="rawdata")
+    movie.touch()
+    session, told = load_part(project)
+    assert not session and "sub-007_ses-02_camera-top_data-times.npz" in told
+
+    frames = nap.Ts(T + 0.004)
+    frames.save(file(project, "behav/sub-007_ses-02_camera-top_data-times.npz"))
+    session = load(project)
+    assert set(session) == {"camera-top"}
+    assert session["camera-top"].path == movie and session["camera-top"].pose is None
+    np.testing.assert_array_equal(session["camera-top"].t, frames.t)
+
+    pose = nap.TsdFrame(frames.t, np.zeros((len(T), 2)), columns=["nose_x", "nose_y"])
+    pose.save(file(project, "behav/sub-007_ses-02_camera-top_data-poses.npz"))
+    session = load(project)
+    assert set(session) == {"camera-top"} and session["camera-top"].parts == ("nose",)
+
+    late = nap.TsdFrame(frames.t + 1, pose.d, columns=pose.columns)
+    late.save(file(project, "behav/sub-007_ses-02_camera-top_data-poses.npz"))
+    session, told = load_part(project)
+    assert set(session) == {"camera-top_times", "camera-top_poses"}
+    assert "matching timestamps" in told
+
+
+def test_a_joined_lfp_is_cut_and_put_on_the_clock_of_the_session(project):
+    path, samples = join(project)
+    lfp = load(project)["probe-A_lfp"]
+    assert isinstance(lfp, viz.Image) and lfp.unit == "counts"
+    np.testing.assert_array_equal(lfp.data.d, samples[400:])
+    # Beyond the last pulse, at 8 s, the clock goes on at the same rate.
+    np.testing.assert_allclose(lfp.data.t, 1.01 * np.arange(400, 1000) / RATE - 4, atol=1e-9)
+    assert isinstance(lfp.data.d, np.memmap)  # nothing is read before it is shown
+    assert list(lfp.data.metadata["contact_id"]) == IDS
+
+    other = viz.load_subject(project, 7)
+    assert list(other) == ["02"]  # a session needs a folder of its own
+    file(project, "ephys", ses="ses-01").mkdir(parents=True)
+    first = viz.load_session(project, 7, 1)["probe-A_lfp"].data
+    np.testing.assert_array_equal(first.d, samples[:400])
+    np.testing.assert_allclose(first.t[[0, -1]], [6.5, 6.5 + 1.01 * 3.99])
+
+
+def test_a_recording_without_the_session_adds_nothing(project):
+    join(project, ses=["01", "03"])
+    assert load(project) == {}
+
+
+@pytest.mark.parametrize(
+    "columns, reason",
+    [
+        ({"stop": [400, 1001]}, "samples 400 to 1001, but it has 1000"),
+        ({"ses": ["02", "2"]}, "2 rows for session 02"),
+        ({"rate": [None, None]}, "increasing times"),
+    ],
+)
+def test_a_wrong_table_of_sessions_leaves_out_the_lfp(project, columns, reason):
+    join(project, **columns)
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    session, told = load_part(project)
+    assert set(session) == {"speed"}
+    assert "joined/ProbeA/eeg.dat: " in told and reason in told
+
+
+def test_an_lfp_says_what_it_needs(project):
+    path, samples = join(project)
+    samples.ravel()[:-1].tofile(path / "eeg.dat")
+    assert "does not divide into the 6 channels" in load_part(project)[1]
+    (path / "probe.json").unlink()
+    (path / "sessions.csv").unlink()
+    assert "needs probe.json and sessions.csv" in load_part(project)[1]
+
+
+def test_two_recordings_of_a_probe_with_the_same_session_are_told(project):
+    join(project)
+    join(project, "again/ProbeA")
+    session, told = load_part(project)
+    assert set(session) == {"probe-A_lfp"} and "Another recording of probe-A" in told
+
+
+def test_contacts_follow_the_shanks_from_the_top(tmp_path):
+    path = tmp_path / "probe.json"
+    path.write_text(json.dumps(geometry()))
+    probe, contacts = read_probe(path, "probe-A")
+    assert list(probe.contact_ids) == FROM_THE_TOP and contacts == IDS
+    assert probe.shank_ids == ("2",) * 3 + ("10",) * 3
+    assert probe.positions[0] == (0, 40)
+
+    # Contacts need not be in the order of the channels, and may have no names.
+    channels = [5, 4, 3, 2, 1, 0]
+    path.write_text(json.dumps(geometry(device_channel_indices=channels)))
+    assert read_probe(path, "probe-A")[1] == IDS[::-1]
+    blank = {"contact_ids": [""] * 6, "shank_ids": [""] * 6}
+    path.write_text(json.dumps(geometry(device_channel_indices=channels, **blank)))
+    probe, contacts = read_probe(path, "probe-A")
+    assert contacts == list("012345") and set(probe.shank_ids) == {0}
+
+    for wrong in ({"device_channel_indices": [0] * 6}, {"si_units": "mm"}):
+        path.write_text(json.dumps(geometry(**wrong)))
+        with pytest.raises(ValueError):
+            read_probe(path, "probe-A")
+
+
+def test_units_link_to_the_probe_of_their_channel(project):
+    join(project)
+    save = units(nearest_channel=[2, 0, 5]).save
+    save(file(project, "ephys/data-units.npz"))  # there is only one probe
+    save(file(project, "ephys/probe-A_data-units.npz"))
+    save(file(project, "ephys/probe-B_data-units.npz"))  # not this one
+    units(depth=[1, 2, 3]).save(file(project, "ephys/data-plain.npz"))
+    session = load(project)
+    probe = session["probe-A_lfp"].probe
+    for name in ("units", "probe-A_units"):
+        assert session[name].probe is probe
+        assert list(session[name].data.metadata["peak_contact"]) == ["a3", "b2", "b3"]
+        assert list(session[name].data.index) == [3, 5, 8]
+    assert isinstance(session["probe-B_units"], nap.TsGroup)
+    assert isinstance(session["plain"], nap.TsGroup)
+
+    units(nearest_channel=[2, 0, 6]).save(file(project, "ephys/data-units.npz"))
+    session, told = load_part(project)
+    assert isinstance(session["units"], nap.TsGroup)
+    assert "from units to probe-A: nearest_channel" in told
+
+
+def test_a_subject_reads_a_session_when_asked(project, monkeypatch):
+    file(project, "behav", ses="ses-10").mkdir(parents=True)
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    read = []
+    original = viz.blueprint.load_session
+    monkeypatch.setattr(
+        viz.blueprint, "load_session", lambda *a, **k: read.append(a[2]) or original(*a, **k)
+    )
+    subject = viz.load_subject(project, 7)
+    assert list(subject) == ["02", "10"] and len(subject) == 2
+    assert 2 in subject and "ses-10" in subject and 3 not in subject
+    assert repr(subject) == "<sub-007 with sessions 02, 10>" and not read
+    assert subject[2] is subject["02"] and set(subject[2]) == {"speed"}
+    assert read == ["02"]
+    with pytest.raises(KeyError):
+        subject[3]
+
+
+def test_a_session_opens_with_its_rows_from_the_top_of_the_probe(project, offscreen):
+    join(project)
+    save = units(nearest_channel=[0, 1, 2]).save
+    save(file(project, "ephys/sub-007_ses-02_probe-A_data-units.npz"))
+    session = load(project)
+    with open_viewer(session, center=2, span=2) as v:
+        draw(v)
+        assert set(v.views) == {"probe-A_units", "probe-A_lfp", "probe-A"}
+        lfp, raster = v.views["probe-A_lfp"], v.views["probe-A_units"]
+        assert [IDS[i] for i in lfp.order] == FROM_THE_TOP
+        assert [raster.track.labels[i] for i in raster.order] == [8, 5, 3]
+
+    # Other settings keep the probe.
+    session["probe-A_lfp"] = viz.Traces(session["probe-A_lfp"], sort_by="contact_id")
+    session["probe-A_units"] = viz.Raster(session["probe-A_units"], color="gold")
+    assert session["probe-A_lfp"].unit == "counts"
+    with open_viewer(session, center=2, span=2) as v:
+        draw(v)
+        assert "probe-A" in v.views
+
+
+@pytest.fixture
+def shown(monkeypatch, project):
+    """What the command opens, from a folder inside of the project."""
+    shown = []
+    monkeypatch.setattr(cli, "show", lambda session, **window: shown.append((session, window)))
+    monkeypatch.setattr(cli, "run", lambda: shown.append("run"))
+    monkeypatch.chdir(file(project, "ephys"))
+    return shown
+
+
+def test_the_command_lists_subjects_and_sessions(project, shown, capsys):
+    file(project, "behav", ses="ses-10").mkdir(parents=True)
+    cli.main([])
+    assert capsys.readouterr().out == "sub-007\n"
+    cli.main(["7"])
+    assert capsys.readouterr().out == "ses-02\nses-10\n"
+    assert not shown
+
+
+def test_the_command_opens_a_session(project, shown, capsys):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    nap.Ts(T).save(file(project, "behav/data-licks.npz"))
+    np.savez(file(project, "behav/data-table.npz"), counts=np.arange(3))
+    assert cli.main(["7", "2"]) is None  # else a console script would exit with an error
+    (session, window), ran = shown
+    assert set(session) == {"speed", "licks"} and window == {} and ran == "run"
+    assert capsys.readouterr().err.startswith("viz: sub-007 ses-02_date-20261015 is shown")
+
+    shown.clear()
+    cli.main(["7", "2", "--window", "1", "2", "--only", "speed", "--project", str(project)])
+    (session, window), _ = shown
+    assert set(session) == {"speed"} and window == {"center": 1.5, "span": 1}
+
+
+@pytest.mark.parametrize(
+    "words, reason",
+    [
+        (["7", "3"], "Found: ses-02"),
+        (["7", "2", "--only", "lfp"], "There is no lfp. The session has: speed"),
+        (["7", "2", "--window", "2", "1"], "a start before its stop"),
+    ],
+)
+def test_the_command_explains_a_mistake(project, shown, capsys, words, reason):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    with pytest.raises(SystemExit) as stop:
+        cli.main(words)
+    assert reason in f"{stop.value} {capsys.readouterr().err}" and not shown
+
+
+def test_the_command_needs_a_project(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match="Pass --project"):
+        cli.main(["7", "2"])
