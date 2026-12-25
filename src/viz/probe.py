@@ -25,6 +25,7 @@ class Probe:
 
     Supply one unique contact ID and (x, y) position in µm per contact.
     Shank IDs default to zero. Larger y coordinates appear higher on the map.
+    Pass `shanks`, the IDs of all shanks in their order, to also show those without contacts.
     Inputs are copied into immutable tuples so figures can safely share a probe.
     """
 
@@ -32,6 +33,7 @@ class Probe:
     contact_ids: tuple
     positions: tuple
     shank_ids: tuple | None = None
+    shanks: tuple | None = None
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
@@ -47,21 +49,28 @@ class Probe:
             raise ValueError("Supply one shank ID per contact")
         if len(set(zip(shanks, *xy.T))) != len(ids):
             raise ValueError("Contact positions must be distinct within each shank")
+        used = tuple(dict.fromkeys(shanks))
+        every = used if self.shanks is None else _ids(self.shanks, "shank")
+        if len(set(every)) != len(every) or not set(used) <= set(every):
+            raise ValueError("Supply every shank ID once, also those of all contacts")
         object.__setattr__(self, "contact_ids", ids)
         object.__setattr__(self, "positions", tuple(map(tuple, xy.tolist())))
         object.__setattr__(self, "shank_ids", shanks)
+        object.__setattr__(self, "shanks", every)
 
 
 class ProbeSelection:
     """Index all panels by original source position, independent of display order."""
 
-    def __init__(self, probe):
+    def __init__(self, probe, number=1):
         self.probe = probe
+        self.number = number  # of the probe in the figure, from 1, which gives it its colors
         self.lookup = {key: i for i, key in enumerate(probe.contact_ids)}
         self.xy = np.asarray(probe.positions)
         shanks = np.asarray(probe.shank_ids, dtype=object)
+        # Those with contacts. The probe also knows the others.
         self.shanks = {
-            key: np.flatnonzero(shanks == key) for key in dict.fromkeys(probe.shank_ids)
+            key: np.flatnonzero(shanks == key) for key in probe.shanks if key in probe.shank_ids
         }
         self.rows = np.empty(len(self.lookup), dtype=np.intp)
         for indices in self.shanks.values():
@@ -121,13 +130,18 @@ class ProbeSelection:
         ids = self.probe.contact_ids
         # With the labels of the whole probe, a shank has one color in every panel.
         track.fields[field] = Field(field, [ids[i] for i in sites], labels=ids)
-        track.fields["shank"] = Field("shank", shanks, labels=tuple(self.shanks))
+        track.fields["shank"] = self.shank_field(shanks)
         # A depth has one color as well, whichever contacts an input has.
         for key, values, places in zip(("x_um", "y_um"), self.xy[sites].T, self.xy.T):
             ends = places.min().item(), places.max().item()
             track.fields[key] = Field(key, metadata.get(key, values), "µm", ends=ends)
         self.contacts[track.name] = sites
         self.targets.add(track.name)
+
+    def shank_field(self, values):
+        """A field of shank IDs, in shades of the color of the probe."""
+        cmap = f"probe{(self.number - 1) % 4 + 1}"
+        return Field("shank", values, labels=self.probe.shanks, cmap=cmap)
 
     @property
     def lit(self):

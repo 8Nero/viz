@@ -5,7 +5,7 @@ import random
 
 import pytest
 
-from viz.layout import RULER, Shape, Tree, band_height, parse, probe_width
+from viz.layout import RULER, Shape, Tree, band_height, parse, probe_height, probe_width
 
 SIZE = 1280, 770
 
@@ -16,7 +16,9 @@ def shapes(text):
         "cam": lambda: Shape("picture"),
         "trials": lambda: Shape("time", height=band_height()),
         "licks": lambda: Shape("time", height=36),
-        "probe": lambda: Shape("probe", width=probe_width(1), follows=("lfp", "units")),
+        "probe": lambda: Shape(
+            "probe", width=probe_width(1), height=probe_height(1), follows=("lfp", "units")
+        ),
     }
     kinds = {
         name: next((k for k in known if name.startswith(k)), None) for name in text.split()
@@ -87,7 +89,7 @@ def test_default_shares():
     assert slim["cam1"][3] == pytest.approx((770 - 26 - 36 - 4 - RULER) * 0.4, abs=1)
     # The same rule holds for a layout without numbers.
     assert rects(laid("cam lfp units", ("cam", ["lfp", "units"]))) == beside
-    assert [probe_width(n) for n in (1, 4, 8)] == [96, 200, 280]
+    assert [probe_width(n) for n in (1, 4, 8)] == [104, 260, 320]
     assert [band_height(n) for n in (1, 3, 100)] == [26, 70, 400]
 
 
@@ -159,7 +161,7 @@ def test_a_probe_opens_beside_the_views_that_follow_it():
     tree = laid("cam probe trials lfp units", ("cam", ["trials", "lfp", "units"]))
     tree.show("probe")
     assert tree.format() == '("cam", "probe", ["trials", "lfp", "units"])'
-    assert check(tree).views["probe"][2] == 96
+    assert check(tree).views["probe"][2] == 104
     tree = laid("cam probeA probeB x lfp", [("x", "cam"), "lfp"])
     tree.show("probeA")
     tree.show("probeB")
@@ -274,7 +276,7 @@ def test_borders_of_groups():
     # Probes in one column share its width.
     tree = laid("probeA probeB lfp")
     tree.resize(border(tree, "probeB", "lfp"), 24)
-    assert {rects(tree)[name][2] for name in ("probeA", "probeB")} == {120}
+    assert {rects(tree)[name][2] for name in ("probeA", "probeB")} == {128}
     # Fixed views that fill a column divide it by share.
     tree = laid("trials licks")
     tree.resize(border(tree, "trials", "licks"), 200)
@@ -363,7 +365,7 @@ def test_parse_says_what_is_wrong(spec, message):
 @pytest.mark.parametrize("seed", range(12))
 def test_random_arrangements(seed):
     rng = random.Random(seed)
-    tree = laid("cam1 cam2 cam3 probeA probeB trials runs licks lfp units speed theta")
+    tree = laid("cam1 cam2 probeA probeB probeC trials runs licks lfp units speed theta")
     tree.views["runs"].height = band_height(4)
     sizes = [(1280, 770), (1921, 1043), (3840, 2050), (640, 401), (300, 260)]
     done = dict.fromkeys(("insert", "remove", "show", "swap", "resize", "drop"), 0)
@@ -413,6 +415,8 @@ def test_random_arrangements(seed):
             assert 0 <= x and 0 <= y and x + w <= size[0] and y + h <= size[1]
             if spot.side != "middle":
                 tree.insert(name, spot.target, spot.side)
+                if name.startswith("probe") and h > 4:
+                    assert tree.rects(*size).views[name] == spot.rect
             elif name in shown:
                 tree.swap(name, spot.target)
         else:
@@ -426,3 +430,77 @@ def test_random_arrangements(seed):
         if size[0] > 1900:  # room for all of them, whatever the arrangement
             assert min(min(rect[2:]) for rect in placed.views.values()) >= 20
     assert min(done.values()) > 0
+
+
+def test_a_probe_stands_beside_other_views_and_lies_above_or_below_them():
+    tree = laid("probe lfp units", ("probe", ["lfp", "units"]))
+    assert check(tree).views["probe"][2:] == (104, SIZE[1])
+    tree.resize(border(tree, "probe", "lfp"), 40)
+    assert tree.format() == '("probe:144", ["lfp", "units"])'
+    # The place where it would go is as high as it will be there.
+    lies = probe_height(1)
+    assert tree.drop(400, 5, "probe").rect[3] == lies
+    before = rects(tree)
+    tree.insert("probe", None, "top")
+    assert tree.format() == '["probe", "lfp", "units"]'  # without the pixels of its width
+    now = check(tree).views
+    assert now["probe"] == (0, 0, SIZE[0], lies)
+    assert now["lfp"][3] == pytest.approx(before["lfp"][3] - (lies + 1) / 2, abs=1)
+    tree.resize(border(tree, "probe", "lfp"), 30)
+    assert rects(tree)["probe"][3] == lies + 30
+    assert tree.format().startswith(f'["probe:{lies + 30}", ')
+    tree.insert("probe", "units", "bottom")
+    assert rects(tree)["probe"][3] == lies + 30  # it still lies, so it keeps them
+    tree = laid("probe lfp units cam", ["cam", ("probe:144", ["lfp", "units"])])
+    tree.swap("probe", "lfp")
+    assert "probe:" not in tree.format()
+    # The size of the other direction does not count, and comes back with it.
+    tree = laid("probe lfp cam", ["cam", ("probe:300", "lfp")])
+    tree.remove("lfp")
+    assert tree.format() == '["cam", "probe"]' and rects(tree)["probe"][3] == lies
+    tree.show("lfp")
+    assert tree.format() == '["cam", ("probe:300", "lfp")]'
+
+
+def test_stacked_probes_beside_other_views_share_their_height():
+    tree = laid("probeA probeB probeC lfp")
+    wide = [rects(tree)[name][2] for name in ("probeA", "probeB", "probeC")]
+    tree.resize(border(tree, "probeC", "lfp"), 200)
+    assert tree.format() == '(["probeA:304", "probeB:304", "probeC:304"], "lfp")'
+    before = rects(tree)
+    tree.resize(border(tree, "probeA", "probeB"), -100)
+    after = check(tree).views
+    assert after["probeA"][3] == before["probeA"][3] - 100
+    assert after["probeC"] == before["probeC"] and after["lfp"] == before["lfp"]
+    assert tree.pixels == {} and ', "probeA:304"' in tree.format()  # as shares, not as pixels
+    again = laid("probeA probeB probeC lfp", ast.literal_eval(tree.format()))
+    assert rects(again) == after
+    # One more takes its part of the column, as the preview says.
+    tree = laid("probeA probeB lfp", ("probeA", "lfp"))
+    x, y, w, h = rects(tree)["probeA"]
+    drop = tree.drop(x + w / 2, y + h - 40, "probeB")
+    tree.insert("probeB", *drop[:2])
+    assert (
+        abs(rects(tree)["probeB"][3] - drop.rect[3]) <= 1
+        and rects(tree)["probeB"][2] == wide[0]
+    )
+    # Carried to the top it lies, with a height of its own.
+    tree.resize(border(tree, "probeB", "lfp"), 200)
+    assert tree.drop(400, 5, "probeA").rect[3] == probe_height(1)
+    tree.insert("probeA", None, "top")
+    assert rects(tree)["probeA"][3] == probe_height(1)
+    assert tree.format() == '["probeA", ("probeB:304", "lfp")]'
+
+
+def test_a_pair_among_stacked_probes_keeps_the_heights_in_the_code():
+    code = (["probeA", ("probeB", "probeC")], "lfp")
+    tree = laid("probeA probeB probeC lfp", code)
+    tree.resize(border(tree, "probeA", "probeB"), -200)
+    again = laid("probeA probeB probeC lfp", ast.literal_eval(tree.format()))
+    assert rects(again) == rects(tree) != rects(laid("probeA probeB probeC lfp", code))
+
+
+def test_a_probe_in_a_row_asks_for_no_height():
+    tree = laid("cam probe licks lfp", [("cam", "probe", "licks"), "lfp"])
+    alone = laid("cam licks lfp", [("cam", "licks"), "lfp"])
+    assert check(tree).views["probe"][3] == check(alone).views["cam"][3]

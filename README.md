@@ -4,7 +4,7 @@ Explore Pynapple signals, events, intervals and timestamped videos in one fastpl
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/viewer-light.png">
-  <img src="docs/images/viewer-dark.png" alt="A figure-eight path above a speed trace with colored bands, six stacked signals, spikes of twelve units and single events, all at one amber cursor">
+  <img src="docs/images/viewer-dark.png" alt="A figure-eight path above a speed trace with colored bands, six stacked signals, spikes of twelve units and single events, all at one cursor">
 </picture>
 
 ## Install

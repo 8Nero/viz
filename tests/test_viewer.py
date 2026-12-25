@@ -1086,7 +1086,7 @@ def test_settings_of_a_failed_source_apply_once_it_works(failing, caplog, monkey
     viewer.seek(20)
     draw(viewer)
     assert viewer.error is None and bad.graphic.visible
-    assert bad.primary.color == viewer.palette.event
+    assert bad.primary.color == viewer.palette.stack
     assert bad.graphic.thickness == 3 * viewer.views["good"].graphic.thickness
     assert bad.scale.locked and bad.scale.center + bad.scale.spacing / 2 == 9
 
@@ -1138,7 +1138,7 @@ def test_settings_of_a_movie_that_did_not_open_apply_once_it_does(
         viewer.seek(60)
         draw(viewer)
         assert viewer.error is None and camera.points.visible and not camera.connections.visible
-        assert dots(viewer, camera)[1]["nose"] == rgb(viewer.palette.event)
+        assert dots(viewer, camera)[1]["nose"] == rgb(viewer.palette.stack)
         left, top, width, height = camera.subplot.viewport.rect
         assert seen(viewer, left + width / 2, top + height / 2) == [120, 120, 120]
 
@@ -1408,22 +1408,24 @@ def dots(viewer, camera):
 
 
 def test_the_inspector_of_a_video_follows_its_frames(tracked):
-    v, _, requests = tracked
+    v, camera, requests = tracked
     for center, frame, paw, nose in (
-        (0.5, "none", "paw", "nose"),
-        (1, "0 of 3", "paw 2 5", "nose 8 3"),
-        (1.9, "1 of 3", "paw", "nose 8 4"),
-        (2, "2 of 3", "paw 3 7", "nose 9 2"),
-        (2.5, "none", "paw", "nose"),
+        (0.5, None, "paw", "nose"),
+        (1, 0, "paw 2 5", "nose 8 3"),
+        (1.9, 1, "paw", "nose 8 4"),
+        (2, 2, "paw 3 7", "nose 9 2"),
+        (2.5, None, "paw", "nose"),
     ):
         v.seek(center)
         draw(v)
         lines = written(v)
-        assert f"Frame {frame}" in lines and paw in lines and nose in lines, center
+        assert paw in lines and nose in lines, center
+        assert camera.graphic.visible == (frame is not None), center
+        assert frame in (None, camera.index), center
     assert requests == [0, 1, 2]
 
 
-def test_the_inspector_names_the_frame_whose_points_it_lists(tracked):
+def test_the_inspector_lists_the_points_of_the_frame_on_display(tracked):
     v, camera, _ = tracked
     reader = asyncvideo.AsyncVideoReader()
     reader.instant = False
@@ -1434,8 +1436,8 @@ def test_the_inspector_names_the_frame_whose_points_it_lists(tracked):
     assert camera.graphic.visible and camera.index == 0
     reader.futures[2].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
     draw(v)
-    assert {"Frame 2 of 3", "paw 3 7"} <= set(written(v))
-    assert {"Frame 0 of 3", "paw 2 5"} <= set(waiting)
+    assert camera.index == 2 and "paw 3 7" in written(v)
+    assert "paw 2 5" in waiting
 
 
 def test_brightness_and_contrast_change_the_picture_alone(rgb_camera, widgets):
@@ -1519,7 +1521,7 @@ def test_the_table_of_a_video_keeps_the_positions_of_hidden_points(tracked, widg
 
 def test_points_take_one_color_or_one_each_or_a_body_part_its_own(tracked, widgets):
     v, camera, requests = tracked
-    window, chosen = v.window, rgb(v.palette.event)
+    window, chosen = v.window, rgb(v.palette.stack)
     _, each = dots(v, camera)
     assert each["paw"] != each["nose"]
     menu(v, widgets, "source", "item0")
@@ -1547,7 +1549,8 @@ def test_one_color_for_all_points_is_the_one_that_its_line_shows(tracked, widget
     (_, top), (right, bottom) = widgets["item0"]
     offered = seen(v, right - 26, (top + bottom) / 2)
     menu(v, widgets, "item0")
-    assert dots(v, camera)[1] == {"paw": offered, "nose": offered}
+    for color in dots(v, camera)[1].values():
+        np.testing.assert_allclose(color, offered, atol=1)  # ImGui rounds in linear light
 
 
 def test_a_body_part_is_selected_in_the_picture_or_in_the_table(tracked, widgets):
@@ -1808,7 +1811,6 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
             """Count the pixels as bright as a scale bar in a plot's bottom-right corner."""
             left, top, width, height = (round(v) for v in panel.subplot.viewport.rect)
             corner = np.asarray(canvas.draw())[top + height - 50 : top + height]
-            # A selected interval's amber outline also has a bright red channel.
             pixels = corner[:, left + width - 120 : left + width, :3]
             return np.count_nonzero(np.all(pixels > 215, axis=2))
 
@@ -1910,7 +1912,7 @@ def test_an_overlay_is_added_hidden_and_recolored_without_seeking(widgets):
         menu(v, widgets, "eye filtered")
         assert not layer.graphic.visible
         menu(v, widgets, "layer filtered", "swatch1")
-        assert layer.color == v.palette.event
+        assert layer.color == v.palette.stack
         menu(v, widgets, "eye filtered")
         assert layer.graphic.visible
         assert v.loader.loaded is loaded and (v.center, v.span) == (1, 2)

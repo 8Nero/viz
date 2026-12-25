@@ -114,9 +114,9 @@ def test_each_column_has_a_ruler_with_a_scale_of_its_own_width(session):
     v._scrub(55)
     left, top, width, _ = v.placed.views["speed"]
     row = np.asarray(v.figure.canvas.draw())[top + 50, :, :3]
-    amber = np.flatnonzero((row == rgb(v.palette.accent)).all(axis=1))
-    assert amber[:2].tolist() == [left + width - 2, left + width - 1]
-    assert len(amber) == 4 and amber[3] == 1279
+    cursor = np.flatnonzero((row == rgb(v.palette.bright)).all(axis=1))
+    assert cursor[:2].tolist() == [left + width - 2, left + width - 1]
+    assert len(cursor) == 4 and cursor[3] == 1279
 
 
 def test_a_typed_time_is_exact_and_a_click_brings_a_lost_cursor_back(widgets):
@@ -517,3 +517,23 @@ def test_words_in_front_of_the_rulers_leave_the_time_of_the_cursor_in_sight(
                 assert 0 <= left and left + width <= 1280
                 clear = left + width <= at or at + size <= left
                 assert clear or y + height <= top or top + 18 <= y
+
+
+def test_pointing_at_a_row_of_the_session_does_not_shorten_its_name(monkeypatch):
+    names = "reward_periods", "left_paw_position", "speed"
+    laps, t = nap.IntervalSet([5, 40], [30, 60]), np.arange(0, 100, 0.05)
+    frame = nap.TsdFrame(t, np.zeros((len(t), 2)), columns=["x", "y"])
+    given = dict(zip(names, (laps, frame, nap.Tsd(t, np.sin(t)))))
+    with open_viewer(given, center=50, span=10) as v:
+        strike(v, "d")
+        said, fit = [], viz.timeline.fit
+        monkeypatch.setattr(viz.timeline, "fit", lambda *a: said.append(fit(*a)) or said[-1])
+        for i, name in enumerate(names):
+            point(v, 40, v.controls.timeline.top + 6 + viz.timeline.ROW * (i + 0.5))
+            draw(v)
+            assert name in said[-6:], said
+        assert "Tsd" in said[-6:]  # a short name leaves room for the type
+        lane = v.controls.timeline
+        point(v, lane._x(20), lane.top + 6 + viz.timeline.ROW / 2)  # on the first interval
+        draw(v)
+        assert names[0] in said[-6:], said

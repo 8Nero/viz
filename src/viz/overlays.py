@@ -58,8 +58,8 @@ def on_screen(subplot, points):
     )
 
 
-def marker(draw, point, colors, ink):
-    draw.add_circle_filled(point, 5, u32(colors.surface))
+def marker(draw, point, ink, edge):
+    draw.add_circle_filled(point, 5, u32(edge))
     draw.add_circle_filled(point, 3.5, u32(ink))
 
 
@@ -256,7 +256,7 @@ def row_names(draw, panel, pointed):
     draw.pop_clip_rect()
 
 
-def sample_dots(draw, panel, window, t, row, ink):
+def sample_dots(draw, panel, window, t, row, ink, edge):
     """Mark the loaded sample next to t on each line of a row."""
     left, top, width, height = panel.subplot.viewport.rect
     dy, first = panel.row_height, panel.lane[0]
@@ -267,7 +267,7 @@ def sample_dots(draw, panel, window, t, row, ink):
         else:  # a line over an image
             scale, middle = layer.scale, first + dy / 2
         point = panel.x(time, window), scale.screen_y(value, middle, dy)
-        marker(draw, point, panel.colors, ink)
+        marker(draw, point, ink, edge)
     draw.pop_clip_rect()
 
 
@@ -317,7 +317,7 @@ def timeline(panels, window, epoch, span, pointer, hovered, axes):
                 # would hide a spike or a short epoch.
                 bottom = top + height - max(2, panel.strips)
                 draw_rule(draw, top, bottom, x - 1, u32(colors.surface), width=4)
-            rule(x, u32(colors.accent), 2)
+            rule(x, u32(colors.bright), 2)
             if panel.track.kind == "events":
                 panel.primary.over_cursor(draw, window.time, x)
         if panel.track.kind == "events":

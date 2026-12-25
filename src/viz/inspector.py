@@ -21,8 +21,8 @@ from .theme import u32
 from .widgets import HEIGHT, NAME, fit, text_width
 
 TITLE = 17.6  # font size of the name on top
-WIDTH = 276  # until the user drags the border
-NARROW, WIDE = 248, 620
+WIDTH = 288  # until the user drags the border
+NARROW, WIDE = 256, 620
 LABEL = 78  # room for the word in front of a control
 SIZES = 0.25, 4.0  # how far a drag changes the size of a mark
 LINE = 31  # from one control to the next
@@ -209,9 +209,14 @@ class Inspector(ImguiWindow):
     def _describe(self, view):
         """A function for the first line, which a video completes later, and the second line."""
         if view in self.viewer.probe_views:
-            shanks = counted(len(view.link.shanks), "shank")
-            text = f"{counted(view.count, view.noun)}, {shanks}"
-            return lambda: text, ""
+            shanks = counted(len(view.link.probe.shanks), "shank")
+
+            def about():
+                kept, text = view.link.selected.sum(), counted(view.count, view.noun)
+                text = text if kept == view.count else f"{grouped(int(kept))} of {text}"
+                return f"{text}, {shanks}"
+
+            return about, ""
         if view not in self.viewer.panels:
             times = view.video.t
             rate = _rate(times)
@@ -221,7 +226,7 @@ class Inspector(ImguiWindow):
                 known = [rate and _hertz(rate), size and "{} × {}".format(*size)]
                 return ", ".join(filter(None, known))
 
-            return about, _extent(times[0], times[-1], place="on disk")
+            return about, _extent(times[0], times[-1])
         track, place = view.track, ""
         source, support = track.source, track.support
         epochs = len(support)
@@ -447,7 +452,8 @@ class Inspector(ImguiWindow):
         counts = self._counts(view.primary.data, ends, view.track.shares, turns)
         rule = view.chosen
         left, room = w.between(limits, ends, x, width)
-        colors = paint.at(np.linspace(*limits, 48))
+        middles = (np.arange(48) + 0.5) / 48  # of the steps of the strip
+        colors = paint.at(limits[0] + (limits[1] - limits[0]) * middles)
         w.strip([u32(color) for color in colors], left, y + 11, room, 4)
         new = w.spread("Range", "spread", counts, ends, limits, x, y, width, handles=not turns)
         if new != limits:
@@ -828,14 +834,8 @@ class Inspector(ImguiWindow):
             self.viewer._select_probe(link, link.selected, link.step, link.targets ^ {name})
 
     def _contacts(self, view):
-        """A probe: how many contacts are kept and have rows on show, and what follows."""
+        """A probe: which contacts are kept, and what follows it."""
         w, viewer, link = self.w, self.viewer, view.link
-        x, y, _ = self._row("Contacts")
-        kept, text = int(link.selected.sum()), f"of {grouped(view.count)}"
-        if view.shown_count < kept:
-            text = f"shown of {grouped(kept)} kept"
-        with w.font(size=NAME):
-            w.text(x, y, f"{grouped(view.shown_count)} {text}", self.ui.colors.text)
         if len(link.shanks) > 1:
             x, y, width = self._row("Shanks")
             step = min(34, width / len(link.shanks))
@@ -919,13 +919,7 @@ class Inspector(ImguiWindow):
             self.open(owner)
 
     def _camera(self, view):
-        """A video: which frame it is, its picture and the body parts on it."""
-        x, y, _ = self._row("Frame")
-        text = "none"
-        if view.graphic is not None and view.graphic.visible:
-            text = f"{grouped(view.index)} of {grouped(len(view.video.t))}"
-        with self.w.font(size=NAME):
-            self.w.text(x, y, text, self.ui.colors.text)
+        """A video: its picture and the body parts on it."""
         self._color(view)
         self._sizes(view)
         if view.points is None:

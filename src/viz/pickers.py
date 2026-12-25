@@ -327,7 +327,7 @@ class _Colors(_Popup):
             chosen = (None,)
         if imgui.is_item_hovered():
             shown = (None,)
-        for i, color in enumerate((colors.trace, colors.event, *colors.labels, colors.stack)):
+        for i, color in enumerate((colors.trace, colors.stack, *colors.labels)):
             left = x + 58 + 22 * i
             clicked, hot = w.target(color, f"swatch{i}", left - 3, y + 20, 22)
             w.rect(left, y + 12, 16, 16, color, 3)

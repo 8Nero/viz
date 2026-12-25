@@ -126,7 +126,7 @@ A sample `i` of `eeg.dat` is at `sync(i / rate) + offset` in the session, where 
 
 ## Controls
 
-Each input has a view with its name at the top left. The amber line in the time plots is the cursor. A ruler below each column of time plots tells its time, and the bar at the bottom shows where the window lies in the session.
+Each input has a view with its name at the top left. The strong line through the time plots is the cursor. A ruler below each column of time plots tells its time in yellow, and the bar at the bottom shows where the window lies in the session.
 
 ### Pointer
 
@@ -147,7 +147,7 @@ Each input has a view with its name at the top left. The amber line in the time 
 
 Within 6 pixels, a click takes the cursor exactly to an event, a spike of the pointed unit or the end of an interval. On a [path](#paths) it goes to the time of the nearest sample. The spikes of a selected unit in view also lie on every path.
 
-**Ruler.** Drag it to move the cursor in a window that holds still. Click the amber time to type an exact one, then press Enter. If the cursor is out of view, its time waits at that edge with an arrow, and a click goes there.
+**Ruler.** Drag it to move the cursor in a window that holds still. Click the yellow time to type an exact one, then press Enter. If the cursor is out of view, its time waits at that edge with an arrow, and a click goes there.
 
 **Bar.** From left to right it has play, the previous and the next step with what **←** and **→** step through, the [session](#the-session), the playback speed, the session rows and [Find](#find). A click on the session goes to that time. The box is the window. Drag it to move the window together with the cursor. Each click on the speed takes the next one of 0.25×, 0.5×, 1×, 2× and 4×. While a loop is on, its icon turns it off.
 
@@ -179,7 +179,7 @@ Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever
 
 ### The session
 
-Press **D** or click the arrow in the bar. Each input has a row with its own timestamps from start to end: samples and frames as bars with their gaps, intervals in their colors and events one by one. Where events crowd, height is how many. A [probe](#shared-probes) has no times and names the views that follow it. The rows take at most half of the window, and the rest scrolls.
+Press **D** or click the arrow in the bar. Each input has a row with its own timestamps from start to end: samples and frames as bars with their gaps, intervals in their colors and events one by one. Where events crowd, height is how many. A [probe](#shared-probes) has no times, so its row stays empty. The rows take at most half of the window, and the rest scrolls.
 
 ![The session open below the plots, with one row for each of six inputs. The pointer reads an interval, and two rows are pinned.](images/session.png)
 
@@ -243,7 +243,7 @@ The code leaves out the time, the pan and zoom of pictures and the settings of l
 
 ## Arrange the views
 
-One or two pictures, which are videos and paths, begin at the left of the time plots, and three or more above them. Events and interval sets have thin rows. A probe lies directly left of the time plots, and the other views share what is left.
+One or two pictures, which are videos and paths, begin at the left of the time plots, and three or more above them. Events and interval sets have thin rows. A probe stands directly left of the time plots, and the other views share what is left. Put above or below other views it [lies on its side](#shared-probes).
 
 Drag a view by its name. An outline and a few words tell where it would go. **Esc** cancels the drag.
 
@@ -300,7 +300,7 @@ viewer.add_layer("licks", source="trials")
 viewer.group_intervals("trials", "choice")
 ```
 
-![Raw and filtered traces above lick ticks, with aligned green and orange trial bands and one cursor](images/layers.png)
+![Raw and filtered traces above lick ticks, with aligned teal and orange trial bands and one cursor](images/layers.png)
 
 The two lines keep their own sample times and share one value scale. The gap comes from their time support. In the inspector of **raw**, the eye beside **trials** hides the bands there and keeps them on **licks**. Click the name **trials** to go on to its own inspector, where the eye beside a label [filters those trials](#interval-labels-and-lengths) everywhere.
 
@@ -323,7 +323,7 @@ The first interval set also shades the other time plots faintly behind their dat
 
 ## Shared probes
 
-Use one `viz.Probe` for all views on the same physical probe. Supply recorded contact IDs, their positions in µm and the ID of each shank. Each row of `xy_um` is an (x, y) pair. Higher y appears toward the top. Omit `shank_ids` for a single shank.
+Use one `viz.Probe` for all views on the same physical probe. Supply recorded contact IDs, their positions in µm and the ID of each shank. Each row of `xy_um` is an (x, y) pair. Higher y appears toward the top. Omit `shank_ids` for a single shank. If some shanks have no contacts, pass the IDs of all of them in their order, such as `shanks=range(4)`, to see those as well.
 
 ```python
 probe = viz.Probe("Probe A", contact_ids=ids, positions=xy_um, shank_ids=shanks)
@@ -344,15 +344,16 @@ viewer.set_color("Units", by="shank")
 
 Use unique integer or string contact IDs across the whole probe. Match the ID types exactly. Supplied shanks must agree with the contacts. Both views get the fields **shank**, **x_um** and **y_um** for sorting and coloring, and **shank** has the same colors in all of them.
 
-![A probe with four shanks beside the LFP traces and the raster. The contact of the selected unit is white.](images/linked-probe.png)
+![A probe with four shanks beside the LFP traces and the raster, each shank in its own shade of blue. The contact of the selected unit is white.](images/linked-probe.png)
 
 Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `inspect` and layouts take that name. It must differ from the names of the inputs. In the [four-shank example](../examples/linked_probe.py), 384 channels are stored in shuffled order. Both views use shank colors and depth order to show the same traveling burst.
 
 - **Drag a box** to keep its contacts in every view that follows. **Esc** cancels the box. An empty one or a double-click brings all contacts back.
-- **Click the number below a shank** to keep only that shank. Shift-click adds or drops it. A second click brings all back.
+- **Click the number at the tip of a shank** to keep only that shank. Shift-click adds or drops it. A second click brings all back.
 - **Click a contact** to select it and its row in the other views, or the first of several units on it. Selecting a channel or a unit marks its contact in turn. Hovering highlights the contact and all of its rows without a click. The selection is dropped once its contact or row is left out.
-- **Colors.** A contact has the color of its row in the first view that follows, or of its depth if none does. Bright contacts have rows on show, dimmer ones are kept but stepped over, and the faintest are left out. **Color** in the inspector, or `viewer.set_color("Probe A", by="y_um")`, chooses something else.
-- **Every** in the inspector shows every nth depth row from the lowest selected row on each shank. The raster keeps all units in the selection. **Contacts** tells how many have rows on show and how many are kept.
+- **On its side.** The depth goes along the longer side of the view. Drag the name of the probe to the top or bottom edge of the window, or pass a layout such as `["Probe A", "LFP", "Units"]`, and the probe lies in a [low row](images/probe-on-its-side.png) with its tips at the left.
+- **Colors.** The rows of the first probe are blue, those of the second one ochre, then teal and purple. Colored by **shank** they have shades of that color, from the first shank to the last. A contact has the color of its row in the first view that follows, or of its depth if none does. Bright contacts have rows on show, dimmer ones are kept but stepped over, and the faintest are left out. **Color** in the inspector, or `viewer.set_color("Probe A", by="y_um")`, chooses something else.
+- **Every** in the inspector shows every nth depth row from the lowest selected row on each shank. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.
 - **Views that follow it** lists the linked views. Turn one off to keep its current rows. Hiding a channel by hand turns it off too, while the units go on following.
 - A view without any rows left stays in place and stops its data reads. Paths keep their X and Y columns.
 
@@ -386,7 +387,7 @@ viewer.set_color("units")                                  # viz decides again
 | Probe | The colors of its rows, else `"y_um"` | `"shank"`, `"x_um"` or `"y_um"` |
 
 - Without `cmap`, the values decide: separate colors for labels, coolwarm for values around zero, inferno for probabilities, viridis for other numbers and a cyclic map for angles. An input is an angle if its unit is `rad` or `deg`, and a metadata field if its name says so, such as `preferred_direction` or `phase_deg`. The colors of an angle span one turn unless you pass `limits`.
-- `cmap` takes a name such as `"viridis"`, `"viridis_r"` or `"colorbrewer:set2"`, a list of colors or a `cmap.Colormap`. `"viz"` holds the label colors of the theme.
+- `cmap` takes a name such as `"viridis"`, `"viridis_r"` or `"colorbrewer:set2"`, a list of colors or a `cmap.Colormap`. `"viz"` holds the label colors of the theme, and `"probe1"` to `"probe4"` the shades for the shanks of a [probe](#shared-probes).
 - `limits` are the values at the ends of the map. Values beyond them take the color at the end, and a cyclic map starts over there. Without limits a field spans all of its values, or for lengths all but the longest 3%. An image or a line colored by its values spans the first window that has any.
 - Fields with the same labels give them the same colors in every input, until you choose others for one of them. A field whose labels are all [states](#probabilities) has the colors of these states.
 - A dict colors only what it names, whatever the others follow. Its keys are columns, units, body parts or the labels of intervals. With `by="region"` they are the labels of that field. `None` takes a color back.

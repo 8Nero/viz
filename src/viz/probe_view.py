@@ -1,5 +1,6 @@
 """A probe as a view: its contacts in depth, shanks side by side, in the colors of their rows."""
 
+import math
 from collections import namedtuple
 from copy import copy
 
@@ -9,6 +10,7 @@ from imgui_bundle import imgui
 from .coloring import ROWS, Paint, check_paint
 from .fields import Field
 from .legends import TOOLS_WIDTH
+from .scales import tick_step
 from .theme import pack, rgba, u32, veil
 from .views import Hover, View
 from .widgets import FONT_SIZE, fit, text_width
@@ -16,10 +18,16 @@ from .widgets import FONT_SIZE, fit, text_width
 DEPTH = "y_um"  # what the colors follow without rows to take them from
 LARGEST = 12  # pixels of a contact where there is room
 SHARES = 0.2, 0.5, 0.95  # opacity of a contact left out, of one stepped over and of a shown one
+COLUMN = 3  # µm across within which contacts at different depths lie in one column
+# Pixels that a shank goes on above its highest contact, below its lowest one, and to its tip.
+TOP, SHOULDER, TIP = 12, 10, 26
+# Pixels for the depth scale, beside a probe that stands and below one that lies.
+SIDE, BELOW = 42, 24
 
-# Middle and size of the contacts in pixels, the middle and the half width of the shanks, and
-# the lowest and highest pixel row with a contact.
-Places = namedtuple("Places", "x y wide high shanks half top bottom")
+# On the canvas: the middles of the contacts, their size, the middle and half the width of each
+# shank, also of those without contacts, how far their numbers go on from the tip, where the
+# highest and the lowest contact are, the pixels per µm, and whether the probe lies on its side.
+Places = namedtuple("Places", "x y wide high shanks half named highest lowest scale lies")
 
 
 class ProbeView(View):
@@ -38,8 +46,11 @@ class ProbeView(View):
         self._last = None  # the places of the last draw and the rectangle that they are for
         self._measure()
         probe, (x, y) = link.probe, link.xy.T
-        shank = Field("shank", probe.shank_ids, labels=tuple(link.shanks))
-        geometry = shank, Field("x_um", x, "µm"), Field(DEPTH, y, "µm")
+        geometry = (
+            link.shank_field(probe.shank_ids),
+            Field("x_um", x, "µm"),
+            Field(DEPTH, y, "µm"),
+        )
         self.color_fields = {field.name: field for field in geometry}
         units = {p.name: Field(p.name, self._units(p)) for p in panels if p.track.is_group}
         self.fields = units | self.color_fields
@@ -55,29 +66,41 @@ class ProbeView(View):
         return [", ".join(some) or "none" for some in names]
 
     def _measure(self):
-        """The columns of contacts on a shank, and the least step in depth within a column."""
-        x, y = self.link.xy.T
-        self._across, wide, cell = np.zeros(len(x)), 0.0, np.inf
-        for sites in self.link.shanks.values():
-            self._across[sites] = x[sites] - (x[sites].min() + x[sites].max()) / 2
-            wide = max(wide, np.ptp(x[sites]))
+        """The column of each contact, and the least step in depth of rows and in a column."""
+        x, y = self.link.xy.T.round(3)  # a sine or a sum leaves depths that are not quite equal
+        shanks = self.link.shanks.values()
+        self._across, cell, near, most = np.zeros(len(x)), np.inf, np.inf, 1
+        for sites in shanks:
             order = sites[np.lexsort((x[sites], y[sites]))]
-            beside = np.diff(x[order])[np.diff(y[order]) == 0]
-            cell = min(cell, beside.min(initial=np.inf))
-        # Without two contacts at one depth, the outer ones lie in two columns.
-        cell = cell if np.isfinite(cell) else wide or 1.0
-        self._across /= cell
-        self._columns = wide / cell + 1
-        self._step = np.ptp(y) or 1.0
-        for sites in self.link.shanks.values():
+            beside = np.diff(x[order])[np.diff(y[order]) == 0].min(initial=np.inf)
+            near, apart = min(near, beside), min(COLUMN, 0.75 * beside)
+            starts = []
+            for site in sites[np.argsort(x[sites], kind="stable")]:
+                if not starts or x[site] - starts[-1] >= apart:
+                    starts.append(x[site])
+                self._across[site] = starts[-1] - starts[0]
+            cell = min(cell, np.diff(starts).min(initial=np.inf))
+            most = max(most, np.unique(y[sites], return_counts=True)[1].max())
+        # Only contacts at one depth need places side by side, and those of a staggered row
+        # between them. Others can lie as close as they are, for example along a pointed shank.
+        if np.isfinite(cell):
+            self._across /= min(near, max(cell, self._across.max() / (2 * most - 1)))
+        self._columns = self._across.max() + 1
+        self._row = np.diff(np.unique(y)).min(initial=np.inf)
+        self._step = np.inf
+        for sites in shanks:
             order = sites[np.argsort(y[sites], kind="stable")]
             for k in range(1, len(order)):
                 steps = y[order[k:]] - y[order[:-k]]
                 if steps.min() >= self._step:
                     break
                 apart = abs(self._across[order[k:]] - self._across[order[:-k]])
-                over = (steps > 0) & (apart < 1)
+                over = (steps > 0) & (apart < 0.85)  # a contact and no gap
                 self._step = min(self._step, steps[over].min(initial=np.inf))
+            # One column lies in the middle of its shank, also if others have more.
+            self._across[sites] += (self._columns - 1 - self._across[sites].max()) / 2
+        if not np.isfinite(self._step):
+            self._step = self._row if np.isfinite(self._row) else 1.0
 
     # What the inspector, the keys and the name line ask of every view.
 
@@ -137,7 +160,8 @@ class ProbeView(View):
         by, colors = self.follows(self.look, rule), self.colors
         if by != ROWS:
             field = self.color_fields.get(by)
-            return Paint(rule, by, self.count, colors.stack, colors, field)
+            base = colors.probes[(self.link.number - 1) % 4]
+            return Paint(rule, by, self.count, base, colors, field)
         paint = copy(self.host.primary.paint)
         table = np.repeat(rgba([colors.contact]), self.count, axis=0)
         # The first of several units on a contact gives it its color.
@@ -169,31 +193,75 @@ class ProbeView(View):
 
     @property
     def places(self):
-        rect = self.subplot.viewport.rect
-        if self._last is None or self._last[0] != rect:
-            self._last = rect, self._place(*rect)
+        dot = 1 / self.subplot.get_figure().canvas.get_pixel_ratio()
+        needs = *self.subplot.viewport.rect, dot
+        if self._last is None or self._last[0] != needs:
+            self._last = needs, self._place(*needs)
         return self._last[1]
 
-    def _place(self, left, top, width, height):
-        """Shanks share the width. A contact is a square, or wider where rows are dense."""
-        y, count = self.link.xy[:, 1], len(self.link.shanks)
-        slot = (width - 12) / count
+    def _place(self, left, top, width, height, dot):
+        """The depth goes along the longer side. A probe that lies has its tip on the left.
+
+        All is worked out for one that stands, and turned at the end. Rows lie on whole pixels
+        of the screen, or uneven gaps would look like data.
+        """
+
+        def snap(value):  # half a pixel always goes the same way
+            return np.floor(np.asarray(value, float) / dot + 0.5 + 1e-6) * dot
+
+        left, top = float(snap(left)), float(snap(top))
+        y, probe = self.link.xy[:, 1], self.link.probe
+        count, lies = len(probe.shanks), width > height
         # A name line that has no room for the longest contact goes on below the name.
         longest = max((f"{self.row_name(i)}{y[i]:g} µm" for i in range(self.count)), key=len)
-        beside = text_width(self.name + longest) + 32 <= width - TOOLS_WIDTH
-        first = top + (44 if beside else 60)
-        last = top + height - (50 if count > 1 else 36)
-        last = max(first + 1, last)
-        scale = (last - first) / (np.ptp(y) or 1.0)
-        step, room = self._step * scale, 0.52 * slot / self._columns
-        high = max(1.0, min(LARGEST, room, step - min(1.6, 0.35 * step)))
-        wide = max(1.0, min(LARGEST, room, max(high, 4.0)))
-        gap = min(3.0, 0.3 * slot / self._columns)
-        shanks = left + 6 + slot * (np.arange(count) + 0.5)
-        x = shanks[self.color_fields["shank"].codes] + self._across * (wide + gap)
-        half = (self._columns * (wide + gap) - gap) / 2 + 5.5
-        ys = last - (y - y.min()) * scale
-        return Places(x, ys, wide, high, shanks, half, first, last)
+        # The line is larger than most words, and its names are bold.
+        beside = 1.15 * text_width(self.name + longest) + 44 <= width - TOOLS_WIDTH
+        head = 32 if beside else 48
+        named = 28
+        if lies:
+            # The numbers of the shanks lie left of the tips.
+            named = 5 + max(min(text_width(str(key)), 60) for key in probe.shanks)
+            before, after = 6 + TOP, 6 + TIP + (named if count > 1 else 0)
+            start, slot, length = head, (height - head - BELOW) / count, width
+        else:
+            before, after = head + TOP, TIP + (24 if count > 1 else 10)
+            start = max(SIDE, 16 + max(text_width(f"{end:.0f}") for end in (y.min(), y.max())))
+            slot, length = (width - start - 6) / count, height
+        room = max(1.0, length - before - after)
+        deep = np.ptp(y)
+        # More pixels per µm than for contacts of full size would only pull them apart.
+        scale = min(max(1.0, (LARGEST + 3) / self._step), room / (deep or 1.0))
+        even = np.floor(self._row * scale / dot + 1e-6) * dot / self._row if deep else scale
+        scale = even if even >= 0.8 * scale else scale
+        step, slot = self._step * scale, max(1.0, slot)
+        share, gap = 0.52 * slot / self._columns, 2 if self._columns > 2 else 3
+        gap = min(gap, 0.3 * slot / self._columns)
+        apart = max(step - LARGEST, step - share, min(1.6, 0.35 * step))
+        between = 0 if step < 2 * dot else max(dot, float(snap(apart)))
+        tall = max(dot, float(snap(step)) - between)
+        usual = 36 / tall if tall < 5 else tall + 2  # flat ones are wider
+        usual = min((26 - (self._columns - 1) * gap) / self._columns, usual)
+        wide = max(dot, float(snap(min(LARGEST, share, max(tall, usual)))))
+        block = self._columns * (wide + gap) - gap
+        half = min(math.ceil(block / 2 + 5.5), max(1.0, slot / 2 - 1))
+        pitch = min(slot, 2 * half + 26)
+        shanks = snap(start + pitch * (np.arange(count) + 0.5))
+        lowest = float(snap(before + deep * scale))
+        across = shanks[self.color_fields["shank"].codes] - block / 2
+        across = snap(across + self._across * (wide + gap)) + wide / 2
+        down = snap(lowest - (y - y.min()) * scale - step / 2)
+        down += np.floor(between / 2 / dot + 1e-6) * dot
+        # Rows that are closer than a pixel overlap, so that each can still be seen.
+        tall = max(tall, math.floor(min(2.0, 1.5 * step) / dot + 1e-6) * dot)
+        down += tall / 2
+        if lies:
+            end = left + math.ceil((lowest + after) / dot - 1e-6) * dot
+            size, middles = (tall, wide), (end - down, top + across)
+            shanks, highest, lowest = top + shanks, end - before, end - lowest
+        else:
+            size, middles = (wide, tall), (left + across, top + down)
+            shanks, highest, lowest = left + shanks, top + before, top + lowest
+        return Places(*middles, *size, shanks, half, named, highest, lowest, scale, lies)
 
     def hover_at(self, x, y):
         """The contact at a place on the canvas, or the nearest one beside its edge."""
@@ -206,12 +274,17 @@ class ProbeView(View):
 
     def shank_at(self, x, y):
         """The ID of the shank whose number is at a place on the canvas, or None."""
-        at, (_, top, _, height) = self.places, self.subplot.viewport.rect
-        away = abs(at.shanks - x)
+        at, shanks = self.places, self.link.probe.shanks
+        across, below = (y, at.lowest - x) if at.lies else (x, y - at.lowest)
+        away = abs(at.shanks - across)
         k = int(away.argmin())
-        if len(away) < 2 or not top + height - 20 <= y < top + height or away[k] > at.half:
+        if len(away) < 2 or not TIP <= below < TIP + at.named:
             return None
-        return tuple(self.link.shanks)[k]
+        # The numbers of a probe that stands have the room up to the next one.
+        reach = 0 if at.lies else np.diff(at.shanks).min() / 2 - 2
+        if away[k] > max(at.half, reach):
+            return None
+        return shanks[k] if shanks[k] in self.link.shanks else None
 
     def inside(self, start, end):
         """Which contacts a box between two places on the canvas touches."""
@@ -226,44 +299,83 @@ class ProbeView(View):
         draw, colors, at = imgui.get_background_draw_list(), self.colors, self.places
         left, top, width, height = self.subplot.viewport.rect
         draw.push_clip_rect((left, top), (left + width, top + height))
+        down = -1 if at.lies else 1  # towards the tip
+        neck = at.lowest + down * SHOULDER
         for middle in at.shanks.tolist():
-            low, high = middle - at.half, middle + at.half
-            tip = (high, at.bottom + 10), (middle, at.bottom + 26), (low, at.bottom + 10)
-            outline = [(low, at.top - 12), (high, at.top - 12), *tip]
+            low, high, end = (
+                middle - at.half + 0.5,
+                middle + at.half - 0.5,
+                at.highest - down * TOP,
+            )
+            outline = (low, end), (high, end), (high, neck), (middle, at.lowest + down * TIP)
+            outline = [point[::down] for point in (*outline, (low, neck))]
             draw.add_convex_poly_filled(outline, u32(colors.raised))
             draw.add_polyline(outline, u32(colors.rail), 1.0, imgui.ImDrawFlags_.closed)
         link = self.link
         shown = link.lit.astype(int) + link.selected if self.trial is None else 2 * self.trial
         share = np.array(SHARES, np.float32)[shown][:, None]
-        inks = share * self.paint.table + (1 - share) * rgba([colors.raised])
+        inks = pack(share * self.paint.table + (1 - share) * rgba([colors.raised]))
         half = np.array([at.wide, at.high]) / 2
         middles = np.column_stack((at.x, at.y))
-        rounding = 2 if at.high > 6 else 0
-        for low, high, ink in zip(
-            (middles - half).tolist(), (middles + half).tolist(), pack(inks)
-        ):
-            draw.add_rect_filled(low, high, ink, rounding)
+        lows, highs = (middles - half).tolist(), (middles + half).tolist()
+        small = min(at.wide, at.high)
+        rounding = 2 if small > 6 else 1 if small >= 4 else 0
+        # Where they are so dense that they overlap, the shown ones stay in view.
+        for i in np.argsort(shown, kind="stable").tolist():
+            draw.add_rect_filled(lows[i], highs[i], inks[i], rounding)
+        self._scale(draw, at)
         if len(at.shanks) > 1:
-            pointed = None if hover is None else self.shank_at(*imgui.get_io().mouse_pos)
-            slot = (width - 12) / len(at.shanks)
-            for key, middle in zip(link.shanks, at.shanks.tolist()):
-                text = fit(str(key), slot - 4)
-                place = middle - text_width(text) / 2, top + height - 10 - FONT_SIZE / 2
-                draw.add_text(
-                    place, u32(colors.bright if key == pointed else colors.hint), text
-                )
-            if pointed is not None:
-                alone = np.array_equal(np.flatnonzero(link.selected), link.shanks[pointed])
-                imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
-                imgui.set_tooltip("Show all shanks" if alone else f"Keep shank {pointed}")
+            self._numbers(draw, at, hover)
         draw.pop_clip_rect()
         if self.picked is not None:
             self.ring(self.picked, filled=True)
 
+    def _scale(self, draw, at):
+        """The depth in µm, beside the first shank or below the last one."""
+        y, colors = self.link.xy[:, 1], self.colors
+        low, high = y.min(), y.max()
+        step = tick_step(1.0, at.scale, 64)
+        edge = at.shanks[-1] + at.half if at.lies else at.shanks[0] - at.half
+        marks = [i * step for i in range(math.ceil(low / step), math.floor(high / step) + 1)]
+        for i, depth in enumerate(marks or [low]):  # a small probe may lie between two marks
+            text = f"{depth:g}" if marks else str(round(depth))
+            away = (depth - low) * at.scale
+            if at.lies:
+                x = math.floor(at.lowest + away) + 0.5
+                draw.add_line((x, edge + 4), (x, edge + 9), u32(colors.rail))
+                place = x - text_width(text) / 2, edge + 9
+                text += "" if i else " µm"
+            else:
+                y = math.floor(at.lowest - away) + 0.5
+                draw.add_line((edge - 9, y), (edge - 4, y), u32(colors.rail))
+                place = edge - 13 - text_width(text), y - FONT_SIZE / 2 - 1
+                if not i:
+                    below = edge - 13 - text_width("µm"), place[1] + FONT_SIZE
+                    draw.add_text(below, u32(colors.hint), "µm")
+            draw.add_text(place, u32(colors.hint), text)
+
+    def _numbers(self, draw, at, hover):
+        """The ID of each shank at its tip. A click on one keeps that shank."""
+        link, colors = self.link, self.colors
+        pointed = None if hover is None else self.shank_at(*imgui.get_io().mouse_pos)
+        pitch = float(np.diff(at.shanks).min())
+        for key, middle in zip(link.probe.shanks, at.shanks.tolist()):
+            text = fit(str(key), 60 if at.lies else pitch - 4)
+            if at.lies:
+                place = at.lowest - TIP - 5 - text_width(text), middle - FONT_SIZE / 2 - 1
+            else:
+                place = middle - text_width(text) / 2, at.lowest + 40 - FONT_SIZE / 2
+            draw.add_text(place, u32(colors.bright if key == pointed else colors.hint), text)
+        if pointed is not None:
+            alone = np.array_equal(np.flatnonzero(link.selected), link.shanks[pointed])
+            imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
+            imgui.set_tooltip("Show all shanks" if alone else f"Keep shank {pointed}")
+
     def ring(self, i, *, filled=False):
         """Bring one contact out, the selected one also with its color."""
         draw = imgui.get_background_draw_list()
-        at, ink, (left, top, *size) = self.places, u32(self.colors.bright), self._last[0]
+        at, ink = self.places, u32(self.colors.bright)
+        left, top, *size = self.subplot.viewport.rect
         x, y, dx, dy = float(at.x[i]), float(at.y[i]), at.wide / 2, at.high / 2
         draw.push_clip_rect((left, top), (left + size[0], top + size[1]))
         if filled:

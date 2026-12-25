@@ -248,10 +248,12 @@ class TraceLayer(Layer):
 
     @property
     def base(self):
-        colors = self.panel.colors
-        if self.slot:
-            return colors.comparisons[(self.slot - 1) % len(colors.comparisons)]
-        return colors.trace if self.single else colors.stack
+        colors, slot = self.panel.colors, self.slot
+        if self.alone and self.panel.primary.paint.plain == colors.event:
+            slot += 1  # the rows below are as gray as the first line would be
+        if slot:
+            return colors.comparisons[(slot - 1) % len(colors.comparisons)]
+        return self.owner.probe_color or (colors.trace if self.single else colors.stack)
 
     @property
     def by_value(self):
@@ -552,7 +554,7 @@ class EventLayer(Layer):
 
     @property
     def base(self):
-        return self.panel.colors.event
+        return self.owner.probe_color or self.panel.colors.event
 
     def _ticks(self, capacity):
         if self.graphic is not None:
@@ -618,7 +620,8 @@ class EventLayer(Layer):
         self._color_rows(rows)
 
     def draw_picked(self, draw, window):
-        """The selected event of a Ts in bright, a little taller than the others."""
+        """The selected event of a Ts in bright, a little taller than the others. A gap parts
+        it from the line of the cursor, which a click takes to the same place."""
         if self.data is None or self.owner.has_rows or self.owner.picked is None:
             return
         left, top, width, height = self.panel.subplot.viewport.rect
@@ -626,7 +629,12 @@ class EventLayer(Layer):
         y, half = top + height / 2, self.tick / 2 + 3
         if left <= x <= left + width:
             ends = max(top, y - half), min(top + height, y + half)
-            draw_rule(draw, *ends, x - 1.5, u32(self.panel.colors.bright), width=3)
+            colors, gap = (
+                self.panel.colors,
+                (max(top, ends[0] - 4), min(top + height, ends[1] + 4)),
+            )
+            draw_rule(draw, *gap, x - 2.5, u32(colors.surface), width=5)
+            draw_rule(draw, *ends, x - 1.5, u32(colors.bright), width=3)
 
     def over_cursor(self, draw, time, x):
         """Draw events at exactly the cursor's time over its line, which would hide them."""

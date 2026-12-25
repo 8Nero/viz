@@ -444,7 +444,7 @@ def test_a_lone_row_of_events_has_taller_ticks():
         assert [panel.primary.tick for panel in v.panels] == [30, 24]
 
 
-def test_a_line_over_a_raster_keeps_its_color_and_can_be_fitted_again(widgets):
+def test_a_line_over_a_raster_stands_out_and_can_be_fitted_again(widgets):
     t = np.arange(0, 60, 0.1)
     objects = {
         "speed": nap.Tsd(t, np.where(t > 30, 100, 1) * np.sin(t)),
@@ -453,7 +453,14 @@ def test_a_line_over_a_raster_keeps_its_color_and_can_be_fitted_again(widgets):
     with open_viewer(objects, center=5, span=10, layout="units + speed") as v:
         draw(v)
         line, units = v.views["units"].layers["speed"], v.views["units"]
-        assert line.color == v.views["speed"].primary.color == v.palette.trace
+        assert v.views["speed"].primary.color == v.palette.trace == units.primary.color
+        assert line.color == v.palette.comparisons[0]
+        v.set_color("units", "#ff0000")
+        draw(v)
+        assert line.color == v.palette.trace
+        v.set_color("units")
+        draw(v)
+        assert line.color == v.palette.comparisons[0]
         fitted = line.own.spacing
         fits = (
             lambda: v.refit("units"),
@@ -472,6 +479,42 @@ def test_a_line_over_a_raster_keeps_its_color_and_can_be_fitted_again(widgets):
         v.remove_layer("units", "speed")
         with pytest.raises(ValueError, match="no range"):
             v.refit("units")
+
+
+def test_lines_over_a_raster_differ_from_it_and_from_each_other():
+    t = np.arange(0, 60, 0.1)
+    objects = {
+        "speed": nap.Tsd(t, np.sin(t)),
+        "theta": nap.Tsd(t, np.cos(t)),
+        "units": nap.TsGroup({i: nap.Ts(t[i::9]) for i in range(3)}),
+    }
+    with open_viewer(objects, layout="units + speed + theta") as v:
+        draw(v)
+        lines = [v.views["units"].layers[name] for name in ("speed", "theta")]
+        first, second = v.palette.comparisons[:2]
+        assert [line.color for line in lines] == [first, second]
+        v.set_color("units", {0: "#ff0000"})  # the others are still gray
+        draw(v)
+        assert [line.color for line in lines] == [first, second]
+        v.set_color("units", "#ff0000")
+        draw(v)
+        assert [line.color for line in lines] == [v.palette.trace, first]
+
+
+def test_the_selected_event_stands_apart_from_the_cursor():
+    with open_viewer({"licks": nap.Ts(t=[3, 5, 7])}, center=5, span=10) as v:
+        for theme in ("dark", "light"):
+            v.theme = theme
+            v._select(v.views["licks"], 1)
+            v.time = 5
+            draw(v)
+            left, top, width, height = v.panels[0].subplot.viewport.rect
+            image = np.asarray(v.figure.canvas.draw())[..., :3].astype(int)
+            middle = round(left + width / 2)
+            lit = (abs(image[:, middle] - rgb(v.palette.bright)) < 9).all(axis=1)
+            column = lit[round(top) : round(top + height)]
+            parts = np.diff(np.flatnonzero(np.diff(np.r_[0, column, 0])))[::2]
+            assert len(parts) == 3  # the line, the event and the line again
 
 
 def test_events_four_pixels_apart_keep_a_gap():
@@ -493,7 +536,7 @@ def test_an_event_at_exactly_the_cursor_is_drawn_over_it():
         _, top, _, height = v.panels[0].subplot.viewport.rect
         rows = [round(top + part * height) for part in (0.25, 0.75)]
         colors = v.panels[0].colors
-        wanted = [rgb(color) for color in (colors.event, colors.accent)]
+        wanted = [rgb(color) for color in (colors.event, colors.bright)]
 
         def line():
             return np.asarray(v.figure.canvas.draw())[rows, v.pixels // 2, :3]

@@ -23,6 +23,7 @@ from tests._offscreen import (
     point,
     refresh,
     release,
+    rgb,
     strike,
     sweep,
     told,
@@ -313,8 +314,7 @@ def on(v, probe, *ids):
 def number(v, probe, k):
     """The middle of the number below a shank."""
     view = v.views[probe.name]
-    _, top, _, height = view.subplot.viewport.rect
-    return view.places.shanks[k], top + height - 10
+    return view.places.shanks[k], view.places.lowest + 40
 
 
 def words(v):
@@ -337,7 +337,7 @@ def test_a_probe_is_a_narrow_view_beside_what_follows_it(sources, probe):
         contacts, (frame, units) = v.views[probe.name], v.panels
         assert contacts in v.tiles and contacts not in v.time_panels
         left, _, width, _ = contacts.subplot.viewport.rect
-        assert left < 4 and 100 <= width <= 108
+        assert left < 4 and 150 <= width <= 160
         assert frame.subplot.viewport.rect[0] == units.subplot.viewport.rect[0] > width
         v.maximize(probe.name)
         draw(v)
@@ -370,7 +370,6 @@ def test_a_probe_has_a_row_without_times_among_the_inputs(sources, probe, widget
         strike(v, "d", "d")
         draw(v)
         refresh(v, widgets)
-        assert timeline._instead(probe.name)[0] == "No times. It follows LFP and Units."
         assert {"view2", "shown2", "times1"} <= widgets.keys()
         assert not {"pin2", "times2"} & widgets.keys()
         with pytest.raises(ValueError, match="no times"):
@@ -403,27 +402,27 @@ def test_a_box_keeps_its_contacts_once_it_is_let_go(sources, probe):
         frame, units = v.panels
         original, contacts = v.window, v.views[probe.name]
         (x, y), (end, bottom) = on(v, probe, 30, 50)
-        sweep(v, (x - 9, y - 9), (x, y), (end + 9, bottom + 9))
+        sweep(v, (x - 9, y - 9), (x, y), (end + 9, bottom + 7))
         assert contacts.trial.tolist() == [False, True, True, False, True, True]
         assert "4 of 6" in words(v)
         assert v.selected_contacts(probe) == (10, 20, 30, 40, 50, 60)
         strike(v, "Escape")
-        release(v, end + 9, bottom + 9)
+        release(v, end + 9, bottom + 7)
         assert contacts.trial is None and len(v.selected_contacts(probe)) == 6
 
         v._select(contacts, 3)
-        sweep(v, (x - 9, y - 9), (x, y), (end + 9, bottom + 9))
+        sweep(v, (x - 9, y - 9), (x, y), (end + 9, bottom + 7))
         assert "4 of 6" in words(v)  # rather than the selected contact
-        release(v, end + 9, bottom + 9)
+        release(v, end + 9, bottom + 7)
         assert v.selected_contacts(probe) == (20, 30, 50, 60)
         assert v.focused is contacts and v.selected is None  # its contact is left out
         assert list(frame.labels) == ["a", "d"]  # still every other row, from the lowest kept
         assert list(units.labels) == [8, 21] and v.window == original
         point(v, 600, 799)
-        assert "4 of 6" in words(v)
+        assert "4 of 6" not in words(v)  # the strengths of the contacts show it
 
-        sweep(v, (x, y + 60), (x + 5, y + 70), (x + 9, y + 75))  # a box between the contacts
-        release(v, x + 9, y + 75)
+        sweep(v, (x + 15, y), (x + 20, y + 10), (x + 25, y + 30))  # a box between the shanks
+        release(v, x + 25, y + 30)
         assert len(v.selected_contacts(probe)) == 6
 
 
@@ -538,7 +537,7 @@ def test_the_inspector_of_a_probe_sets_what_python_does(sources, probe, widgets)
         assert list(frame.labels) == ["b", "e"] and list(units.labels) == [4, 8, 21]
         with patch.object(v.controls.widgets, "text") as said:
             draw(v)
-        assert "2 shown of 3 kept" in [call.args[2] for call in said.call_args_list]
+        assert "3 of 6 contacts, 2 shanks" in [call.args[2] for call in said.call_args_list]
         menu(v, widgets, "follow Units")
         menu(v, widgets, "shank1")
         assert len(v.selected_contacts(probe)) == 6
@@ -603,7 +602,7 @@ def test_contacts_left_out_are_dim_but_never_gone(sources, probe, theme, least):
         view = v.views[probe.name]
         shown, skipped, off = (image[int(y), int(x)] for x, y in on(v, probe, 10, 20, 50))
         x, y = on(v, probe, 10)[0]
-        inside = image[int(y) - 40, int(x)]  # of the outline, between two contacts
+        inside = image[int(y) + 9, int(x)]  # of the outline, below the lowest contact
         contrast = [abs(color - inside).sum() for color in (off, skipped, shown)]
         assert least < contrast[0] < contrast[1] < contrast[2]
         assert view.colors is v.palette
@@ -621,7 +620,7 @@ def test_the_name_line_covers_no_shank(name):
         at = v.views[name].places
         texts = [args for call, args in overlaid(v) if call == "add_text" and len(args) == 3]
         told = {text: y + 13 for (_, y), _, text in texts}
-        assert told["1015"] == told["7"] < at.top - 12  # where the shanks begin
+        assert told["1015"] == told["7"] < at.highest - 12  # where the shanks begin
 
 
 @pytest.mark.parametrize("shanks, count", [(1, 384), (4, 1536), (8, 512)])
@@ -637,8 +636,294 @@ def test_a_large_probe_picks_exactly_and_keeps_its_contacts_apart(shanks, count)
         at = view.places
         for i in range(0, count, 37):
             assert view.hover_at(at.x[i], at.y[i]).item == i
-        assert view.hover_at(at.x[0], at.bottom + 40).item is None
+        assert view.hover_at(at.x[0], at.lowest + 40).item is None
         left, _, width, _ = view.subplot.viewport.rect
         assert left < at.x.min() - at.wide / 2 and at.x.max() + at.wide / 2 < left + width
         assert at.wide < at.x[1] - at.x[0]
         assert at.high < at.y[0] - at.y[2]
+
+
+def neuropixels(kind, shanks=1, name="P"):
+    """Contacts of a shank of a Neuropixels 1.0 or 2.0 as they lie on it."""
+    row, side = divmod(np.arange(48), 2)
+    pitch, across = (20, 16 * (row % 2 == 0) + 32 * side) if kind == 1 else (15, 32 * side)
+    places = [np.column_stack((250 * k + across, 1000 + pitch * row)) for k in range(shanks)]
+    return viz.Probe(
+        name, np.arange(48 * shanks), np.concatenate(places), np.repeat(range(shanks), 48)
+    )
+
+
+def channels(probe, *others):
+    """A frame for each probe, and the probes, for `open_viewer`."""
+    probes = {f"LFP {p.name}": p for p in (probe, *others)}
+    frames = {
+        name: nap.TsdFrame(
+            t=[0, 1, 2], d=np.zeros((3, len(p.contact_ids))), columns=p.contact_ids
+        )
+        for name, p in probes.items()
+    }
+    return {"objects": frames, "probes": probes, "center": 1, "span": 2}
+
+
+@pytest.mark.parametrize("kind, columns", [(1, 4), (2, 2)])
+@pytest.mark.parametrize("ratio", [1, 1.25, 2])
+def test_contacts_lie_in_their_columns_and_on_whole_pixels(kind, columns, ratio):
+    with open_viewer(**channels(neuropixels(kind))) as v:
+        v.figure.canvas.set_pixel_ratio(ratio)
+        for lies in (False, True):
+            draw(v)
+            at = v.views["P"].places
+            assert at.lies == lies
+            across, along = (at.y, at.x) if lies else (at.x, at.y)
+            places = np.unique(across.round(6))
+            assert len(places) == columns
+            size = (at.high, at.wide) if lies else (at.wide, at.high)
+            assert (np.diff(places) > size[0]).all()
+            for edge in (across - size[0] / 2, along - size[1] / 2):
+                np.testing.assert_allclose(edge * ratio, np.rint(edge * ratio), atol=1e-6)
+            steps = np.diff(np.unique(along.round(6)))
+            assert steps.max() - steps.min() < 1e-6  # no stripes that are not in the data
+            v.set_layout(["P", "LFP P"])
+
+
+def test_contacts_along_a_pointed_shank_stay_large():
+    # None of them are at one depth, so they need no columns of their own.
+    across = [0, 8.5, -8.5, 12.5, -12.5, 16.5, -16.5, 20.5]
+    places = [(200 * k + x, 20 * i) for k in range(8) for i, x in enumerate(across)]
+    probe = viz.Probe("P", range(64), places, np.repeat(range(8), 8))
+    with open_viewer(**channels(probe)) as v:
+        for layout in (("P", "LFP P"), ["P", "LFP P"]):
+            v.set_layout(layout)
+            draw(v)
+            at = v.views["P"].places
+            assert at.wide >= 8 and at.high >= 8
+            across, along = (at.y, at.x) if at.lies else (at.x, at.y)
+            assert (np.diff(np.sort(along[:8])) >= 8).all()  # and do not overlap
+            assert len(np.unique(across[:8])) == 8
+            assert (abs(across - np.repeat(at.shanks, 8)) < at.half).all()
+
+
+def test_contacts_at_one_depth_never_overlap():
+    rows = (0, 6, 100), (0, 7, 11, 60)
+    turned = 2 * np.pi * np.arange(24) / 24  # its sine is not quite 0 at half a turn
+    ring = np.column_stack((100 * np.cos(turned), 100 * np.sin(turned)))
+    uneven = [[(x, 20 * i) for i in range(6) for x in row] for row in rows]
+    for places in (*uneven, ring):
+        probe = viz.Probe("P", range(len(places)), places)
+        with open_viewer(**channels(probe)) as v:
+            draw(v)
+            view = v.views["P"]
+            at = view.places
+            assert min(at.wide, at.high) >= 2
+            for i, (x, y) in enumerate(zip(at.x, at.y)):
+                assert view.hover_at(x, y).item == i
+                away = np.delete(
+                    np.maximum(abs(at.x - x) / at.wide, abs(at.y - y) / at.high), i
+                )
+                assert away.min() >= 1
+
+
+def test_a_line_over_the_units_of_a_probe_is_none_of_it():
+    probe, t = neuropixels(2), np.arange(0, 2, 0.01)
+    units = nap.TsGroup(
+        {i: nap.Ts(t[i::9]) for i in range(3)}, metadata={"peak_contact": [0, 5, 9]}
+    )
+    objects = {"units": units, "speed": nap.Tsd(t, np.sin(t))}
+    with open_viewer(objects, probes={"units": probe}, layout="units + speed") as v:
+        draw(v)
+        rows, line = v.views["units"].primary, v.views["units"].layers["speed"]
+        assert rows.color == v.palette.probes[0] and line.color == v.palette.trace
+
+
+def test_a_shank_with_fewer_columns_has_them_in_its_middle():
+    places = [(32, 15 * i) for i in range(8)] + [
+        (250 + 32 * (i % 2), 15 * (i // 2)) for i in range(16)
+    ]
+    probe = viz.Probe("P", range(24), places, [0] * 8 + [1] * 16)
+    with open_viewer(**channels(probe)) as v:
+        draw(v)
+        at = v.views["P"].places
+        assert (abs(at.x[:8] - at.shanks[0]) <= 0.5).all()
+        assert abs(at.x[8:].mean() - at.shanks[1]) <= 0.5 and len(np.unique(at.x[8:])) == 2
+
+
+def test_shanks_without_contacts_are_on_the_map_and_keep_their_colors(widgets):
+    ids, xy = range(4), [[500, 0], [500, 15], [750, 0], [750, 15]]
+    probe = viz.Probe("P", ids, xy, [2, 2, 3, 3], range(4))
+    assert probe.shanks == (0, 1, 2, 3) and viz.Probe("P", ids, xy, [3, 3, 2, 2]).shanks == (
+        3,
+        2,
+    )
+    for wrong in ([2], [2, 3, 3], [0, 1]):
+        with pytest.raises(ValueError, match="every shank ID once"):
+            viz.Probe("P", ids, xy, [2, 2, 3, 3], wrong)
+    with open_viewer(**channels(probe)) as v:
+        draw(v)
+        view = v.views["P"]
+        assert len(view.places.shanks) == 4 and {"0", "1", "2", "3"} <= set(words(v))
+        shades = [rgb(color) for color in v.palette.shanks[0]]
+        v.set_color("LFP P", by="shank")
+        table = np.rint(255 * v.panels[0].paint.table[:, :3]).astype(int).tolist()
+        assert table == [shades[2], shades[2], shades[3], shades[3]]
+        for shank, item in ((2, 0), (3, 2)):
+            x, _ = on(v, probe, item)[0]
+            assert abs(x - view.places.shanks[shank]) < 1
+        click(v, (number(v, probe, 1),) * 2)  # nothing is there to keep
+        assert len(v.selected_contacts(probe)) == 4
+        click(v, (number(v, probe, 3),) * 2)
+        assert v.selected_contacts(probe) == (2, 3)
+        inspect(v, widgets, "P")
+        assert {"shank0", "shank1"} <= widgets.keys() and "shank2" not in widgets
+
+
+def test_each_probe_has_a_color_and_its_shanks_have_shades_of_it():
+    first, second = neuropixels(2, 4, "A"), neuropixels(2, 6, "B")
+    with open_viewer(**channels(first, second)) as v:
+        for theme in ("dark", "light"):
+            v.theme = theme
+            for k, panel in enumerate(v.panels):
+                assert panel.primary.paint.color == v.palette.probes[k]
+                contacts = np.rint(255 * v.probe_views[k].paint.table[:, :3]).astype(int)
+                assert (contacts == rgb(v.palette.probes[k])).all()
+        for k, (panel, shanks) in enumerate(zip(v.panels, (4, 6))):
+            v.set_color(panel.name, by="shank")
+            paint = panel.primary.paint
+            assert paint.map.key == f"probe{k + 1}"
+            table = np.rint(255 * paint.table[::48, :3]).astype(int).tolist()
+            assert len({*map(tuple, table)}) == shanks  # also more than the map has
+            assert table[0] == rgb(v.palette.shanks[k][0])
+            assert table[-1] == rgb(v.palette.shanks[k][3])
+        v.set_color("LFP A", by="shank", cmap="probe2")
+        assert v.panels[0].primary.paint.table[0].tolist() == (
+            v.panels[1].primary.paint.table[0].tolist()
+        )
+        assert 'cmap="probe2"' in v.code()
+
+
+def test_reversed_shades_still_tell_all_shanks_apart(widgets):
+    with open_viewer(**channels(neuropixels(2, 6))) as v:
+        v.set_color("LFP P", by="shank")
+        draw(v)
+        shades = v.panels[0].primary.paint.table[::48].tolist()
+        inspect(v, widgets, "LFP P")
+        menu(v, widgets, "color", "reverse")
+        assert v.panels[0].primary.paint.table[::48].tolist() == shades[::-1]
+        refresh(v, widgets)
+        menu(v, widgets, "reverse")
+        assert v.panels[0].primary.paint.table[::48].tolist() == shades
+
+
+def test_the_shades_of_a_probe_go_for_numbers_of_any_kind():
+    t = np.arange(0, 10, 0.1)
+    units = nap.TsGroup({i: nap.Ts(t[i:]) for i in range(8)}, metadata={"tile": range(8)})
+    with open_viewer({"units": units}) as v:
+        v.set_color("units", by="tile", cmap="probe1")
+        draw(v)
+        assert len(np.unique(v.panels[0].primary.paint.table, axis=0)) == 8
+
+
+def test_a_probe_lies_on_its_side_where_there_is_more_width():
+    probe = neuropixels(2, 4)
+    with open_viewer(**channels(probe)) as v:
+        draw(v)
+        view, lfp = v.views["P"], v.views["LFP P"]
+        stands = view.places
+        assert not stands.lies and stands.y[0] > stands.y[46]  # the tip is down
+        carry(v, view, 640, 5)
+        left, top, width, height = view.subplot.viewport.rect
+        at = view.places
+        assert (left, top, width) == (0, 0, 1280) and height < 220
+        assert lfp.subplot.viewport.rect[1] > height
+        assert at.lies and at.x[0] < at.x[46] and (np.diff(at.shanks) > 0).all()  # tips left
+        assert at.wide == at.high > 8
+        for i in range(0, 192, 29):
+            assert view.hover_at(at.x[i], at.y[i]).item == i
+        inside = (at.x > left) & (at.x < width) & (at.y > top + 28) & (at.y < height - 20)
+        assert inside.all()
+        # The numbers lie left of the tips, and the depth below the shanks.
+        texts = {a[2]: a[0] for n, a in overlaid(v) if n == "add_text" and len(a) == 3}
+        assert texts["0"][0] < at.lowest - 26 and texts["1300"][1] > at.y.max()
+        assert "1000 µm" in texts
+        assert view.shank_at(at.lowest - 34, at.shanks[2]) == 2
+        click(v, ((at.lowest - 34, at.shanks[2]),) * 2)
+        assert v.selected_contacts(probe) == tuple(range(96, 144))
+        v.select_contacts(probe)
+        (x, y), (end, bottom) = on(v, probe, 2, 7)
+        sweep(v, (x - 7, y - 5), (x, y), (end + 7, bottom + 5))
+        release(v, end + 7, bottom + 5)
+        assert v.selected_contacts(probe) == (2, 3, 4, 5, 6, 7)
+        v.maximize("P")
+        v.figure.canvas.set_logical_size(500, 900)
+        draw(v)
+        assert not view.places.lies
+
+
+def test_the_scale_tells_the_depth_of_the_contacts():
+    probe = neuropixels(1)  # from 1000 to 1460 µm
+    with open_viewer(**channels(probe)) as v:
+        draw(v)
+        at = v.views["P"].places
+        texts = {a[2]: a[0][1] for n, a in overlaid(v) if n == "add_text" and len(a) == 3}
+        assert {"1000", "1100", "1200", "1300", "1400", "µm"} <= texts.keys()
+        assert "900" not in texts and "1500" not in texts
+        middle = texts["1200"] + 8  # of the number, beside the contacts of its depth
+        assert abs(middle - on(v, probe, 20)[0][1]) < 1.5
+        assert texts["1000"] - texts["1100"] == pytest.approx(100 * at.scale, abs=1.01)
+
+
+@pytest.mark.parametrize("ratio", [1, 2])
+def test_the_scale_has_room_for_its_numbers(ratio):
+    below = [(200 * k + 20 * (i % 2), 15 * i - 4000) for k in range(8) for i in range(8)]
+    deep = viz.Probe("P", range(64), below, np.repeat(range(8), 8))
+    # No round number lies between the contacts of these two.
+    small = viz.Probe("P", range(2), [(0, 3810), (0, 3835)])
+    fine = viz.Probe("P", range(2), [(0, -1021.37), (0, -1008.87)])
+    for probe, number in ((deep, "-4000"), (small, "3810"), (fine, "-1021")):
+        with open_viewer(**channels(probe)) as v:
+            v.figure.canvas.set_pixel_ratio(ratio)
+            for layout, unit in ((("P", "LFP P"), ""), (["P", "LFP P"], " µm")):
+                v.set_layout(layout)
+                draw(v)
+                texts = {a[2]: a[0] for n, a in overlaid(v) if n == "add_text" and len(a) == 3}
+                assert texts[number + unit][0] > 0 and (unit or "µm" in texts)
+
+
+def test_a_long_shank_id_can_be_clicked_from_its_first_letter():
+    places = [(200 * k, 20 * i) for k in range(2) for i in range(8)]
+    probe = viz.Probe("P", range(16), places, ["medial"] * 8 + ["lateral"] * 8)
+    with open_viewer(**channels(probe)) as v:
+        for layout in (("P", "LFP P"), ["P", "LFP P"]):
+            v.set_layout(layout)
+            v.select_contacts(probe)
+            draw(v)
+            texts = {a[2]: a[0] for n, a in overlaid(v) if n == "add_text" and len(a) == 3}
+            x, y = texts["lateral"]
+            click(v, ((x + 2, y + 8),) * 2)
+            assert v.selected_contacts(probe) == tuple(range(8, 16))
+
+
+def test_a_probe_of_any_size_fits_its_place():
+    tetrode = viz.Probe("T", list("wxyz"), [[0, 0], [0, 25], [25, 0], [25, 25]])
+    single = viz.Probe("S", ["only"], [[3, 4]])
+    line = viz.Probe("L", range(64), np.column_stack((np.zeros(64), 0.01 * np.arange(64))))
+    ultra = viz.Probe("U", range(384), [(6 * (i % 8), 6 * (i // 8)) for i in range(384)])
+    for probe in (tetrode, single, line, ultra):
+        with open_viewer(**channels(probe)) as v:
+            for layout in (
+                (probe.name, f"LFP {probe.name}"),
+                [probe.name, f"LFP {probe.name}"],
+            ):
+                for size in ((1280, 800), (260, 160), (90, 60)):
+                    v.figure.canvas.set_logical_size(*size)
+                    v.set_layout(layout)
+                    draw(v)
+                    view = v.views[probe.name]
+                    if not view.visible:
+                        continue
+                    at, count = view.places, len(probe.contact_ids)
+                    assert np.isfinite(at.x).all() and np.isfinite(at.y).all()
+                    assert 0 < at.wide <= 12 and 0 < at.high <= 12
+                    if size[0] == 1280 and probe is not line:
+                        assert [view.hover_at(*p).item for p in zip(at.x, at.y)] == [
+                            *range(count)
+                        ]

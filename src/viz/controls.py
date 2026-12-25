@@ -148,15 +148,18 @@ def glfw_clipboard(canvas):
 
 
 def _face(weight):
-    """A face of Roboto with the icons merged in."""
+    """A face of Archivo. What it lacks, such as Greek, comes from Roboto, and then the icons."""
+    own = Path(__file__).parent / "fonts" / f"Archivo-{weight}.ttf"
     fonts = Path(imgui_bundle.__file__).parent / "assets" / "fonts"
     atlas, merge = imgui.get_io().fonts, imgui.ImFontConfig()
     merge.merge_mode = True
-    face = atlas.add_font_from_file_ttf(
-        str(fonts / "Roboto" / f"Roboto-{weight}.ttf"), FONT_SIZE
+    face = atlas.add_font_from_file_ttf(str(own), FONT_SIZE)
+    more = (
+        fonts / "Roboto" / f"Roboto-{weight}.ttf",
+        fonts / "Font_Awesome_6_Free-Solid-900.otf",
     )
-    symbols = str(fonts / "Font_Awesome_6_Free-Solid-900.otf")
-    atlas.add_font_from_file_ttf(symbols, FONT_SIZE - 1, merge)
+    for path, size in zip(more, (FONT_SIZE, FONT_SIZE - 1)):
+        atlas.add_font_from_file_ttf(str(path), size, merge)
     return face
 
 
@@ -261,7 +264,7 @@ class Controls(ImguiWindow):
             imgui.Col_.header_active: colors.hover,
             imgui.Col_.text_selected_bg: colors.surface,
             imgui.Col_.input_text_cursor: colors.bright,
-            imgui.Col_.check_mark: colors.accent,
+            imgui.Col_.check_mark: colors.bright,
             imgui.Col_.scrollbar_bg: colors.raised,
             imgui.Col_.scrollbar_grab: colors.muted,
             imgui.Col_.scrollbar_grab_hovered: colors.text,
@@ -713,9 +716,13 @@ class Controls(ImguiWindow):
             stacked = panel.has_trace and len(panel.labels) > 1
             row = panel.picked_row if stacked else 0
             if window.in_view and row is not None:
-                sample_dots(draw, panel, window, window.time, row, colors.accent)
+                sample_dots(
+                    draw, panel, window, window.time, row, colors.accent, colors.on_accent
+                )
             if panel is hovered and hover is not None and hover.row is not None:
-                sample_dots(draw, panel, window, hover.time, hover.row, colors.bright)
+                sample_dots(
+                    draw, panel, window, hover.time, hover.row, colors.bright, colors.surface
+                )
         # The cursor must not cover the readings in a corner, so they come after it.
         keys = [self.legends.draw(p, hover if p is hovered else None) for p in panels]
         return any(keys)

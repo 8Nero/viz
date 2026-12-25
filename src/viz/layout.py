@@ -1,5 +1,6 @@
 """Where each view lies: rows and columns of views, their pixels, and a layout as code."""
 
+import copy
 import json
 import math
 import re
@@ -25,12 +26,22 @@ def band_height(rows=1):
 
 
 def probe_width(shanks):
-    return min(max(48 * shanks + 8, 96), 280)
+    """Width of a probe that stands, with its depth scale."""
+    return min(52 * shanks + 52, 320)
+
+
+def probe_height(shanks):
+    """Height of a probe that lies on its side, with its name above and the scale below."""
+    return min(36 * shanks + 58, 320)
 
 
 @dataclass
 class Shape:
-    """All that the layout knows about a view. Change it when the view changes."""
+    """All that the layout knows about a view. Change it when the view changes.
+
+    A probe has its width beside other views, where it stands, and its height above or below
+    them, where it lies.
+    """
 
     kind: str  # "time", "picture" or "probe"
     height: int | None = None
@@ -198,8 +209,12 @@ class Tree:
     def set(self, plan):
         """Adopt a parsed layout. Views that it does not name are hidden."""
         self.check(plan)
-        self.root, self.pixels = plan.root, dict(plan.pixels)
-        self.hidden = set()
+        self.root, self.hidden = plan.root, set()
+        # What a person has chosen, by name. A probe that turns finds its other size again.
+        self.pixels, self.widths = {}, {}
+        stands = self._stands(plan.root)
+        for name, size in plan.pixels.items():
+            self._chosen(stands[name])[name] = size
         self.maximized = None
         self.automatic = False
 
@@ -213,6 +228,7 @@ class Tree:
         self.views.update(shapes)
         for name in changed:
             self.pixels.pop(name, None)
+            self.widths.pop(name, None)
         if moved and self.automatic:
             hidden, maximized = self.hidden, self.maximized
             self.arrange(self.views)
@@ -275,16 +291,38 @@ class Tree:
     # ------------------------------------------------------------ pixels
 
     def _fixed(self, node, across, ruled=()):
-        """Pixels that a node asks for in one direction, or None to share the space."""
+        """Pixels that a node asks for in one direction, or None to share the space.
+
+        Probes in a row stand, as high as the row is, so they ask for no height there.
+        """
         if isinstance(node, str):
             size = self.views[node].width if across else self.views[node].height
             if size is None:
                 return None
-            return self.pixels.get(node, size) + self._foot(node, across, ruled)
+            return self._chosen(across).get(node, size) + self._foot(node, across, ruled)
         sizes = [self._fixed(kid, across, ruled) for kid in node.kids]
-        if None in sizes:
+        standing = node.across and any(self._fixed(kid, True) is not None for kid in node.kids)
+        if None in sizes or standing and not across:
             return None
         return sum(sizes) + len(sizes) - 1 if node.across == across else max(sizes)
+
+    def _chosen(self, across):
+        return self.widths if across else self.pixels
+
+    def _beside(self, split, beside):
+        """Whether the members of a split stand if they are probes. Those of a column do if it
+        is in a row and has nothing but probes. They share its height."""
+        return split.across or beside and self._fixed(split, True) is not None
+
+    def _stands(self, node, beside=False):
+        """Of each view whether its width counts and not its height, as for a probe that stands."""
+        if not isinstance(node, Split):
+            return {node: beside and self.views[node].width is not None} if node else {}
+        beside = self._beside(node, beside)
+        return {k: v for kid in node.kids for k, v in self._stands(kid, beside).items()}
+
+    def _standing(self, name):
+        return self._stands(self._seen(self.root)).get(name, False)
 
     def _least(self, node, across, ruled):
         if isinstance(node, str):
@@ -315,7 +353,7 @@ class Tree:
             self._place(node, (0, 0, width, height), set(self._ruled(node)), placed)
         return placed
 
-    def _place(self, node, rect, ruled, placed):
+    def _place(self, node, rect, ruled, placed, beside=False):
         x, y, w, h = rect
         if isinstance(node, str):
             foot = min(h, self._foot(node, False, ruled))
@@ -324,6 +362,7 @@ class Tree:
                 placed.rulers[node] = x, y + h - foot, w, foot
             return
         across, n = node.across, len(node.kids)
+        beside = self._beside(node, beside)
         for kid in node.kids:
             if isinstance(kid, Split):
                 kid.above = node
@@ -331,7 +370,7 @@ class Tree:
         fixed = [self._fixed(kid, across, ruled) for kid in node.kids]
         least = [self._least(kid, across, ruled) for kid in node.kids]
         feet = [self._foot(kid, across, ruled) for kid in node.kids]
-        if None not in fixed and room > sum(fixed):
+        if beside and not across or None not in fixed and room > sum(fixed):
             fixed = [None] * n  # nothing else would fill the space
         sizes = _allot(room, fixed, least, feet, node.shares)
         # Round the edges, not the sizes, so that nothing is lost.
@@ -340,9 +379,8 @@ class Tree:
         sizes = [stop - start for start, stop in zip(starts, ends)]
         for i, (kid, start, size) in enumerate(zip(node.kids, starts, sizes)):
             at = start + i
-            self._place(
-                kid, (x + at, y, size, h) if across else (x, y + at, w, size), ruled, placed
-            )
+            part = (x + at, y, size, h) if across else (x, y + at, w, size)
+            self._place(kid, part, ruled, placed, beside)
         # Without rulers from here on, and None for what has pixels of its own.
         node.sizes = [None if f is not None else s - b for f, s, b in zip(fixed, sizes, feet)]
         node.least = [size - foot for size, foot in zip(least, feet)]
@@ -398,11 +436,11 @@ class Tree:
             if split.above and split.above not in around:
                 around.append(split.above)
         for name, size in pixels.items():
-            shape = self.views[name]
+            shape, chosen = self.views[name], self._chosen(border.across)
             if size == (shape.width if border.across else shape.height):
-                self.pixels.pop(name, None)
+                chosen.pop(name, None)
             else:
-                self.pixels[name] = min(size, MOST)
+                chosen[name] = min(size, MOST)
         for split, sizes in changed.values():
             sizes = {i: size for i, size in enumerate(sizes) if size is not None}
             if len(sizes) > 1:
@@ -499,6 +537,8 @@ class Tree:
         sharing = [k for k, free in zip(places, self._free(kids, kind.across)) if free]
         # Fixed pixels leave the shares of the others alone.
         fixed = self._fixed(name, kind.across) is not None
+        if self._joins(name, node, kind.across):
+            sharing, fixed = places, False
         even = share is None or fixed or (split is not node and i not in sharing)
         if not (even and split.shares is None):
             self._settle(split)
@@ -513,6 +553,11 @@ class Tree:
                 shares[i] = _neat(shares[i] - new)
             shares.insert(at, _neat(new))
         split.kids.insert(at, name)
+
+    def _joins(self, name, node, across):
+        """Whether a probe comes above or below one that stands, so that they share the height."""
+        probes = all(k in self.views and self.views[k].kind == "probe" for k in (name, node))
+        return probes and not across and self._standing(node)
 
     def swap(self, a, b):
         """Exchange two views. The sizes stay with the places."""
@@ -536,7 +581,7 @@ class Tree:
         edges = dict(zip(SIDES, (x, width - x, y, height - y)))
         side = min(edges, key=edges.get)
         if edges[side] < 12 and len(views) > 1:
-            return Drop(None, side, self._part(area, side, 0.34, moving))
+            return Drop(None, side, self._part(area, side, 0.34, moving, None))
         for name, rect in views.items():
             left, top, w, h = rect
             foot = rulers[name][3] if name in rulers else 0
@@ -553,11 +598,15 @@ class Tree:
             side = min(edges, key=edges.get)
             if middle and edges[side] > 0.27:
                 return Drop(name, "middle", rect)
-            return Drop(name, side, self._part(rect, side, 0.5, moving))
+            return Drop(name, side, self._part(rect, side, 0.5, moving, name))
         return None
 
-    def _part(self, rect, side, share, moving):
+    def _part(self, rect, side, share, moving, target):
         """The strip of a rectangle along one side that a view would take."""
+        if self.views[moving].kind == "probe":  # it may turn there, and others with it
+            after = copy.deepcopy(self)
+            after.insert(moving, target, side)
+            return after.rects(*self.size).views[moving]
         x, y, w, h = rect
         if side in ("left", "right"):
             part = min(w, self._fixed(moving, True) or round(w * share))
@@ -572,15 +621,17 @@ class Tree:
         node = self._seen(self.root)
         return "[]" if node is None else self._write(node, dict(looks), dict(over))
 
-    def _write(self, node, looks, over):
+    def _write(self, node, looks, over, beside=False):
         if isinstance(node, str):
-            pixels = self.pixels.get(node) if self.views[node].fixed else None
-            words = [node, looks.get(node), pixels]
+            chosen = self._chosen(self._standing(node)) if self.views[node].fixed else {}
+            words = [node, looks.get(node), chosen.get(node)]
             text = ":".join(str(word) for word in words if word is not None)
             return json.dumps(" + ".join([text, *over.get(node, ())]), ensure_ascii=False)
-        kids = [self._write(kid, looks, over) for kid in node.kids]
+        beside = self._beside(node, beside)
+        kids = [self._write(kid, looks, over, beside) for kid in node.kids]
         sharing = [i for i, free in enumerate(self._free(node.kids, node.across)) if free]
-        sharing = sharing or range(len(kids))
+        if beside and not node.across or not sharing:
+            sharing = range(len(kids))
         shares, even = (
             [s[i] for i in sharing] for s in (node.shares, self._even(node.kids, node.across))
         )

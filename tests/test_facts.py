@@ -395,7 +395,7 @@ def test_intervals_that_are_filtered_out_leave_the_table_too(widgets):
         refresh(v, widgets)
         assert rows(widgets) == [2, 0, 3] and "3 of 5 intervals | 5 fields" in lines(v)
         menu(v, widgets, "Show all")
-        assert rows(widgets) == [2, 4, 0, 3, 1] and "5 intervals | 5 fields" in lines(v)
+        assert rows(widgets) == [2, 4, 0, 3, 1] and "All intervals | 5 fields" in lines(v)
 
 
 def test_values_without_an_order_cannot_sort(widgets):
@@ -563,7 +563,7 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
         assert rows(widgets) == [7, 6, 4, 3, 2, 1, 0, 5]
         menu(v, widgets, "Show all")
         assert rows(widgets) == panel.order.tolist() == [7, 6, 5, 4, 3, 2, 1, 0]
-        assert "8 units | 3 fields" in lines(v) and "Show all" not in widgets
+        assert "All units | 3 fields" in lines(v) and "Show all" not in widgets
         eye(v, widgets, 5)
         menu(v, widgets, "depth")  # a click on the head sorts it at once
         assert rows(widgets) == [0, 1, 2, 3, 4, 6, 7, 5]
@@ -737,7 +737,7 @@ def test_a_row_and_its_place_in_the_plot_are_selected_together(widgets):
         def lit():
             """The units whose spikes have the color of a selection in the plot."""
             left, top, _, height = panel.subplot.viewport.rect
-            plot = pixels(v, left + 400, top, left + 700, top + height)
+            plot = pixels(v, left + 520, top, left + 700, top + height)  # right of the cursor
             bright = (abs(plot - rgb(v.palette.bright)) < 4).all(axis=2)
             parts = np.array_split(bright, len(panel.order))
             return [i for i, part in zip(panel.order, parts) if part.any()]
@@ -749,7 +749,7 @@ def test_a_row_and_its_place_in_the_plot_are_selected_together(widgets):
         assert v.selected is panel and lit() == [panel.picked] == [4]
         assert {"Unit 40 | 3 fields", "region | CA1", "depth | 100"} <= set(lines(v))
         menu(v, widgets, "row4")
-        assert v.selected is None and not lit() and "6 units | 3 fields" in lines(v)
+        assert v.selected is None and not lit() and "All units | 3 fields" in lines(v)
         pick(v, widgets, "units", 0, 0.55)
         assert lit() == [panel.picked] == [5] and "Unit 50 | 3 fields" in lines(v)
         eye(v, widgets, 5)

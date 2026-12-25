@@ -62,11 +62,12 @@ class Field:
 
     `values` can be a function that reads them. `labels` are all that can occur, in their
     order, and `ends` the lowest and the highest number, so that the shanks and contacts of a
-    probe have the same colors in every input.
+    probe have the same colors in every input. `cmap` names a map that is made for the labels.
     """
 
-    def __init__(self, name, values, unit="", labels=None, ends=None):
+    def __init__(self, name, values, unit="", labels=None, ends=None, cmap=None):
         self.name = name
+        self.cmap = cmap
         self._values = values
         self._unit = unit
         self._labels = labels

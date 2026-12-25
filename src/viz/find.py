@@ -302,7 +302,7 @@ def gestures(viewer):
         if panels:
             yield "Shift + drag", "Measure a time"
         if any(probe.visible for probe in viewer.probe_views):
-            yield "Drag on a probe", "Keep the contacts in the box, in every view that follows"
+            yield "Drag on a probe", "Keep the contacts in the box in every view"
             yield "Shank number", "Click to keep that shank. Shift adds or drops it"
     if count:
         yield "Double-click", "Fit an interval, a trace or a picture"

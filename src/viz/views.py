@@ -32,7 +32,7 @@ from .scales import (
     increasing,
     within,
 )
-from .theme import PALETTES, u32
+from .theme import PALETTES, u32, veil
 
 HEAD, FOOT = 28, 4  # pixels that rows leave free for the name of their view, and below
 LOW = 100  # a lower view cannot spare them
@@ -245,7 +245,7 @@ class StateSpace:
     def set_theme(self, colors):
         self.reference.colors = colors.path
         self.marker.colors = colors.accent
-        self.marker.edge_colors = colors.surface
+        self.marker.edge_colors = colors.on_accent
         self.repaint()
 
     def repaint(self):
@@ -379,7 +379,7 @@ class StateSpace:
             left, top, width, height = self.subplot.viewport.rect
             colors, (point,) = self.panel.colors, overlays.on_screen(self.subplot, [hover.cell])
             draw.push_clip_rect((left, top), (left + width, top + height))
-            overlays.marker(draw, tuple(point), colors, colors.bright)
+            overlays.marker(draw, tuple(point), colors.bright, colors.surface)
             draw.pop_clip_rect()
 
 
@@ -396,8 +396,9 @@ class Hover(NamedTuple):
 class Panel(View):
     """Keep source identities and placements when changing views."""
 
-    def __init__(self, subplot, track, colors, unit, slot):
+    def __init__(self, subplot, track, colors, unit, slot, link=None):
         self.track = track
+        self.link = link  # the selection on the probe that its rows belong to
         self.labels = track.labels
         self.order = track.row_order(None)
         self.columns = track.column_indices(None) if track.is_frame else None
@@ -433,6 +434,11 @@ class Panel(View):
         subplot.controller.enabled = False
         subplot.camera.maintain_aspect = False
         self._original = self.place(track, slot, self)
+
+    @property
+    def probe_color(self):
+        """The color of its probe, which its rows have until they follow something, or None."""
+        return self.link and self.colors.probes[(self.link.number - 1) % 4]
 
     @property
     def value_unit(self):
@@ -1218,9 +1224,9 @@ class Panel(View):
         for row in np.flatnonzero(mask):
             y = top + self.row_center(row) * height - dy / 2
             draw.add_rect_filled(
-                (left, y), (left + width, y + max(2, dy)), u32(self.colors.accent, 0.20)
+                (left, y), (left + width, y + max(2, dy)), veil(self.colors, 0.12)
             )
-            draw.add_rect_filled((left, y), (left + 4, y + max(2, dy)), u32(self.colors.accent))
+            draw.add_rect_filled((left, y), (left + 4, y + max(2, dy)), u32(self.colors.bright))
         draw.pop_clip_rect()
 
     def show_status(self, draw, waiting, problem):

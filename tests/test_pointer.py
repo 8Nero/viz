@@ -54,11 +54,11 @@ def test_the_name_lines_tell_the_values_at_the_pointer_and_else_at_the_cursor(ma
     v = maze
     point(v, *BAR)
     assert told(v, "speed") == "speed  5.0 cm/s" and told(v, "licks") == "licks"
-    assert told(v, "path") == "path  x, y"
+    assert told(v, "path") == "path"
     assert told(v, "laps", 7).endswith("laps  1  2.00 s")
     assert told(v, "speed").startswith("speed  7.0 cm/s")  # the pointer is over the laps
     point(v, *place(v, "licks", 5))
-    assert told(v, "licks") == "licks  1 of 3"
+    assert told(v, "licks") == "licks  1"
     area = v.views["path"].subplot
     x, y, _ = v.views["path"].state.reference.data.value[1000]
     point(v, *area.map_world_to_screen((x, y, 0))[:2])
