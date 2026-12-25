@@ -600,11 +600,12 @@ def test_contacts_left_out_are_dim_but_never_gone(sources, probe, theme, least):
         draw(v)
         image = np.asarray(v.figure.canvas.draw())[:, :, :3].astype(int)
         view = v.views[probe.name]
-        shown, skipped, off = (image[int(y), int(x)] for x, y in on(v, probe, 10, 20, 50))
+        shown, stepped_over, off = (image[int(y), int(x)] for x, y in on(v, probe, 10, 20, 50))
         x, y = on(v, probe, 10)[0]
         inside = image[int(y) + 9, int(x)]  # of the outline, below the lowest contact
-        contrast = [abs(color - inside).sum() for color in (off, skipped, shown)]
-        assert least < contrast[0] < contrast[1] < contrast[2]
+        contrast = [abs(color - inside).sum() for color in (off, shown)]
+        assert least < contrast[0] < contrast[1]
+        assert (stepped_over == shown).all()
         assert view.colors is v.palette
 
 
