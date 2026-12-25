@@ -125,13 +125,13 @@ def test_a_cursor_without_anything_that_follows_it_reads_nothing():
 
 def test_the_cursor_is_drawn_at_its_time_and_not_at_all_out_of_view(every):
     v, _ = every
-    accent = np.array(rgb(v.palette.accent))
+    ink = np.array(rgb(v.palette.bright))
 
-    def amber(name):
+    def line(name):
         """The columns in which the cursor crosses most of a time plot."""
         left, top, width, height = map(round, v.views[name].subplot.viewport.rect)
         image = np.asarray(v.figure.canvas.draw())[top : top + height, left : left + width, :3]
-        near = (np.abs(image.astype(int) - accent) < 12).all(axis=2)
+        near = (np.abs(image.astype(int) - ink) < 12).all(axis=2)
         return (left + np.flatnonzero(near.mean(axis=0) > 0.6)).tolist()
 
     for time in (50, 46.5, 54.75):
@@ -140,14 +140,14 @@ def test_the_cursor_is_drawn_at_its_time_and_not_at_all_out_of_view(every):
         x = int(v.views["trace"].x(time, v.window))
         assert x == int(place(v, "trace", time)[0])
         for name in ("trace", "image", "units", "licks"):
-            assert amber(name) == [x, x + 1], name
+            assert line(name) == [x, x + 1], name
     v.time = 47
     v._pan(52)
     v._pan(56)
     draw(v)
     assert v.time == 47 and not v.window.in_view
     for name in ("trace", "image", "units", "licks"):
-        assert not amber(name), name
+        assert not line(name), name
     # The path and the camera have no window, so they stay at the cursor.
     assert v.views["path"].state.current[0] == pytest.approx(47)
     assert v.frame_indices == {"camera": 94}

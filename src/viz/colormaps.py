@@ -150,7 +150,8 @@ def color_name(code):
 def colormap(value, palette):
     """The map for a name, a list of colors, a dict of positions and colors or a cmap.Colormap.
 
-    The palette defines one more name: "viz" for labels.
+    The palette defines more names: "viz" for labels, and "probe1" to "probe4" for the shanks
+    of one probe.
     """
     if isinstance(value, ColorMap):
         return value
@@ -169,8 +170,14 @@ def colormap(value, palette):
     return own
 
 
-def automatic(kind, palette, count=0):
-    """The map for a kind of value until the user chooses one. Labels and rows need a count."""
+def automatic(kind, palette, count=0, own=None):
+    """The map for a kind of value until the user chooses one. Labels and rows need a count.
+
+    Labels that have a map of their `own` get more shades of it if there are more of them.
+    """
+    if own:
+        found = colormap(own, palette)
+        return found if count <= len(found.colors) else _shades(found, count)
     if kind not in ("label", "row"):
         return colormap(USUAL[kind], palette)
     if count <= len(palette.labels):
@@ -242,8 +249,9 @@ def _find(name, palette):
     if name.endswith("_r"):
         found = _find(name[:-2], palette)
         return found and found.reversed
-    if name == "viz":
-        return _own_labels(palette.labels)
+    own = _own_maps(palette.labels, palette.shanks)
+    if name in own:
+        return own[name]
     try:
         return _maps()[_plain(cmap.Colormap.catalog().resolve(name))]
     except KeyError:
@@ -251,8 +259,31 @@ def _find(name, palette):
 
 
 @cache
-def _own_labels(colors):
-    return ColorMap("viz", "viz", "viz", "labels", lambda: (None, rgba(colors)))
+def _own_maps(labels, shanks):
+    """The maps of a theme by name."""
+    maps = {"viz": labels} | {f"probe{i}": shades for i, shades in enumerate(shanks, 1)}
+    return {
+        name: ColorMap(name, name, "viz", "labels", partial(_labels, colors))
+        for name, colors in maps.items()
+    }
+
+
+def _labels(colors):
+    return None, rgba(colors)
+
+
+def spread(m, count):
+    """The shades of a probe go from the first to the last label. Other maps begin again."""
+    ours = m.source == "viz" and m.name.startswith("probe")
+    return _shades(m, count) if ours and count > len(m.colors) else m
+
+
+@cache
+def _shades(m, count):
+    """This many colors from the first to the last one of a map for labels."""
+    stops = np.linspace(0, 1, len(m.colors))
+    steps = [np.interp(np.linspace(0, 1, count), stops, c) for c in m.colors.T]
+    return replace(m, _load=lambda: (None, np.column_stack(steps).astype(np.float32)))
 
 
 def _guess(name):
@@ -260,7 +291,7 @@ def _guess(name):
     name = _plain(name)
     end = "_r" if name.endswith("_r") else ""
     name = name.removesuffix(end)
-    names = {"viz", *(m.name for m in catalog())}
+    names = {"viz", "probe1", *(m.name for m in catalog())}
     close = partial(get_close_matches, possibilities=names, cutoff=0.8)
     # The name can be right and only its source wrong.
     found = close(name) or close(name.rpartition(":")[2])

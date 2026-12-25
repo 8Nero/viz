@@ -791,7 +791,8 @@ def test_a_selected_event_interval_or_part_is_drawn_in_bright(everything):
     v = everything
 
     def lit(x, y):
-        """Whether anything bright is drawn around a place."""
+        """Whether anything bright is drawn around a place, with the cursor away from it."""
+        v.time = 1
         image = np.asarray(v.figure.canvas.draw())[:, :, :3]
         x, y = round(x), round(y)
         near = image[y - 12 : y + 13, x - 12 : x + 13]

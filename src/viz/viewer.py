@@ -15,7 +15,16 @@ from .coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
 from .colormaps import colormap, hex_color
 from .inputs import Input
 from .layers import AreaLayer, HeatmapLayer, Marks
-from .layout import EVENTS, Shape, Tree, band_height, leaves, parse, probe_width
+from .layout import (
+    EVENTS,
+    Shape,
+    Tree,
+    band_height,
+    leaves,
+    parse,
+    probe_height,
+    probe_width,
+)
 from .loader import WindowLoader, describe_error
 from .probe import Probe, ProbeSelection
 from .probe_view import ProbeView
@@ -87,7 +96,7 @@ class Viewer:
                 if not isinstance(probe, Probe):
                     raise TypeError("probes must map input names to Probe objects")
                 if probe not in self._probes:
-                    self._probes[probe] = ProbeSelection(probe)
+                    self._probes[probe] = ProbeSelection(probe, len(self._probes) + 1)
                 link = self._probes[probe]
                 link.bind(tracks[name])
                 self._probe_for[name] = link
@@ -163,6 +172,7 @@ class Viewer:
                 self.palette,
                 self._units.get(t.name, ""),
                 slots.get(t.name, 0),
+                self._probe_for.get(t.name),
             )
             for t in self.tracks
         ]
@@ -351,9 +361,9 @@ class Viewer:
     def _shape(self, view):
         """What the layout needs to know about a view as it looks now."""
         if view in self.probe_views:
-            link = view.link
-            width = probe_width(len(link.shanks))
-            return Shape("probe", width=width, follows=tuple(link.contacts))
+            probe, follows = view.link.probe, tuple(view.link.contacts)
+            width, height = probe_width(len(probe.shanks)), probe_height(len(probe.shanks))
+            return Shape("probe", width=width, height=height, follows=follows)
         if view not in self.panels or view.state is not None:
             return Shape("picture")
         if view.track.kind == "intervals":
@@ -596,7 +606,8 @@ class Viewer:
         if view not in self.panels:
             view.repaint()
             return
-        for layer in self._layers(view):
+        # Also what lies on it, because a line over ticks has another color than they have.
+        for layer in dict.fromkeys((*self._layers(view), *view.layers.values())):
             layer.repaint()
         if view.state is not None:
             view.state.recolor(self._shaded(view, view.state.reader))

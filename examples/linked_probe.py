@@ -43,7 +43,7 @@ def demo():
         time_support=nap.IntervalSet(0, 6),
         metadata={"peak_contact": peaks, "depth_order": depth_order[peaks]},
     )
-    look = {"probe": probe, "sort_by": "depth_order", "color_by": "shank", "cmap": "Set2"}
+    look = {"probe": probe, "sort_by": "depth_order", "color_by": "shank"}
     session = {
         "LFP": viz.Traces(lfp, unit="µV", **look),
         "Units": viz.Raster(units, **look),

@@ -13,12 +13,12 @@ class Palette:
     divider: str
     rail: str  # the line of a row of the session, and frames of plates
     text: str
-    bright: str  # the name of the view under the pointer, and scale bars
+    bright: str  # the cursor, the name of the view under the pointer, and scale bars
     path: str  # the whole path behind its trail
     muted: str  # quiet marks
     hint: str  # quiet words, readable on every menu surface
-    accent: str  # the cursor and the rows of the contact under the pointer
-    on_accent: str  # words on a plate in the accent
+    accent: str  # only the time of the cursor and the samples at it
+    on_accent: str  # words and edges on the accent
     contact: str  # a probe contact without a row to take its color from
     error: str
     trace: str  # one trace
@@ -26,6 +26,8 @@ class Palette:
     stack: str  # stacked traces, and the neutral color to pick
     event: str  # ticks
     labels: tuple  # the map "viz", for a few labels and for whole interval sets
+    probes: tuple  # traces and events of each probe, the same as in pipeline
+    shanks: tuple  # for each probe the maps "probe1" to "probe4", a shade per shank
     more: str  # the map for more labels than that
     fill: float  # share of a band's color that is left behind the data
     tint: float  # opacity of intervals behind the data of other views, in linear light
@@ -33,49 +35,63 @@ class Palette:
 
 PALETTES = {
     "dark": Palette(
-        surface="#0c0f12",
-        raised="#161a20",
-        hover="#20252d",
-        divider="#1b2027",
-        rail="#2c323b",
-        text="#c4cad3",
-        bright="#ffffff",
-        path="#333b46",
-        muted="#6c7582",
-        hint="#8a94a3",
-        accent="#f0b24a",
-        on_accent="#1a1305",
-        contact="#6c7582",
-        error="#ff9898",
-        trace="#ababff",
+        surface="#0d0d0d",
+        raised="#1a1a1a",
+        hover="#333333",
+        divider="#262626",
+        rail="#454545",
+        text="#cccccc",
+        bright="#f0f0f0",
+        path="#383838",
+        muted="#7c7c7c",
+        hint="#a3a3a3",
+        accent="#fee35b",
+        on_accent="#171717",
+        contact="#7c7c7c",
+        error="#ff8f86",
+        trace="#cccccc",
         comparisons=("#56ddbf", "#ff928a", "#82c8ff", "#eab2fa", "#c5e98e"),
-        stack="#a3acbb",
-        event="#87ceeb",
-        labels=("#3f9e88", "#c86f4f", "#8b79d1", "#b08a3c", "#4f86c6"),
+        stack="#a0a0a0",
+        event="#cccccc",
+        labels=("#399491", "#b96546", "#8d73d0", "#97a755", "#6bb0d7"),
+        probes=("#6d95ee", "#c98f34", "#49c4aa", "#c678cb"),
+        shanks=(
+            ("#585edd", "#6789f2", "#80b3fd", "#9fdaff"),
+            ("#a15f16", "#b9854a", "#d0a97d", "#ecccac"),
+            ("#008977", "#2ea78b", "#7dc2a3", "#b6dfbd"),
+            ("#ae3d99", "#c16bbf", "#cf9ae0", "#dfc5ff"),
+        ),
         more="ibm:ibm_dark",
         fill=0.36,
         tint=0.0034,
     ),
     "light": Palette(
-        surface="#fbfbfc",
-        raised="#f1f3f6",
-        hover="#e2e6ec",
-        divider="#dde1e7",
-        rail="#c3cad3",
-        text="#3a4350",
-        bright="#12181f",
-        path="#d5dae1",
-        muted="#7a8492",
-        hint="#5c6572",
-        accent="#b86e00",
-        on_accent="#ffffff",
-        contact="#c3cad3",
-        error="#b12234",
-        trace="#5b4fd6",
+        surface="#ffffff",
+        raised="#f4f4f4",
+        hover="#e2e2e2",
+        divider="#dcdcdc",
+        rail="#c4c4c4",
+        text="#3d3d3d",
+        bright="#171717",
+        path="#d4d4d4",
+        muted="#787878",
+        hint="#5e5e5e",
+        accent="#fee35b",
+        on_accent="#171717",
+        contact="#939393",
+        error="#b3201c",
+        trace="#3d3d3d",
         comparisons=("#007e69", "#bd3537", "#00689c", "#ae3982", "#5b7614"),
-        stack="#66707f",
-        event="#2a8fbd",
-        labels=("#1f8a74", "#c25a3a", "#7561c4", "#9a7420", "#3a76bd"),
+        stack="#5a5a5a",
+        event="#3d3d3d",
+        labels=("#2196a2", "#c86149", "#7e68cd", "#5f5f06", "#2e6992"),
+        probes=("#1f4fd8", "#a56800", "#08856a", "#a955af"),
+        shanks=(
+            ("#2c2693", "#2c46be", "#3370c7", "#4696d3"),
+            ("#622c00", "#804700", "#94672e", "#ae875d"),
+            ("#004f42", "#006d51", "#238461", "#699e74"),
+            ("#6b005c", "#882088", "#9353a7", "#9e7dc8"),
+        ),
         more="ibm:ibm_light",
         fill=0.26,
         tint=0.072,

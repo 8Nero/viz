@@ -71,6 +71,7 @@ def test_every_spelling_of_a_name_gives_the_same_map(key, source, kind, spelling
 def test_the_map_of_viz_follows_the_palette():
     for p in PALETTES.values():
         np.testing.assert_array_equal(colormap("viz", p).colors, rgba(p.labels))
+        np.testing.assert_array_equal(colormap("probe2", p).colors, rgba(p.shanks[1]))
         assert colormap("viz", replace(p, text="#123456")) is colormap("viz", p)
     assert colormap("viridis", LIGHT) is colormap("viridis", DARK)
 

@@ -252,8 +252,7 @@ class Legends:
             yield Run(view.row_name(i), c.bright, 10, True)
             yield from _quantity(*lasting(end - start).split(), c.text)
         elif not view.has_rows:
-            yield Run(grouped(i), c.bright, 5, True, tied=True)
-            yield Run(f"of {grouped(view.count)}")
+            yield Run(grouped(i), c.bright, bold=True)
         else:
             yield Run(view.row_name(i), c.bright, 10, True)
             for name in dict.fromkeys((view.sort_field, view.follows("rows"), "rate")):
@@ -263,11 +262,12 @@ class Legends:
                     yield from _quantity(text, field.unit, c.text, 10)
 
     def _sample(self, view, hover):
-        """The columns of a path, with their values at a pointed sample."""
+        """The columns of a path, if it had a choice, or their values at a pointed sample."""
         c, state = self.colors, view.state
         names = [view.track.row_names[i] for i in state.reader.indices]
         if hover is None or hover.cell is None:
-            yield Run(", ".join(names))
+            if len(view.track.state_columns) > 2:
+                yield Run(", ".join(names))
             return
         spans = (np.ptp(ends) for ends in (view.subplot.x_range, view.subplot.y_range))
         for name, value, span in zip(names, hover.cell, spans):
@@ -283,14 +283,14 @@ class Legends:
         yield Run(text, self.colors.text, spare=text_width(last) - text_width(text))
 
     def _contact(self, view, hover):
-        """The contact under the pointer or the selected one, else how many are kept."""
-        c, kept = self.colors, view.link.selected if view.trial is None else view.trial
+        """How many contacts a box would keep, else the one under the pointer or selected."""
+        if view.trial is not None:
+            yield Run(f"{grouped(int(view.trial.sum()))} of {grouped(view.count)}")
+            return
         i = view.picked if hover is None or hover.item is None else hover.item
-        if i is not None and view.trial is None:
-            yield Run(view.row_name(i), c.bright, 10, True)
-            yield from _quantity(f"{view.link.xy[i, 1]:g}", "µm", c.text)
-        elif not kept.all():
-            yield Run(f"{grouped(int(kept.sum()))} of {grouped(view.count)}")
+        if i is not None:
+            yield Run(view.row_name(i), self.colors.bright, 10, True)
+            yield from _quantity(f"{view.link.xy[i, 1]:g}", "µm", self.colors.text)
 
     def _hit(self, view, target, left, right, middle):
         """Give a piece of the line that the pointer is on its click and its tooltip."""

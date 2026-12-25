@@ -44,7 +44,7 @@ def test_cursor_stands_out_on_an_image_and_hides_no_spike_event_or_short_band():
             _, top, _, height = v.views[name].subplot.viewport.rect
             return frame[round(top + part * height)]
 
-        # A dark edge on both sides of the amber line, but only in the image.
+        # A dark edge on both sides of the line, but only in the image.
         assert (across("image", 0.5) > 200).tolist() == [True, False, True, False, True]
         assert across("trace", 0.7)[1] > 100 > across("trace", 0.7)[[0, 4]].max()
         assert across("events", 0.5)[1] > 100
@@ -278,8 +278,9 @@ def test_the_cursor_passes_behind_a_long_name():
         draw(v)
         _, y = map(round, overlays.corner(v.panels[0]))
         line = np.asarray(v.figure.canvas.draw())[:, v.pixels // 2, :3].astype(int)
-        amber = (abs(line - rgb(v.palette.accent)) < 20).all(axis=1)
-        assert amber[y + 40 : y + 100].all() and not amber[y : y + 14].any()
+        cursor = (abs(line - rgb(v.palette.bright)) < 20).all(axis=1)
+        assert cursor[y + 40 : y + 100].all()
+        assert cursor[y : y + 14].mean() < 0.3  # nothing but a letter of the name
 
 
 def test_dense_stack_bar_follows_gain_without_a_gutter(labels, monkeypatch):

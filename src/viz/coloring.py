@@ -7,7 +7,7 @@ from functools import cached_property
 
 import numpy as np
 
-from .colormaps import EVEN, automatic, colormap
+from .colormaps import EVEN, automatic, colormap, spread
 from .theme import rgba
 
 # What colors can follow besides a metadata field or, along a path, another trace. Those of
@@ -143,11 +143,13 @@ class Paint:
             self.suits, count = "label", len(field.names)
         else:
             self.suits, count = "number" if field.kind == "id" else field.kind, 0
-        self.automatic = automatic(self.suits, palette, count)
+        self.automatic = automatic(self.suits, palette, count, field and field.cmap)
         chosen = rule.maps.get(by)
         cmap = self.automatic if chosen is None else colormap(chosen, palette)
         # Numbers count as labels if the map is made for labels, whatever they look like.
         labels = cmap.kind == "labels" or labels and (not numeric or cmap.colors is not None)
+        if labels:
+            cmap = spread(cmap, self.count if field is None else len(field.names))
         self.map = cmap = cmap.clear_of(palette.surface)
         self._missing = missing = rgba([palette.muted])
         if not labels:

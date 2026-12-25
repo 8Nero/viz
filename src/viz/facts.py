@@ -96,6 +96,10 @@ class Facts:
             title = counted(view.count, view.noun)
             if view.shown_count < view.count:
                 title = f"{grouped(view.shown_count)} of {title}"
+            elif (
+                view.count > 1
+            ):  # the head has their number, and a video has them all in its list
+                title = f"All {view.noun}s"
         else:
             title = view.row_name(i)
             if title.lstrip("-").replace(".", "", 1).isdigit():  # a number needs its word
@@ -317,7 +321,7 @@ class Facts:
         text = self._typed.get(view.name, "")
         w.rect(self.left - 6, y - 12, self.width - 18, 24, self.ui.colors.surface)
         w.glyph(self.left + 5, y, icons.ICON_FA_MAGNIFYING_GLASS, self.ui.colors.hint, 10)
-        hint = f"Search {counted(view.count, view.noun)}"
+        hint = f"Search {view.noun}s"
         clears = imgui.InputTextFlags_.escape_clears_all
         text = w.entry("##rows", hint, text, self.left + 13, y, self.width - 66, clears)
         self._typed[view.name] = text

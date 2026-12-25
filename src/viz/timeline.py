@@ -207,7 +207,10 @@ class Timeline:
             if timed and self.width >= 40:
                 self._times(i, name, y)
             words = self._words(self._spot) if here and self._spot else None
-            kind = fit(words or view.type_name, self.left - 80)
+            with w.font(bold=True, size=NAME):  # the name is worth more than what follows it
+                room = min(self.left - 38 - text_width(name), self.left - 80)
+            kind = words or (view.type_name if here else "")
+            kind = fit(kind, room) if text_width(kind) <= room or words and room > 40 else ""
             ink = colors.text if words else colors.hint
             w.text(self.left - 14, y, kind, ink, right=True)
             self._name(i, view, y, shown, here, self.left - 38 - text_width(kind))
@@ -370,7 +373,7 @@ class Timeline:
             corners = (start, bottom - 2), (max(stop, start + 2), bottom)
             draw.add_rect_filled(*corners, u32(colors.bright))
         now = math.floor(self._x(viewer.time))
-        draw.add_rect_filled((now, top), (now + 2, bottom), u32(colors.accent))
+        draw.add_rect_filled((now, top), (now + 2, bottom), u32(colors.bright))
         if self._spot is not None:
             self._flag(end)
 
@@ -400,11 +403,9 @@ class Timeline:
 
     def _instead(self, name):
         """What to say about a row without marks, and its ink."""
-        viewer, colors = self.viewer, self.ui.colors
+        colors = self.ui.colors
         if name not in self.stamps:
-            *names, last = viewer.layout.views[name].follows or ("nothing",)
-            views = f"{', '.join(names)} and {last}" if names else last
-            return f"No times. It follows {views}.", colors.hint
+            return "", colors.hint  # a probe has no times
         if self.stamps[name].ready:
             return None
         if problem := self._problem(name):
@@ -474,7 +475,8 @@ class Timeline:
                 yield x0, max(x0 + 1, round(self._x(end))), height / 2, *inks[key]
         else:
             color = view.primary.color if not view.has_rows else view.chosen.color
-            inks = self._inks(color or colors.stack, 0.72 if row is None else 0.24)
+            color = color or view.probe_color or colors.stack
+            inks = self._inks(color, 0.72 if row is None else 0.24)
             yield from self._crowd(stamps, None, height, inks)
             if row is not None:
                 inks = self._inks(view.primary.paint.table[row], 1.0)
