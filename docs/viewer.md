@@ -196,7 +196,14 @@ The inspector at the right edge tells what a view is, how it looks and what its 
 
 ![The inspector of twelve units next to the plots, with a list of color maps that previews in the raster](images/inspector.png)
 
-Every setting starts automatic. Sizes and the range of traces go on fitting the plot until you change them.
+Every inspector has the same order, with a line between two parts:
+
+1. **What is shown:** the way to draw it, its range, order, labels and filters.
+2. **How it looks:** colors, sizes and names.
+3. **Other views:** what lies on top, the probe, the shades and the timeline.
+4. **Rows:** a table of all rows, then the fields of the selected one.
+
+Rest the pointer on the line below the name for the time that the data covers. Every setting starts automatic and says **auto** faintly. Sizes and the range of traces go on fitting the plot until you change them.
 
 | Control | Use |
 |---|---|
@@ -208,11 +215,11 @@ Every setting starts automatic. Sizes and the range of traces go on fitting the 
 
 **On top** lists the [layers](#layers) over a plot, and **Add** offers the other inputs that fit there.
 
-**Fields and rows.** The lower part shows a few metadata fields: the values of the selected row, or else the range of all rows. The table below has every row with as many of these fields as there is room for.
+**Rows and fields.** The table has every row with as many metadata fields as there is room for. Rest the pointer on a column head for the range of all rows. Click a row to see all of its chosen fields below the table.
 
 - Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the count, such as **6 of 41**, to search and tick others. Fields that hold an array, such as a waveform, are drawn for the selected row.
 - **now** is the value at the cursor. For intervals and events viz adds their times and lengths.
-- Click a field or a column head to sort by it, again to turn the order around and once more for the original order. The rows of the plot follow.
+- Click a column head, or a field of the selected row, to sort by it, again to turn the order around and once more for the original order. The rows of the plot follow.
 - Tables of more than 12 columns, units or body parts have a search field. It finds a row by its name, or by a text in one of the fields on show, such as `CA1`. The eye beside it leaves only the rows that were found in the plot.
 - Click a row to select it. An interval or event also moves the cursor to its start.
 

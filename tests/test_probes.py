@@ -210,7 +210,7 @@ def test_columns_can_rejoin_the_current_probe_selection(sources, probe, widgets)
         menu(v, widgets, "eye4")
         assert list(frame.labels) == ["b"] and link.targets == {"Units"}
         assert list(units.labels) == [4, 8, 21]
-        menu(v, widgets, "Rows follow the probe")
+        menu(v, widgets, "follow")
         assert list(frame.labels) == ["b", "e"] and link.targets == {"LFP", "Units"}
         menu(v, widgets, "every")
         assert len(frame.labels) == 5 and link.targets == {"Units"}

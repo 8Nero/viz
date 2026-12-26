@@ -928,9 +928,9 @@ def test_a_low_field_opens_upward_and_a_small_window_holds_every_list(widgets):
     parts = re.compile(r"item\d+|limit\d|auto|reverse|shades|##name|##search")
     with open_viewer({"units": raster(24, **fields)}, center=1, span=2) as v:
         inspect(v, widgets, "units")
-        x, y = map(int, middle(widgets["swatch14"]))
+        x, y = map(int, middle(widgets["swatch20"]))
         before = np.asarray(v.figure.canvas.draw())[y, x].copy()
-        menu(v, widgets, "swatch14")
+        menu(v, widgets, "swatch20")
         assert widgets["shades"][1].y < y
         # The list leaves its field in sight.
         np.testing.assert_array_equal(np.asarray(v.figure.canvas.draw())[y, x], before)

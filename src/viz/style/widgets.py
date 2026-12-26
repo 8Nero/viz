@@ -253,7 +253,8 @@ class Widgets:
         self.face(x, y, width, hot)
         if name:
             self.text(x + 7, y, name, colors.text if hot or own else colors.hint)
-            ink = colors.bright if own else colors.text if hot else colors.hint
+            # What viz chose stands back behind what the user did.
+            ink = colors.bright if own else colors.text if hot else colors.muted
             self.text(x + width - 7, y, text, ink, right=True, bold=own)
         else:
             cut = fit(text, width - 8)

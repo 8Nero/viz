@@ -821,3 +821,43 @@ def test_a_view_without_values_opens_in_every_look_and_makes_up_no_range(widgets
                 if look in widgets:
                     menu(v, widgets, look)
     assert not made_up
+
+
+def test_every_inspector_goes_from_what_is_shown_to_its_look_and_the_other_views(widgets):
+    sides = nap.IntervalSet([1, 5], [2, 7], metadata={"side": ["left", "right"]})
+    objects = {"signals": frame(depth=[3, 1, 2]), "units": raster(), "sides": sides}
+    orders = {
+        "signals": ("look", "range", "scale", "sort", "color", "width", "add"),
+        "units": ("sort", "color", "height", "add"),
+        "sides": ("labels", "lengths", "show0", "source", "opacity", "names", "shade", "keep"),
+    }
+    with open_viewer(objects, center=5, span=10) as v:
+        v.group_intervals("sides", "side")
+        for name, order in orders.items():
+            inspect(v, widgets, name)
+            found = [
+                next(place[0].y for role, place in widgets.items() if role.startswith(part))
+                for part in order
+            ]
+            assert found == sorted(found), (name, found)
+            assert widgets["column0"][0].y > found[-1]
+
+
+def test_the_ways_to_draw_a_frame_can_be_changed_from_each_to_each(widgets):
+    with inspected(widgets, {"signals": frame()}, "signals") as v:
+        for look in ("Path", "Image", "Path", "Traces", "Image", "Traces"):
+            menu(v, widgets, look)
+            assert v.views["signals"].view_type == look
+            assert ("X" in widgets) == (look == "Path")
+
+
+def test_colors_that_follow_the_labels_say_so(widgets):
+    fields = {"side": ["left", "right"], "arm": ["a", "b"]}
+    sides = nap.IntervalSet([1, 5], [2, 6], metadata=fields)
+    with open_viewer({"sides": sides}, center=5, span=10) as v:
+        v.group_intervals("sides", "side")
+        inspect(v, widgets, "sides")
+        assert "As labels" in widgets
+        v.set_color("sides", by="arm")
+        refresh(v, widgets)
+        assert "As labels" not in widgets and "arm" in widgets

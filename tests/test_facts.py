@@ -183,6 +183,7 @@ def test_a_few_telling_fields_are_on_show_until_the_user_picks(widgets):
         v.set_color("units", by="probe")
         v.sort_by("units", "probe")
         inspect(v, widgets, "units")
+        menu(v, widgets, "row0")  # whose fields are below the table
         names = [line.partition(" | ")[0] for line in lines(v)]
         start = names.index("region")
         assert names[start : start + 6] == told and "6 of 10" in widgets
@@ -193,14 +194,19 @@ def test_a_few_telling_fields_are_on_show_until_the_user_picks(widgets):
         assert units.shown_fields == told
 
 
-def test_chosen_fields_lead_the_inspector_and_the_table(widgets):
+def test_chosen_fields_lead_the_table_and_the_selected_row(widgets):
     objects = {"units": raster(), "speed": nap.Tsd(t=[0, 1, 2], d=[1, 3, 2])}
     with open_viewer(objects, center=1, span=2) as v:
         v.show_fields("units", "rate", "depth", "rate")
         inspect(v, widgets, "units")
+        assert "field rate" not in widgets  # the heads tell what all rows span
+        assert tooltip(v, widgets["column1"]) == "rate\n4 Hz"
+        assert tooltip(v, widgets["column2"]) == "depth\n0 to 500"
+        menu(v, widgets, "row1")
         told = lines(v)
-        assert told.index("rate | 4 | Hz") < told.index("depth | 0 to 500")
-        assert "unit | rate | depth" in told and "10 | 4 | 400" in told
+        parts = "unit | rate | depth", "10 | 4 | 400", "Unit 10", "rate | 4 | Hz", "depth | 400"
+        places = [told.index(part) for part in parts]
+        assert places == sorted(places)
         assert "2 of 3" in widgets and "region" not in widgets
         for name, fields, problem in (
             ("units", ("depht",), "units has no field 'depht', only .*'depth'"),
@@ -264,7 +270,7 @@ def test_a_list_of_numbers_is_drawn_for_the_selected_row_and_never_a_column(widg
     with open_viewer({"units": raster(2, waveform=[up, -up])}, center=1, span=2) as v:
         v.show_fields("units", "waveform", "depth")
         inspect(v, widgets, "units")
-        assert "waveform | 30 values" in lines(v) and "unit | depth" in lines(v)
+        assert "waveform" not in " ".join(lines(v)) and "unit | depth" in lines(v)
         for i, rises in enumerate((True, False)):
             menu(v, widgets, f"row{i}")
             assert "waveform" in lines(v)
@@ -316,7 +322,7 @@ def test_a_click_on_a_field_or_a_head_sorts_up_then_down_then_as_given(widgets):
         panel, window, reads = v.panels[0], v._window, log_reads(v)
         given = list(range(6))
         for widget, orders in (
-            ("field region", ([1, 4, 0, 5, 2, 3], [2, 0, 5, 1, 4, 3], given)),
+            ("region", ([1, 4, 0, 5, 2, 3], [2, 0, 5, 1, 4, 3], given)),
             ("depth", ([4, 1, 3, 0, 5, 2], [5, 0, 3, 1, 4, 2], given)),  # the head
             ("column0", (given[::-1], given)),
             ("depth", ([4, 1, 3, 0, 5, 2],)),
@@ -360,8 +366,10 @@ def test_a_scrolled_inspector_comes_back_when_fewer_fields_are_on_show(widgets):
     with open_viewer({"units": raster(**scores)}, center=1, span=2) as v:
         v.show_fields("units", "region", "depth", *scores)
         inspect(v, widgets, "units")
+        menu(v, widgets, "row0")
+        assert rows(widgets) == [0, 1, 2, 3, 4, 5]
         wheel(v, widgets, widgets["field region"], 9000)
-        assert rows(widgets) == [0, 1, 2, 3, 4, 5] and "units" not in lines(v)
+        assert "score_39 | 39" in lines(v) and "units" not in lines(v)
         v.show_fields("units", "region", "depth")
         refresh(v, widgets)
         assert {"units", "unit | region | depth"} <= set(lines(v))
@@ -381,7 +389,7 @@ def test_sorting_intervals_or_events_changes_only_their_table(widgets):
             drawn = panel.primary.data
             inspect(v, widgets, name)
             for order in (up, down, [0, 1, 2, 3, 4]):
-                menu(v, widgets, f"field {field}")
+                menu(v, widgets, field)
                 assert rows(widgets) == order
             assert panel.sort_field is None and panel.primary.data is drawn
         assert v._window == window and not reads
@@ -390,7 +398,7 @@ def test_sorting_intervals_or_events_changes_only_their_table(widgets):
 def test_intervals_that_are_filtered_out_leave_the_table_too(widgets):
     with open_viewer({"laps": laps()}, center=5, span=10) as v:
         inspect(v, widgets, "laps")
-        menu(v, widgets, "field score")
+        menu(v, widgets, "score")
         v.show_lengths("laps", shortest=1)
         refresh(v, widgets)
         assert rows(widgets) == [2, 0, 3] and "3 of 5 intervals | 5 fields" in lines(v)
@@ -403,7 +411,7 @@ def test_values_without_an_order_cannot_sort(widgets):
     with open_viewer({"trials": trials}, center=2, span=4) as v:
         v.show_fields("trials", "notes")
         inspect(v, widgets, "trials")
-        menu(v, widgets, "field notes", "column1")
+        menu(v, widgets, "row0", "field notes", "column1")
         assert rows(widgets) == [0, 1]
 
 
@@ -429,7 +437,8 @@ def test_a_wider_inspector_has_room_for_more_columns(widgets):
         assert heads(700) == ["unit", *chosen]
         narrow = heads(1270)
         assert 1 < len(narrow) < len(usual) and narrow == usual[: len(narrow)]
-        assert "field note" in widgets  # the fields above the table are all there
+        menu(v, widgets, "row0")
+        assert {f"field {name}" for name in chosen} <= widgets.keys()  # below, all are there
 
 
 def test_the_last_column_cuts_its_name_rather_than_leave_room(widgets):
@@ -441,7 +450,7 @@ def test_the_last_column_cuts_its_name_rather_than_leave_room(widgets):
         head = next(line for line in lines(v) if line.startswith("unit | ")).split(" | ")
         assert head[:2] == ["unit", "state"] and len(head) == 3
         assert head[2].startswith("peak") and head[2].endswith("…")
-        assert tooltip(v, widgets["column2"]) == "peak_frequency_in_hertz"
+        assert tooltip(v, widgets["column2"]) == "peak_frequency_in_hertz\n0.00 to 0.71"
         assert "0 | Continuous | 0.00" in lines(v)
 
 
@@ -536,7 +545,7 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
     with open_viewer({"units": raster(8)}, center=1, span=2) as v:
         panel = v.panels[0]
         inspect(v, widgets, "units")
-        menu(v, widgets, "field depth")
+        menu(v, widgets, "depth")
         eye(v, widgets, 5)
         eye(v, widgets, 2)
         assert panel.order.tolist() == [7, 6, 4, 3, 1, 0]
@@ -743,15 +752,15 @@ def test_a_row_and_its_place_in_the_plot_are_selected_together(widgets):
             return [i for i, part in zip(panel.order, parts) if part.any()]
 
         inspect(v, widgets, "units")
-        menu(v, widgets, "field depth")
+        menu(v, widgets, "depth")
         assert not lit()
         menu(v, widgets, "row4")
         assert v.selected is panel and lit() == [panel.picked] == [4]
-        assert {"Unit 40 | 3 fields", "region | CA1", "depth | 100"} <= set(lines(v))
+        assert {"Unit 40", "region | CA1", "depth | 100"} <= set(lines(v))
         menu(v, widgets, "row4")
-        assert v.selected is None and not lit() and "All units | 3 fields" in lines(v)
+        assert v.selected is None and not lit() and "Unit 40" not in lines(v)
         pick(v, widgets, "units", 0, 0.55)
-        assert lit() == [panel.picked] == [5] and "Unit 50 | 3 fields" in lines(v)
+        assert lit() == [panel.picked] == [5] and "Unit 50" in lines(v)
         eye(v, widgets, 5)
         assert panel.picked == 5 and not lit()
 
@@ -764,12 +773,30 @@ def test_the_table_scrolls_once_to_a_unit_picked_in_the_raster(widgets):
         assert v.panels[0].picked == 40 and 40 in rows(widgets)
         wheel(v, widgets, widgets["row40"], -9000)
         assert rows(widgets)[0] == 0 and 40 not in rows(widgets)
-        end = v.figure.canvas.get_logical_size()[1] - v.controls.size
-        cut = next(i for i in rows(widgets) if widgets[f"row{i}"][1].y > end)
+        end = widgets["field region"][0].y - 32  # where the selected unit begins
+        wheel(v, widgets, widgets["row1"], 12)  # so that the last one is in sight by half
+        cut = next(i for i in rows(widgets) if widgets[f"row{i}"][1].y > end + 4)
+        assert widgets[f"row{cut}"][0].y < end - 4
         (x, y), _ = widgets[f"row{cut}"]
         drag(v, y + 2, x + 40)  # a click in the table never moves it
         refresh(v, widgets)
         assert v.panels[0].picked == cut and widgets[f"row{cut}"][0].y == y
+
+
+def test_a_clicked_row_stays_in_sight_when_its_fields_appear_below(widgets):
+    with open_viewer({"units": raster(48)}, center=1, span=2) as v:
+        inspect(v, widgets, "units")
+        end = v.figure.canvas.get_logical_size()[1] - v.controls.size
+        first = rows(widgets)[0]
+        last = max(i for i in rows(widgets) if widgets[f"row{i}"][1].y <= end)
+        place = widgets["row1"][0].y
+        menu(v, widgets, "row1")
+        assert rows(widgets)[0] == first and widgets["row1"][0].y == place
+        menu(v, widgets, "row1", f"row{last}")  # which the fields would cover
+        assert v.panels[0].picked == last
+        assert widgets[f"row{last}"][1].y <= widgets["field region"][0].y - 32
+        menu(v, widgets, "field depth")  # sorts, like a head
+        assert v.panels[0].sort_field == "depth"
 
 
 def test_a_table_with_a_search_also_scrolls_to_a_unit_picked_in_the_raster(widgets):
@@ -786,11 +813,13 @@ def test_a_click_on_an_interval_or_event_goes_there_and_selects_it(widgets):
     objects = {"laps": laps(), "licks": nap.Ts([0.5, 1, 1.1, 5, 9])}
     with open_viewer(objects, center=5, span=10) as v:
         inspect(v, widgets, "laps")
-        menu(v, widgets, "field length")
+        v.show_fields("laps", "length", "side")
+        refresh(v, widgets)
+        menu(v, widgets, "length")
         for _ in range(2):  # a second click stays there
             menu(v, widgets, "row3")
             assert v.time == 6 and tuple(v._picked_interval) == (6, 7.9)
-        assert "Interval 3 | 5 fields" in lines(v) and "length | 1.90 | s" in lines(v)
+        assert "Interval 3" in lines(v) and "length | 1.90 | s" in lines(v)
         strike(v, "Backspace")
         assert v.time == 5
         inspect(v, widgets, "licks")
@@ -944,7 +973,7 @@ def test_only_the_rows_in_sight_cost_anything(widgets, monkeypatch):
     with open_viewer({"wide": wide, "trials": trials}, center=1, span=2) as v:
         for name, field, last in (("trials", "score", count), ("wide", "score_0", columns)):
             inspect(v, widgets, name)
-            menu(v, widgets, f"field {field}")
+            menu(v, widgets, field)
             assert rows(widgets)[0] == last - 1
             calls.clear()
             v.figure.canvas.draw()
@@ -987,7 +1016,7 @@ def test_missing_values_are_blank_and_dates_and_yes_or_no_are_words(widgets):
         v.show_fields("units", "day", "good")
         refresh(v, widgets)
         for order in ([2, 0, 1], [0, 2, 1]):  # missing last in both directions
-            menu(v, widgets, "field day")
+            menu(v, widgets, "day")
             assert rows(widgets) == order
         menu(v, widgets, "row2")
         assert any(line.startswith("day | 2026-01-02") for line in lines(v))
@@ -1053,7 +1082,7 @@ def test_an_input_without_rows_has_an_empty_table(widgets):
         for name in objects:
             v.show(name)
             inspect(v, widgets, name)
-            assert "field length" in widgets or "field time" in widgets
+            assert {"interval", "event"} & widgets.keys()
             assert not rows(widgets) and "play" in widgets  # the bar below is there as well
 
 
@@ -1068,7 +1097,7 @@ def test_body_parts_tell_their_pixel_and_have_neither_an_order_nor_eyes(
     with open_viewer({"camera": viz.Video(mp4_path, pose.t, pose=pose)}, center=1, span=2) as v:
         inspect(v, widgets, "camera")
         assert lines(v)[-3:] == ["point | x | y", "nose | 12 | 2", "ear | 3 | 4"]
-        menu(v, widgets, "field x", "column0", "column1", "row1")
+        menu(v, widgets, "row1", "field x", "column0", "column1")
         assert rows(widgets) == [0, 1] and v.cameras["camera"].picked == 1
         assert "swatch1" in widgets and "eye1" not in widgets
         v.seek(2)

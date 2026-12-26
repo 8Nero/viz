@@ -532,12 +532,15 @@ class Pickers:
             rule = view.chosen
             now = view.follows(view.look, rule)
             usual = view.follows(view.look, replace(rule, by=None))
+            # The field is called "As labels" beside this list.
+            labels = view.track.groups if view in self.viewer.panels else None
             for by, name in self.sources(view).items():
                 # The usual one stays automatic, so that it goes along with other labels.
                 new = replace(rule, by=None if by == usual else by)
                 choose = partial(self.viewer._set_rule, view, new)
                 colors = self._strip(view, new, by)
-                yield Item(name, choose, by == now, colors=colors, preview=new)
+                hint = "labels" if labels and by == labels.name else ""
+                yield Item(name, choose, by == now, hint, colors=colors, preview=new)
 
         self.list(
             ("sources", view.name),

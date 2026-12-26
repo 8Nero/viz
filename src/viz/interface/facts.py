@@ -1,4 +1,4 @@
-"""What the inspector tells about the rows of a view: a few fields, then a table of all rows."""
+"""What the inspector tells about the rows of a view: a table, then the fields of one row."""
 
 import math
 from functools import partial
@@ -13,12 +13,13 @@ from ..style.widgets import NAME, SHORT_LIST, fit, text_width
 from .pickers import Item, search, used_colors
 
 LINE = 21  # height of a field
+TITLE = 43  # and of the name of the row above its fields
 ROW = 23  # and of a row of the table
 FEWEST = 6  # rows that the table shows even if the inspector has to scroll for them
 
 
 class Facts:
-    """The fields that the user chose, or a few of them, for the selected row or for all."""
+    """The rows with the fields that the user chose, or a few, and all of these for one row."""
 
     def __init__(self, controls):
         self.ui = controls
@@ -49,10 +50,16 @@ class Facts:
             for name in view.live_fields
             if name not in view.fields
         }
-        y = self._fields(y - 8)
         if not view.tabled:
-            return y
-        return self._table(y, max(bottom - y, 27 + FEWEST * ROW))
+            return self._fields(self._title(y - 8, view.picked, chooser=True) + 9)
+        y = self._title(y - 8, None, chooser=True)
+        # They lie below the table, so that a click on a row leaves it under the pointer.
+        picked = view.picked is not None
+        told = picked * (TITLE + LINE * len(view.shown_fields) + 8)
+        y = self._table(y, max(bottom - y - told, 27 + FEWEST * ROW), fill=not picked)
+        if picked and view.picked is not None:
+            y = self._fields(self._title(y, view.picked) + 9)
+        return y
 
     # The chosen fields, one below the other.
 
@@ -82,10 +89,10 @@ class Facts:
         """Whether each row has a color of its own in the plot."""
         return self.view.has_rows and not self.view.heatmap
 
-    def _fields(self, y):
-        """The title of the selected row, the way to choose fields, and their values."""
+    def _title(self, y, i, chooser=False):
+        """The name of a row or the number of all, and the way to choose their fields."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
-        known, shown, i = self._known(), view.shown_fields, view.picked
+        known, shown = self._known(), view.shown_fields
         w.line(self.x + 1, y, self.width - 1)
         y += 20
         indent = 0
@@ -105,7 +112,7 @@ class Facts:
             if title.lstrip("-").replace(".", "", 1).isdigit():  # a number needs its word
                 title = f"{view.noun.capitalize()} {title}"
         right = self.right
-        if len(known) > 2:
+        if chooser and len(known) > 2:
             label = f"{len(known)} fields"
             if len(shown) < len(known):
                 label = f"{len(shown)} of {len(known)}"
@@ -118,9 +125,12 @@ class Facts:
             at = self.left + text_width(title) + 14
         if some and w.icon(icons.ICON_FA_EYE, "Show all", "every", at, y, size=11, width=22):
             self._show_all()
-        y += 23
-        for name in shown:
-            self._field(name, y, i)
+        return y + 14
+
+    def _fields(self, y):
+        """The values of the selected row, one below the other."""
+        for name in self.view.shown_fields:
+            self._field(name, y, self.view.picked)
             y += LINE
         return y + 2
 
@@ -278,7 +288,8 @@ class Facts:
 
     # Every row with the first fields that fit.
 
-    def _table(self, y, height):
+    def _table(self, y, height, fill):
+        """Fill the height, or take only as much of it as there are rows."""
         w, view, mouse = self.ui.widgets, self.view, imgui.get_io().mouse_pos
         # The table reaches down to the bar. A drag can also end outside the window.
         low = imgui.get_io().display_size.y - self.ui.size
@@ -301,6 +312,8 @@ class Facts:
             places = np.flatnonzero(order == view.picked)
             reveal = int(places[0]) if len(places) else reveal
         top, room = y + 27, height - 27
+        if not fill:
+            room = min(room, max(1, len(order)) * ROW)
         for k, middle in w.rows(
             f"##table {view.name}",
             self.x + 6,
@@ -436,8 +449,9 @@ class Facts:
             with w.font(bold=True):
                 text = fit(name or self.view.noun, width - 10)
                 extent = text_width(text)
-            if name and text != name:
-                w.tip(name)
+            if name and hot:  # what all rows span
+                span = f"{self._value(name, None)} {self._unit(name)}".strip()
+                w.tip(f"{name}\n{span}".strip())
             right = name is not None and not self._leans_left(name)
             x = left + width - 6 - extent if right else left + 10 * (name is not None)
             w.text(x, y, text, ink, bold=True)
@@ -512,6 +526,7 @@ class Facts:
 
     def _pick(self, i):
         viewer, view = self.viewer, self.view
+        covered = view.picked is None  # maybe, by the fields that now appear
         if view.has_rows:
             viewer._select(view, None if view.picked == i else i)
         else:
@@ -519,7 +534,7 @@ class Facts:
             source = view.track.source
             times = source.start if view.track.kind == "intervals" else source.t
             viewer.jump(float(times[i]))
-        self._seen[view.name] = view.picked
+        self._seen[view.name] = None if covered else view.picked
 
     def _show_all(self):
         viewer, view, track = self.viewer, self.view, self.view.track

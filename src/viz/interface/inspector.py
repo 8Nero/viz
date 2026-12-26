@@ -203,11 +203,13 @@ class Inspector(ImguiWindow):
         count, extent = self._about[view.name]
         start = left + text_width(view.type_name) + 8
         w.text(start, y + 21, fit(count(), right - start), colors.hint)
-        w.text(left, y + 39, fit(extent, right - left), colors.hint)
-        self.at = y + (70 if extent else 54)
+        if extent:
+            w.target(view.type_name, "about", left, y + 21, right - left, 20)
+            w.tip(extent)
+        self.at = y + 54
 
     def _describe(self, view):
-        """A function for the first line, which a video completes later, and the second line."""
+        """A function for the line below the name, which a video completes later, and its tooltip."""
         if view in self.viewer.probe_views:
             shanks = counted(len(view.link.probe.shanks), "shank")
 
@@ -276,30 +278,53 @@ class Inspector(ImguiWindow):
             rect = x, y - HEIGHT / 2, room, HEIGHT
             pickers.list((kind, view.name), view, rect, find, **options)
 
+    def _groups(self, view, *groups, begun=False):
+        """What is shown, how it looks and what other views have to do with it.
+
+        Every view has them in this order, with a line between two that are not empty. The
+        first has `begun` if a part of it is drawn already.
+        """
+        drawn = False
+        for k, parts in enumerate(groups):
+            start = self.at
+            self.at += 11 * drawn
+            top = self.at
+            for part in parts:
+                part(view)
+            if self.at == top:
+                self.at = start
+                drawn |= begun and k == 0
+                continue
+            if drawn:
+                self.w.line(self.left, start - 9, self.right - self.left)
+            drawn = True
+
     def _panel(self, view):
         # A trace that only lies over other plots has their range.
         own = view.visible
-        if view.track.is_frame and own:
-            self._looks(view)
-        self._color(view)
+        begun = view.track.is_frame and own
+        if begun:
+            self._looks(view)  # first, because a click changes what there is to set
+        shown, looks, links = [], [self._color], []
         if view.state is not None:
-            self._path(view)
-            self._sizes(view)
+            self._groups(view, [self._path], [*looks, self._sizes], begun=begun)
             return
         if view.heatmap:
-            self._image(view)
+            shown.append(self._values)
+            looks.append(self._map_range)
         elif view.track.kind == "trace" and not view.areas and own:
-            self._range(view)
+            shown.append(self._range)
         elif view.track.kind == "intervals":
-            self._labels(view)
-            self._length(view)
-        self._order(view)
-        self._sizes(view)
+            shown += self._labels, self._length, self._label_list
+            links.append(self._elsewhere)
+        shown.append(self._order)
+        looks.append(self._sizes)
         if view.track.kind == "intervals":
-            self._label_list(view)
-        self._probe(view)
+            looks.append(self._names)
+        links.append(self._probe)
         if own:
-            self._overlays(view)
+            links.append(self._overlays)
+        self._groups(view, shown, looks, links, begun=begun)
 
     def _looks(self, view):
         """The ways to draw a frame, the most telling one first."""
@@ -331,7 +356,10 @@ class Inspector(ImguiWindow):
         if len(sources) > 1:
             button = 57
             opened = pickers.opened("sources", view.name)
-            if w.field(sources[by], "source", x, y, width - 62, opened=opened):
+            # The labels are named on a line of their own.
+            labels = view in self.viewer.panels and view.track.groups and rule.by is None
+            text = "As labels" if labels else sources[by]
+            if w.field(text, "source", x, y, width - 62, opened=opened):
                 pickers.open_sources(view, (x, y - HEIGHT / 2, width - 62, HEIGHT))
             x += width - 57
         if by == ROWS:  # which have their colors from the view that they are in
@@ -425,15 +453,18 @@ class Inspector(ImguiWindow):
             if chosen is not None:
                 viewer.set_scale(view.name, ("shared", "independent")[chosen])
 
-    def _image(self, view):
-        """What a cell shows, then where the values lie and which of them the map covers."""
-        if not view.track.shares:
-            x, y, width = self._row("Values")
-            now = STATISTICS.index(view.statistic)
-            chosen = self.w.choice("values", ("Mean", "RMS"), now, x, y, width)
-            if chosen is not None:
-                statistic = STATISTICS[chosen]
-                self.viewer._set_cells(HeatmapLayer, view, view.columns, statistic)
+    def _values(self, view):
+        """What a cell of an image shows."""
+        if view.track.shares:
+            return
+        x, y, width = self._row("Values")
+        now = STATISTICS.index(view.statistic)
+        chosen = self.w.choice("values", ("Mean", "RMS"), now, x, y, width)
+        if chosen is not None:
+            self.viewer._set_cells(HeatmapLayer, view, view.columns, STATISTICS[chosen])
+
+    def _map_range(self, view):
+        """Where the values of an image lie and which of them the map covers."""
         self.at += 6
         x, y, width = self._row("Range", 50)
         if view.primary.data is not None and view.paint.limits is not None:
@@ -726,15 +757,6 @@ class Inspector(ImguiWindow):
     def _label_list(self, view):
         """Every label with its color and count. A click hides or shows its intervals."""
         viewer, groups = self.viewer, view.track.groups
-        if self._in_rows(view) and self._switch("Names on the intervals", "names", view.named):
-            view.named = not view.named
-        timeline = self.ui.timeline
-        if self._switch("Keep on the timeline", "keep", view.name in timeline.pins):
-            timeline.toggle_pin(view.name)
-        others = [p for p in viewer.time_panels if p is not view]
-        can = others and viewer._shown(view)
-        if can and self._switch("Shade the other views", "shade", view.shades):
-            viewer.shade(view.name, not view.shades)
         if not groups:
             return
         if len(groups.names) <= LISTED:
@@ -777,6 +799,21 @@ class Inspector(ImguiWindow):
             foot=foot,
             valid=lambda: view.track.groups is groups,
         )
+
+    def _names(self, view):
+        """Whether the labels are written on the intervals."""
+        if self._in_rows(view) and self._switch("Names on the intervals", "names", view.named):
+            view.named = not view.named
+
+    def _elsewhere(self, view):
+        """Where else in the window these intervals are."""
+        viewer, timeline = self.viewer, self.ui.timeline
+        others = [p for p in viewer.time_panels if p is not view]
+        can = others and viewer._shown(view)
+        if can and self._switch("Shade the other views", "shade", view.shades):
+            viewer.shade(view.name, not view.shades)
+        if self._switch("Keep on the timeline", "keep", view.name in timeline.pins):
+            timeline.toggle_pin(view.name)
 
     def _label(self, view, groups, k):
         w, colors, y, name = self.w, self.ui.colors, self.at, groups.names[k]
@@ -821,20 +858,22 @@ class Inspector(ImguiWindow):
         if link is None:
             return
         probe = viewer.views[link.probe.name]
-        if self.w.button(probe.name, "probe", *self._row("Probe")):
+        x, y, width = self._row("Probe")
+        follows = view.name in link.targets
+        if self.w.switch("", "follow", follows, self.right - 26, y, 26):
+            viewer._select_probe(link, link.selected, link.step, link.targets ^ {view.name})
+        imgui.set_item_tooltip("Rows follow the probe")
+        if self.w.button(probe.name, "probe", x, y, width - 38):
             if not probe.visible:
                 viewer.maximize()
                 viewer.show(probe.name)
             self.open(probe)
-        self._follow("Rows follow the probe", "follow", link, view.name)
-
-    def _follow(self, text, role, link, name):
-        """A switch for whether the rows of one view go along with the contacts."""
-        if self._switch(text, role, name in link.targets):
-            self.viewer._select_probe(link, link.selected, link.step, link.targets ^ {name})
 
     def _contacts(self, view):
-        """A probe: which contacts are kept, and what follows it."""
+        self._groups(view, [self._kept], [self._color], [self._followers])
+
+    def _kept(self, view):
+        """Which contacts of a probe are kept."""
         w, viewer, link = self.w, self.viewer, view.link
         if len(link.shanks) > 1:
             x, y, width = self._row("Shanks")
@@ -849,13 +888,17 @@ class Inspector(ImguiWindow):
             chosen = w.choice("every", tuple(map(str, STEPS)), now, x, y, width)
             if chosen is not None:
                 viewer._select_probe(link, link.selected, STEPS[chosen], link.targets)
-        self._color(view)
-        self.at += 2
-        with w.font(size=NAME):
-            w.text(self.left, self.at, "Views that follow it", self.ui.colors.hint)
+
+    def _followers(self, view):
+        """The views whose rows go along with the contacts of a probe."""
+        link = view.link
+        with self.w.font(size=NAME):
+            self.w.text(self.left, self.at, "Views that follow it", self.ui.colors.hint)
         self.at += 28
         for name in link.contacts:
-            self._follow(name, f"follow {name}", link, name)
+            if self._switch(name, f"follow {name}", name in link.targets):
+                targets = link.targets ^ {name}
+                self.viewer._select_probe(link, link.selected, link.step, targets)
 
     def _overlays(self, view):
         """What lies on this plot besides its own data, and what else could."""
@@ -919,9 +962,10 @@ class Inspector(ImguiWindow):
             self.open(owner)
 
     def _camera(self, view):
-        """A video: its picture and the body parts on it."""
-        self._color(view)
-        self._sizes(view)
+        self._groups(view, [self._parts], [self._color, self._sizes])
+
+    def _parts(self, view):
+        """Which marks of the body parts lie on a video."""
         if view.points is None:
             return
         if self._switch("Points", "points", view.show_points):

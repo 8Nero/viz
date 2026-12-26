@@ -505,7 +505,7 @@ def test_a_search_finds_one_of_569_labels_in_a_small_light_window(widgets):
         def lines():
             return {name for name in names if name in widgets}
 
-        turn(300)
+        turn(60)
         click(v, widgets["shown"])
         refresh(v, widgets)
         first = lines()
