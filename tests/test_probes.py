@@ -28,7 +28,7 @@ from tests._offscreen import (
     sweep,
     told,
 )
-from viz.adapters import EventReader
+from viz.data.adapters import EventReader
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -205,7 +205,7 @@ def test_columns_can_rejoin_the_current_probe_selection(sources, probe, widgets)
         v.set_columns("LFP", ["e", "b"])
         assert list(frame.labels) == ["e", "b"] and link.targets == {"LFP", "Units"}
         inspect(v, widgets, "LFP")
-        original = v.window
+        original = v._window
         hover(v, widgets["row4"])
         menu(v, widgets, "eye4")
         assert list(frame.labels) == ["b"] and link.targets == {"Units"}
@@ -222,7 +222,7 @@ def test_columns_can_rejoin_the_current_probe_selection(sources, probe, widgets)
         menu(v, widgets, "follow")
         assert list(frame.labels) == ["c"] and list(units.labels) == [35]
         assert v.selected_contacts(probe) == (40, 50, 60)
-        assert link.step == 2 and v.window == original
+        assert link.step == 2 and v._window == original
 
         v.set_heatmap("LFP")
         v.select_contacts(probe, [])
@@ -235,7 +235,7 @@ def test_columns_can_rejoin_the_current_probe_selection(sources, probe, widgets)
         refresh(v, widgets)
         menu(v, widgets, "every")
         assert len(frame.labels) == 5 and not len(units.labels)
-        assert link.targets == {"Units"} and v.window == original
+        assert link.targets == {"Units"} and v._window == original
         v.select_contacts(probe, [10, 20, 30], step=2)
         v.set_heatmap("LFP", columns=["b"])
         draw(v)
@@ -400,7 +400,7 @@ def test_a_box_keeps_its_contacts_once_it_is_let_go(sources, probe):
         v.select_contacts(probe, step=2)
         draw(v)
         frame, units = v.panels
-        original, contacts = v.window, v.views[probe.name]
+        original, contacts = v._window, v.views[probe.name]
         (x, y), (end, bottom) = on(v, probe, 30, 50)
         sweep(v, (x - 9, y - 9), (x, y), (end + 9, bottom + 7))
         assert contacts.trial.tolist() == [False, True, True, False, True, True]
@@ -419,7 +419,7 @@ def test_a_box_keeps_its_contacts_once_it_is_let_go(sources, probe):
         assert v.selected_contacts(probe) == (20, 30, 50, 60)
         assert v.focused is contacts and v.selected is None  # its contact is left out
         assert list(frame.labels) == ["a", "d"]  # still every other row, from the lowest kept
-        assert list(units.labels) == [8, 21] and v.window == original
+        assert list(units.labels) == [8, 21] and v._window == original
         point(v, 600, 799)
         assert "4 of 6" not in words(v)  # the strengths of the contacts show it
 

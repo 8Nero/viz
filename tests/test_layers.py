@@ -30,9 +30,9 @@ from tests._offscreen import (
     told,
     write,
 )
-from viz.adapters import Track
-from viz.reductions import Window
-from viz.theme import u32
+from viz.data.adapters import Track
+from viz.data.reductions import Window
+from viz.style.theme import u32
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -134,7 +134,7 @@ def test_overlay_name_opens_its_inspector_and_an_eye_hides_it_in_one_plot(compar
     drag(v, 14, 84)  # trials in the raw panel's legend
     refresh(v, widgets)
     assert v.controls.inspector.view is trials
-    original = v.window
+    original = v._window
     reads.clear()
     menu(v, widgets, "show0")
     assert trials.track.interval_at(4) is None
@@ -151,7 +151,7 @@ def test_overlay_name_opens_its_inspector_and_an_eye_hides_it_in_one_plot(compar
     menu(v, widgets, "eye trials")
     assert seen() == [False, True]
     menu(v, widgets, "eye trials")
-    assert seen() == [True, True] and v.window == original and not reads
+    assert seen() == [True, True] and v._window == original and not reads
     menu(v, widgets, "open trials")
     assert v.controls.inspector.view is trials
 
@@ -183,7 +183,7 @@ def test_the_inspector_adds_a_layer_colors_it_and_takes_it_off(comparison, widge
     v, reads = comparison
     raw, filtered, _, _ = v.panels
     inspect(v, widgets, "raw")
-    window = v.window
+    window = v._window
     reads.clear()
     click(v, widgets["add"])
     refresh(v, widgets)
@@ -196,7 +196,7 @@ def test_the_inspector_adds_a_layer_colors_it_and_takes_it_off(comparison, widge
     menu(v, widgets, "off filtered")
     assert set(raw.layers) == {"raw"} and line not in raw.subplot.graphics
     assert filtered.primary.color == v.palette.labels[0]  # it is a color of the input
-    assert v.window == window and not reads
+    assert v._window == window and not reads
 
 
 def test_layers_answer_a_click_whatever_their_names_hold(widgets):
@@ -230,12 +230,12 @@ def test_seek_uses_current_placements_and_keeps_the_completed_origin(comparison)
         v.show("raw")
         v.seek(8)
     v.figure.canvas.draw()
-    assert v.offset == 1 and v.loader.loaded.center == 7
+    assert v._offset == 1 and v.loader.loaded.center == 7
     assert raw.graphic.data.value[0, 0] == -1
     assert set(raw.layers) == {"raw"}
     assert not licks.graphic.visible and licks.layers["trials"].graphic.visible
     draw(v)
-    assert not v.offset and licks.graphic.visible
+    assert not v._offset and licks.graphic.visible
     assert Counter(reads) == Counter(raw=2, filtered=1, trials=2, licks=1)
 
 
@@ -277,9 +277,9 @@ def test_a_selected_interval_has_edges_only_while_it_is_in_sight(widgets):
         menu(v, widgets, "row1")
         for shown in False, True:
             (v.show if shown else v.hide)("laps")
-            assert (v.picked_interval is not None) == shown
+            assert (v._picked_interval is not None) == shown
             assert any(u32(v.palette.bright, 0.35) in args for _, args in overlaid(v)) == shown
-        assert tuple(v.picked_interval) == (5, 7)
+        assert tuple(v._picked_interval) == (5, 7)
 
 
 def test_invalid_placements_and_conflicting_units():
@@ -522,7 +522,7 @@ def test_events_four_pixels_apart_keep_a_gap():
         {"events": nap.Ts(t=5 + np.arange(-160, 161, 4) / 128)}, center=5, span=10
     ) as v:
         draw(v)
-        assert v.pixels == 1280
+        assert v._pixels == 1280
         image = v.figure.export_numpy()[:, :, :3]
         gaps = np.all(image[380, 600:680] == image[5, 5], axis=1)
         assert gaps.sum() == 40
@@ -539,7 +539,7 @@ def test_an_event_at_exactly_the_cursor_is_drawn_over_it():
         wanted = [rgb(color) for color in (colors.event, colors.bright)]
 
         def line():
-            return np.asarray(v.figure.canvas.draw())[rows, v.pixels // 2, :3]
+            return np.asarray(v.figure.canvas.draw())[rows, v._pixels // 2, :3]
 
         v.center = 2.3
         np.testing.assert_allclose(line(), wanted, atol=2)
@@ -629,7 +629,7 @@ def test_a_crowded_raster_looks_as_if_it_drew_every_event(monkeypatch):
             return images, layer.tick, layer.graphic.data.buffer.draw_range[1]
 
     images, tick, count = pictures()
-    monkeypatch.setattr("viz.adapters.FINE", 10**6)
+    monkeypatch.setattr("viz.data.adapters.FINE", 10**6)
     whole, whole_tick, whole_count = pictures()
     assert count < 4 * 3 * 1280 + 3 < 160_000 < whole_count
     assert tick == whole_tick == 24  # which follows the number of all events
@@ -656,7 +656,9 @@ def test_the_cursor_shows_an_event_that_has_no_tick_of_its_own():
         for i in hidden[::50]:
             v.seek(data.times[i])
             image = np.asarray(v.figure.canvas.draw())
-            np.testing.assert_allclose(image[y, round(left) + v.pixels // 2, :3], color, atol=2)
+            np.testing.assert_allclose(
+                image[y, round(left) + v._pixels // 2, :3], color, atol=2
+            )
 
 
 def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
@@ -753,7 +755,7 @@ def test_the_pointer_finds_marks_that_are_drawn_wider_than_they_last():
         v.add_layer("signal", source="pulses")
         draw(v)
         panel, event, *_ = v.panels
-        pixel = v.window.pixel
+        pixel = v._window.pixel
         y = panel.subplot.viewport.rect[1] + 5
         for t in (1 - pixel, 1.001, 1.002 + pixel):
             _, i = panel.interval_hit(t, y)
@@ -921,7 +923,7 @@ def test_overlapping_bands_blend_in_scene_and_combined_panel_uses_selection():
         width = image.shape[1]
         pixels = image[40, [width * i // 10 for i in (1, 3, 5, 7)], :3]
         assert len(np.unique(pixels, axis=0)) == 4
-        v.focused = v.views["a"]
+        v._focused = v.views["a"]
         v.select_interval("a", "b")
         v.controls._loop()
         assert v.loop == (2, 4)

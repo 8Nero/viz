@@ -20,7 +20,7 @@ from tests._offscreen import (
     strike,
     value_range,
 )
-from viz.theme import rgba
+from viz.style.theme import rgba
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -558,8 +558,8 @@ def test_a_dense_angle_covers_its_way_through_every_pixel_and_nothing_else():
             angle = objects[name]
             path = np.unwrap(angle.d, period=360)
             path[np.diff(angle.t, append=16) > 1] = np.nan  # between two epochs
-            way = ink(angle.t, path, v.window)
-            covered = ink(*drawn.T, v.window)
+            way = ink(angle.t, path, v._window)
+            covered = ink(*drawn.T, v._window)
             assert not (covered & ~near(way)).any() and not (way & ~near(covered)).any(), where
 
 

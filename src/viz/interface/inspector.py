@@ -11,14 +11,14 @@ from imgui_bundle import imgui
 # imgui-bundle must select GLFW before fastplotlib on macOS.
 from fastplotlib.ui import ImguiWindow
 
-from .coloring import ONE, ROWS, VALUE, full_turn
-from .colormaps import color_name
+from ..style.coloring import ONE, ROWS, VALUE, full_turn
+from ..style.colormaps import color_name
+from ..style.scales import bounded, counted, grouped, number, visible_time, within
+from ..style.theme import u32
+from ..style.widgets import HEIGHT, NAME, fit, text_width
+from ..views.layers import SHAPES, HeatmapLayer
 from .facts import Facts
-from .layers import SHAPES, HeatmapLayer
 from .pickers import Item, search, used_colors
-from .scales import bounded, counted, grouped, number, visible_time, within
-from .theme import u32
-from .widgets import HEIGHT, NAME, fit, text_width
 
 TITLE = 17.6  # font size of the name on top
 WIDTH = 288  # until the user drags the border
@@ -110,7 +110,7 @@ class Inspector(ImguiWindow):
             self.ui.tell_hidden()
 
     def open(self, view):
-        self.view = self.viewer.focused = view
+        self.view = self.viewer._focused = view
         self.fit_size()
 
     def close(self):
@@ -528,7 +528,7 @@ class Inspector(ImguiWindow):
             choose = partial(partial, apply)
             yield Item("Nothing", choose(reference=None), reference is None)
             yield Item(whole, choose(reference=reader.support), reference is reader.support)
-            yield Item("What is in view now", choose(reference=viewer.window.interval()))
+            yield Item("What is in view now", choose(reference=viewer._window.interval()))
             for track in viewer.intervals:
                 on = reference is track.source
                 yield Item(track.name, choose(reference=track.source), on, "intervals")
@@ -866,7 +866,7 @@ class Inspector(ImguiWindow):
         free = [
             source
             for source in viewer.panels
-            if source.name not in view.layers and viewer.layer_option(view, source)[1] is None
+            if source.name not in view.layers and viewer._layer_option(view, source)[1] is None
         ]
 
         def items():

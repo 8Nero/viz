@@ -18,7 +18,7 @@ For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)
 
 ## Where changes belong
 
-Each module's opening docstring states its responsibility: `head -n 1 src/viz/*.py`.
+Each module's opening docstring states its responsibility: `head -n 1 src/viz/*.py src/viz/*/*.py`. The folders build on each other in one direction: `style`, `data`, `views`, `interface`. Names without an underscore on `Viewer` are public.
 
 Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard desktop entry points with `if __name__ == "__main__"` because video readers spawn processes.
 
@@ -44,8 +44,8 @@ Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard 
 - The cursor can sit anywhere, even out of view. Place marks with `Panel.x` and never at the middle of a plot. Rows of traces and rasters fill `Panel.lane`, which leaves room for the name.
 - Pointing tells values, row names and scales. Shift + drag measures a time. A new gesture also needs a line in `find.gestures`.
 - Give a new setting one line in the inspector of the views that have it, an automatic value and a public call that does the same. Add it to [code.py](src/viz/code.py), whose text must run and bring the same picture back. Right-click menus hold no settings. They inspect, fit, fill the window, hide and copy. Lists of colors and maps show a choice in the plots before a click keeps it.
-- The inputs in [inputs.py](src/viz/inputs.py) keep no settings of their own. Each option stands for an argument of a public call, made once when the figure opens, and `code.py` tells what changed since.
-- [blueprint.py](src/viz/blueprint.py) finds, names and joins what lies in a project, and leaves reading to Pynapple, except for the LFP of joined sessions. One bad file never stops a session. The [`viz` command](src/viz/cli.py) adds no loading of its own.
-- Resolve every color through `ColorRule` and `Paint` in [coloring.py](src/viz/coloring.py), and every color or map name through [colormaps.py](src/viz/colormaps.py). Colors belong to source rows or labels, never to displayed rows.
+- The inputs in [inputs.py](src/viz/data/inputs.py) keep no settings of their own. Each option stands for an argument of a public call, made once when the figure opens, and `code.py` tells what changed since.
+- [blueprint.py](src/viz/data/blueprint.py) finds, names and joins what lies in a project, and leaves reading to Pynapple, except for the LFP of joined sessions. One bad file never stops a session. The [`viz` command](src/viz/cli.py) adds no loading of its own.
+- Resolve every color through `ColorRule` and `Paint` in [coloring.py](src/viz/style/coloring.py), and every color or map name through [colormaps.py](src/viz/style/colormaps.py). Colors belong to source rows or labels, never to displayed rows.
 - Leave built-in axes, gutters, titles, toolbars and hover boxes off. Draw optional bars and boxed axes inside the plot without changing its geometry. Use gray surfaces and the bright ink for the cursor and for what is selected or pointed at. Yellow only tells the time of the cursor. Color tells which probe, label or value, and red is for errors. Every text earns its place: leave out what the picture, a tooltip or another line already tells. Use `theme.u32` for ImGui colors.
 - Derive actions from the active representation. Use `controls.KEYS` for dispatch, tooltips, menus and Find, which also holds the actions without a key. Give widgets stable IDs independent of user text, with a role after `###` that tests click. Search by label and act on the original column position or category code.

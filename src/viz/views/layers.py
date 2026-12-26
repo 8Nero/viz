@@ -5,12 +5,12 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from .coloring import VALUE, ValueColors
-from .overlays import draw_rule
-from .reductions import stack
-from .scales import TURNS, TraceScale
-from .theme import blend, mesh_colors, rgba, u32
-from .widgets import FONT_SIZE, text_width, typeset
+from ..data.reductions import stack
+from ..style.coloring import VALUE, ValueColors
+from ..style.overlays import draw_rule
+from ..style.scales import TURNS, TraceScale
+from ..style.theme import blend, mesh_colors, rgba, u32
+from ..style.widgets import FONT_SIZE, text_width, typeset
 
 COVER = -1, 2  # beyond the rows on both sides, over the whole height of any view
 TICK = 0.74  # height of an event tick, as a fraction of its row

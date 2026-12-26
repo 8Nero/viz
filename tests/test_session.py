@@ -48,7 +48,7 @@ def test_every_gesture_keeps_to_the_plot_where_a_moved_view_lies(session):
     left, top, width, height = speed.subplot.viewport.rect
     carry(v, units, left + width - 20, top + height / 2)
     narrow = units.subplot.viewport.rect[2]
-    assert narrow == pytest.approx(width / 2, abs=1) and v.pixels > 1.9 * narrow
+    assert narrow == pytest.approx(width / 2, abs=1) and v._pixels > 1.9 * narrow
     pixel = v.span / narrow
     for name in "speed", "units":
         assert told(v, "speed", 21).startswith("speed  21")
@@ -90,7 +90,7 @@ def test_a_trace_on_a_raster_has_its_value_and_its_dots(session):
     dots = [args[0] for name, args in overlaid(v) if name == "add_circle_filled"]
     for t in v.time, v.controls.pointer:
         y = top + height * (0.5 - (t - line.own.center) / line.own.spacing)
-        x = units.x(t, v.window)
+        x = units.x(t, v._window)
         assert any(np.allclose(dot, (x, y), atol=1) for dot in dots)
 
 
@@ -100,14 +100,14 @@ def test_a_selected_interval_is_there_as_long_as_a_tint_shows_it(session):
     v.maximize("signals")
     draw(v)
     strike(v, "ArrowRight")
-    assert v.picked_interval == (25, 28) and v.time == 25
+    assert v._picked_interval == (25, 28) and v.time == 25
     strike(v, "l", "l")
     assert v.loop == (25, 28)
     strike(v, "Escape")  # the tint loses its light before the others come back
     assert v.selected is None and v.maximized is v.views["signals"]
     v.loop = None
     strike(v, "l", "l")  # the lap at the cursor, though its own view is not on screen
-    assert v.loop == v.picked_interval == (25, 28)
+    assert v.loop == v._picked_interval == (25, 28)
 
 
 def test_the_words_in_front_of_a_band_do_not_lie_on_its_label(session):

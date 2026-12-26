@@ -33,9 +33,9 @@ from tests._offscreen import (
     strike,
     write,
 )
-from viz.fields import Field
-from viz.panel import Panel
-from viz.widgets import Widgets
+from viz.data.fields import Field
+from viz.style.widgets import Widgets
+from viz.views.panel import Panel
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -217,7 +217,7 @@ def test_the_field_list_finds_one_among_many_and_puts_it_first(widgets):
     units = raster(waveform=list(np.eye(6)), **scores)
     with open_viewer({"units": units}, center=1, span=2) as v:
         inspect(v, widgets, "units")
-        panel, window, reads = v.panels[0], v.window, log_reads(v)
+        panel, window, reads = v.panels[0], v._window, log_reads(v)
         few = panel.shown_fields
         menu(v, widgets, "6 of 42", "score_9")
         assert panel.shown_fields == ["score_9", *few]
@@ -236,7 +236,7 @@ def test_the_field_list_finds_one_among_many_and_puts_it_first(widgets):
         menu(v, widgets, "row1", "fields")  # now with the values of this unit
         told = lines(v, "##Popup")
         assert "✓ | depth | 400" in told and "waveform" in told  # as a curve
-        assert v.window == window and not reads
+        assert v._window == window and not reads
         v.hide("units")
         draw(v)
         assert not v.controls.pickers.open
@@ -313,7 +313,7 @@ def test_a_click_on_a_field_or_a_head_sorts_up_then_down_then_as_given(widgets):
     )
     with open_viewer({"units": units}, center=1, span=2) as v:
         inspect(v, widgets, "units")
-        panel, window, reads = v.panels[0], v.window, log_reads(v)
+        panel, window, reads = v.panels[0], v._window, log_reads(v)
         given = list(range(6))
         for widget, orders in (
             ("field region", ([1, 4, 0, 5, 2, 3], [2, 0, 5, 1, 4, 3], given)),
@@ -326,7 +326,7 @@ def test_a_click_on_a_field_or_a_head_sorts_up_then_down_then_as_given(widgets):
                 menu(v, widgets, widget)
                 assert rows(widgets) == panel.order.tolist() == order
                 assert panel.labels[0] == 10 * order[0]
-        assert v.window == window and not reads
+        assert v._window == window and not reads
 
 
 def test_a_clicked_head_stays_under_the_pointer_for_the_next_click(widgets):
@@ -372,7 +372,7 @@ def test_sorting_intervals_or_events_changes_only_their_table(widgets):
     with open_viewer(objects, center=5, span=10) as v:
         v.show("laps")
         inspect(v, widgets, "laps")
-        window, reads = v.window, log_reads(v)
+        window, reads = v._window, log_reads(v)
         for name, field, up, down in (
             ("laps", "score", [2, 4, 0, 3, 1], [3, 0, 4, 2, 1]),
             ("licks", "since last", [2, 1, 3, 4, 0], [4, 3, 1, 2, 0]),
@@ -384,7 +384,7 @@ def test_sorting_intervals_or_events_changes_only_their_table(widgets):
                 menu(v, widgets, f"field {field}")
                 assert rows(widgets) == order
             assert panel.sort_field is None and panel.primary.data is drawn
-        assert v.window == window and not reads
+        assert v._window == window and not reads
 
 
 def test_intervals_that_are_filtered_out_leave_the_table_too(widgets):
@@ -693,8 +693,8 @@ def test_a_long_table_keeps_source_positions_and_reads_only_what_an_eye_changes(
     with open_viewer(objects, center=0.5, span=1, theme="light") as v:
         panel = v.views["Readings"]
         inspect(v, widgets, "Readings")
-        read = Mock(wraps=viz.loader._read)
-        monkeypatch.setattr(viz.loader, "_read", read)
+        read = Mock(wraps=viz.data.loader._read)
+        monkeypatch.setattr(viz.data.loader, "_read", read)
         assert rows(widgets) == list(range(len(rows(widgets)))) and len(rows(widgets)) < 25
         click(v, widgets["##rows"])
         write(v, "PAIR")
@@ -789,7 +789,7 @@ def test_a_click_on_an_interval_or_event_goes_there_and_selects_it(widgets):
         menu(v, widgets, "field length")
         for _ in range(2):  # a second click stays there
             menu(v, widgets, "row3")
-            assert v.time == 6 and tuple(v.picked_interval) == (6, 7.9)
+            assert v.time == 6 and tuple(v._picked_interval) == (6, 7.9)
         assert "Interval 3 | 5 fields" in lines(v) and "length | 1.90 | s" in lines(v)
         strike(v, "Backspace")
         assert v.time == 5

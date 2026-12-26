@@ -84,7 +84,7 @@ def test_a_cursor_in_a_still_window_reads_and_uploads_only_what_follows_it(every
         kinds.clear()
         v.time = time
         draw(v)
-        assert (v.time, v.center, v.span, v.offset) == (time, 50, 10, 0)
+        assert (v.time, v.center, v.span, v._offset) == (time, 50, 10, 0)
         # Two paths over one frame share their point. A lone trail ends at the cursor.
         assert Counter(kinds) == {"now": 1, "point": 1, "state": 1}
         assert (path.data, image.data, trace.data) == loaded
@@ -117,7 +117,7 @@ def test_a_cursor_without_anything_that_follows_it_reads_nothing():
             v.time = time
             v.figure.canvas.draw()  # at once, without waiting for the worker
             assert not reads and not v.loader.busy
-            assert v.loader.loaded == v.window
+            assert v.loader.loaded == v._window
         lines = [a for n, a in overlaid(v) if n == "add_rect_filled"]
         x = np.floor(place(v, "trace", 47)[0])
         assert sum(a[0][0] == x and a[1][0] == x + 2 for a in lines) == 2
@@ -137,7 +137,7 @@ def test_the_cursor_is_drawn_at_its_time_and_not_at_all_out_of_view(every):
     for time in (50, 46.5, 54.75):
         v.time = time
         draw(v)
-        x = int(v.views["trace"].x(time, v.window))
+        x = int(v.views["trace"].x(time, v._window))
         assert x == int(place(v, "trace", time)[0])
         for name in ("trace", "image", "units", "licks"):
             assert line(name) == [x, x + 1], name
@@ -145,7 +145,7 @@ def test_the_cursor_is_drawn_at_its_time_and_not_at_all_out_of_view(every):
     v._pan(52)
     v._pan(56)
     draw(v)
-    assert v.time == 47 and not v.window.in_view
+    assert v.time == 47 and not v._window.in_view
     for name in ("trace", "image", "units", "licks"):
         assert not line(name), name
     # The path and the camera have no window, so they stay at the cursor.
@@ -169,7 +169,7 @@ def test_a_value_beside_the_cursor_is_not_the_sample_at_the_cursor(every):
     v.time = 50.04
     draw(v)
     image = v.views["image"].primary
-    pixel = v.span / v.pixels
+    pixel = v.span / v._pixels
     assert 0.015 < 2 * pixel  # so near to the cursor lies the cell of another sample
     np.testing.assert_allclose(image.values_at(50.04), [50, -50])
     np.testing.assert_allclose(image.values_at(50.055), [50.1, -50.1])

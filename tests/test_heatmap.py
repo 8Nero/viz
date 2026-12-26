@@ -31,9 +31,9 @@ from tests._offscreen import (
     told,
     write,
 )
-from viz.adapters import FrameReader
-from viz.coloring import ValueColors
-from viz.theme import palette
+from viz.data.adapters import FrameReader
+from viz.style.coloring import ValueColors
+from viz.style.theme import palette
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -484,7 +484,7 @@ def test_pairs_of_samples_and_a_dropped_one_keep_the_image(statistic):
         draw(v)
         layer = v.views["q"].primary
         data, alpha = layer.data, np.asarray(layer.graphic.data[:])[0, :, 3]
-        at = v.window.bounds[0] + (np.arange(len(data.pixels)) + 0.5) * v.window.pixel
+        at = v._window.bounds[0] + (np.arange(len(data.pixels)) + 0.5) * v._window.pixel
         shown = data.pixels >= 0
         np.testing.assert_array_equal(shown, (at < 1.5) | ((at > 2.5) & (at < 4)))
         np.testing.assert_array_equal(alpha > 0, shown)
@@ -526,7 +526,7 @@ def test_a_handle_moves_along_an_axis_that_stays_in_place(frame, widgets, reads)
         v.set_heatmap("value")
         v.set_color("value", limits=(0, 20))  # the values end at 10
         inspect(v, widgets, "value")
-        window = v.window
+        window = v._window
         reads.clear()
         drag(v, *along(widgets, 1, 0.6, 0.5))
         assert panel.paint.limits == pytest.approx((0, 10), abs=0.1)
@@ -538,7 +538,7 @@ def test_a_handle_moves_along_an_axis_that_stays_in_place(frame, widgets, reads)
 
         double_click(v, widgets["spread"])
         assert panel.paint.limits == (0, 10) and not panel.rules["image"].limits
-        assert not reads and v.window == window
+        assert not reads and v._window == window
         v.set_traces("value")
         assert (panel.scale.center, panel.scale.spacing) == (5.5, 13) and panel.scale.locked
 
@@ -736,7 +736,7 @@ def test_the_scale_and_the_source_order_swap_without_a_read(widgets, reads, labe
         panel = v.panels[0]
         inspect(v, widgets, "decoded")
         assert not {"Mean", "RMS", "sort"} & widgets.keys()
-        window = v.window
+        window = v._window
         reads.clear()
         menu(v, widgets, "In order")
         labels.clear()
@@ -750,7 +750,7 @@ def test_the_scale_and_the_source_order_swap_without_a_read(widgets, reads, labe
             v.sort_by("decoded", None, descending=True)  # one order at a time
         assert list(panel.labels) == list(frame.columns[::-1])
         assert "90" in {text for text, _, _ in labels}
-        assert not reads and v.window == window
+        assert not reads and v._window == window
         menu(v, widgets, "In order", "Traces", "Image")
         assert list(panel.labels) == list(frame.columns)  # it stays in order
 

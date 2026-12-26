@@ -5,7 +5,7 @@ import sys
 import warnings
 from pathlib import Path
 
-from .blueprint import TREES, level, load_session, load_subject, trees
+from .data.blueprint import TREES, level, load_session, load_subject, trees
 from .viewer import run, show
 
 

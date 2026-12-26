@@ -18,8 +18,8 @@ class Input:
     """
 
     takes: ClassVar[tuple] = ()
-    unit: ClassVar = None
-    probe: ClassVar = None
+    unit: ClassVar[None] = None
+    probe: ClassVar[None] = None
 
     data: object
     _: KW_ONLY

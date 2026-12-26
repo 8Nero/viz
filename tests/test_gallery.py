@@ -39,7 +39,7 @@ def test_ibl_camera_layout_keeps_frames_and_licks(session):
     events = session.views["licks"]
     frames, licks = session.frame_indices, events.primary.data
     before = left.subplot.camera.get_state()
-    window, reads = session.window, log_reads(session)
+    window, reads = session._window, log_reads(session)
     edge = body.subplot.frame.rect[0]
     start, width = (view.subplot.frame.rect[2] for view in (left, right))
     drag(session, 100, edge, edge + 80)
@@ -52,7 +52,7 @@ def test_ibl_camera_layout_keeps_frames_and_licks(session):
     assert body.subplot.frame.rect[0] == 0
     assert body.subplot.frame.rect[2] == pytest.approx(start + 80)
     assert session.frame_indices == frames and events.primary.data is licks
-    assert shade(events).visible and session.window == window and not reads
+    assert shade(events).visible and session._window == window and not reads
 
 
 @pytest.mark.parametrize("session", ["ibl"], indirect=True)
@@ -183,7 +183,7 @@ def test_lfp_native_and_wide_windows(session):
     draw(session)
     heatmap = panel.heatmap
     assert heatmap.data.times is None and heatmap.data.limits[0] >= 0
-    assert session.window == window
+    assert session._window == window
     texture = panel.graphic.data
     session.seek(600.5, span=1)
     draw(session)
@@ -198,8 +198,8 @@ def test_lfp_native_and_wide_windows(session):
 def test_every_view_of_a_recording_has_an_inspector(session, widgets):
     shown = [name for name, view in session.views.items() if view.visible]
     inspect(session, widgets, shown[0])  # makes the plots narrower, once
-    window, reads = session.window, log_reads(session)
+    window, reads = session._window, log_reads(session)
     for name in shown:
         inspect(session, widgets, name)
         assert "close" in widgets
-    assert session.window == window and not reads
+    assert session._window == window and not reads

@@ -3,11 +3,11 @@
 import numpy as np
 from imgui_bundle import imgui
 
-from . import overlays
-from .adapters import PathSpikes
-from .coloring import ONE, TIME, Paint, ValueColors
+from ..data.adapters import PathSpikes
+from ..style import overlays
+from ..style.coloring import ONE, TIME, Paint, ValueColors
+from .base import Hover
 from .layers import tint, upload
-from .views import Hover
 
 
 class StateSpace:

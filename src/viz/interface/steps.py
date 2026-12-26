@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .scales import grouped, visible_time
+from ..style.scales import grouped, visible_time
 
 
 class Steps:
@@ -58,17 +58,17 @@ class Steps:
             t = view.track.neighbor(viewer.time, forward)
             if t is None:
                 return
-            picked = viewer.picked_interval
+            picked = viewer._picked_interval
             looped = picked is not None and picked == viewer.loop
             viewer.seek(t)
             viewer._select(view, view.track.position_at(t))
             if looped:
-                viewer.loop = viewer.picked_interval
+                viewer.loop = viewer._picked_interval
 
     def slide(self, share):
         """Move the cursor and the window on by a share of the window, wherever the cursor is."""
         viewer, step = self.viewer, share * self.viewer.span
-        seen, center = viewer.window.in_view, viewer.center
+        seen, center = viewer._window.in_view, viewer.center
         viewer.seek(viewer.time + step, viewer.span)
         if not seen:  # do not go back to a cursor that the user has left behind
             viewer._pan(center + step)
@@ -94,8 +94,8 @@ class Steps:
         if viewer.loop is not None:
             viewer.loop = None
             return
-        bounds = viewer.range or viewer.picked_interval or self._interval_here()
-        start, stop = bounds or viewer.window.bounds
+        bounds = viewer.range or viewer._picked_interval or self._interval_here()
+        start, stop = bounds or viewer._window.bounds
         start, stop = max(start, viewer.start), min(stop, viewer.stop)
         if start < stop:
             viewer.loop = start, stop

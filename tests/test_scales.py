@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from viz.scales import (
+from viz.style.scales import (
     Axis,
     TraceScale,
     column_axis,

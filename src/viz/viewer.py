@@ -9,13 +9,13 @@ from time import perf_counter
 import numpy as np
 
 from . import code
-from .adapters import StateReader, Track, neighbor
-from .camera import Camera
 from .clock import Clock
-from .coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
-from .colormaps import colormap, hex_color
-from .inputs import Input
-from .layers import AreaLayer, HeatmapLayer, Marks
+from .data.adapters import StateReader, Track, neighbor
+from .data.inputs import Input
+from .data.loader import WindowLoader, describe_error
+from .data.probe import Probe, ProbeSelection
+from .data.reductions import Window
+from .data.video import Video
 from .layout import (
     EVENTS,
     Shape,
@@ -26,14 +26,14 @@ from .layout import (
     probe_height,
     probe_width,
 )
-from .loader import WindowLoader, describe_error
-from .panel import Panel
-from .probe import Probe, ProbeSelection
-from .probe_view import ProbeView
-from .reductions import Window
-from .scales import increasing
-from .theme import palette
-from .video import Video
+from .style.coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
+from .style.colormaps import colormap, hex_color
+from .style.scales import increasing
+from .style.theme import palette
+from .views.camera import Camera
+from .views.layers import AreaLayer, HeatmapLayer, Marks
+from .views.panel import Panel
+from .views.probe_view import ProbeView
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,8 @@ SOURCES = {
 class Viewer:
     """One shared clock in seconds. All graphics updates happen in the draw loop.
 
-    What docs/viewer.md lists is public. Names with an underscore are for the modules of viz.
+    `viz.show` makes one. Its `figure` is the fastplotlib figure. On macOS, import viz before
+    fastplotlib.
     """
 
     def __init__(
@@ -146,7 +147,7 @@ class Viewer:
         self._stalled = False
 
         # Import imgui-bundle before fastplotlib to select a single GLFW on macOS.
-        from .controls import Controls
+        from .interface.controls import Controls
 
         # isort: split
         import fastplotlib as fpl
@@ -306,7 +307,7 @@ class Viewer:
             look = plan.looks.get(name)
             for i, top in enumerate(tops):
                 view, source = self.views[name], self.views[top]
-                _, issue = self.layer_option(view, source, look=look, beside=tops[:i])
+                _, issue = self._layer_option(view, source, look=look, beside=tops[:i])
                 if issue:
                     raise ValueError(f"{top} cannot lie on top of {name}. {issue}")
         return plan
@@ -452,7 +453,7 @@ class Viewer:
             )
         return panel, panel.layers[str(source)]
 
-    def layer_option(self, panel, source, *, look=None, beside=None):
+    def _layer_option(self, panel, source, *, look=None, beside=None):
         """Resolve the placement kind or explain why the source cannot be placed.
 
         A layout asks for the `look` that the panel is going to have, by its word, and for the
@@ -491,9 +492,12 @@ class Viewer:
         return "trace", None
 
     def add_layer(self, name, *, source):
-        """Place a single trace or interval bands on an existing time panel once."""
+        """Draw the single trace or the intervals called `source` on top of the time view `name`.
+
+        `source` keeps a view of its own. A layer that is there already stays as it is.
+        """
         dest, src = self._view(name), self._view(source)
-        kind, issue = self.layer_option(dest, src)
+        kind, issue = self._layer_option(dest, src)
         if issue:
             raise ValueError(issue)
         track = src.track
@@ -512,7 +516,7 @@ class Viewer:
         self._relayout()
 
     def remove_layer(self, name, source):
-        """Remove an overlay without affecting the source or any other placement."""
+        """Take the layer `source` off the view `name`. The view of `source` stays."""
         dest, layer = self._layer(name, source)
         if layer is dest.primary:
             raise ValueError("Hide the primary layer or its panel instead")
@@ -524,7 +528,10 @@ class Viewer:
         self._relayout()
 
     def set_layer_visible(self, name, source, visible):
-        """Toggle one contributor, including a trace panel's own line."""
+        """Show or hide the layer `source` on the view `name`.
+
+        A view is the first layer of itself, so its own line can be hidden too.
+        """
         _, layer = self._layer(name, source)
         layer.visible = bool(visible)
         self._relayout()
@@ -728,10 +735,6 @@ class Viewer:
             return view
         return next(iter((*self.time_panels, *self.tiles)), None)
 
-    @focused.setter
-    def focused(self, view):
-        self._focused = view
-
     @property
     def range(self):
         """Start and end of the measured time in session seconds, or None.
@@ -748,7 +751,7 @@ class Viewer:
         self._range = bounds
 
     @property
-    def picked_interval(self):
+    def _picked_interval(self):
         """Start and end of the selected interval, or None if no plot shows it."""
         view = self.selected
         if view not in self.panels or view.track.kind != "intervals":
@@ -766,7 +769,7 @@ class Viewer:
         self.controls.timeline.pin(dict.fromkeys(self._view(name).name for name in names))
 
     def select_interval(self, name, source):
-        """Set the interval layer that a loop over a time panel takes its interval from."""
+        """Choose the intervals `source` on the view `name` as those that a loop there takes."""
         dest, layer = self._layer(name, source)
         if layer.track not in dest.jump_targets:
             raise ValueError(f"{layer.name} is no visible interval set on {dest.name}")
@@ -795,7 +798,10 @@ class Viewer:
         self._relayout()
 
     def set_category_visible(self, name, category, visible):
-        """Filter one interval category across all placements and navigation."""
+        """Show or hide the intervals with the label `category`, wherever they are drawn.
+
+        Steps and loops skip hidden ones.
+        """
         track = self._labeled(name)
         self._show_label(track, track.groups.field.code_for(category), visible)
 
@@ -966,7 +972,7 @@ class Viewer:
             dest.set_gain(gain)
 
     def refit(self, name):
-        """Fit the camera, trace amplitude or image colors to the visible data."""
+        """Fit a video or path, the amplitude of traces or the colors of an image to what is visible."""
         view = self._view(name)
         if not view.fits:
             raise ValueError(f"{view.name} has no range to fit")
@@ -975,7 +981,7 @@ class Viewer:
             return
         view.refit()
         self._repaint(view)
-        if self.loader.busy or self.loader.loaded != self.window:
+        if self.loader.busy or self.loader.loaded != self._window:
             self._fits[view] = True  # again when the last samples have arrived
 
     def sort_by(self, name, field, *, descending=None, scale=False):
@@ -1032,7 +1038,7 @@ class Viewer:
             for key, read in panel.readers().items()
         }
 
-    def view_waiting(self, view):
+    def _view_waiting(self, view):
         """Seconds that this view has waited for its sources, or for those that failed."""
         if self.loader.pending is None:
             return 0.0
@@ -1071,7 +1077,10 @@ class Viewer:
 
     @property
     def span(self):
-        """The visible seconds. Assigning them zooms around the cursor if it is in view."""
+        """The visible seconds. Assigning them zooms around the cursor.
+
+        If the cursor is out of view, the middle of the window stays in place instead.
+        """
         return self._clock.span
 
     @span.setter
@@ -1103,15 +1112,15 @@ class Viewer:
         self._clock.loop = bounds
 
     @property
-    def pixels(self):
+    def _pixels(self):
         """Width in logical pixels that the visible span is drawn across, at the widest."""
         widths = [panel.subplot.viewport.rect[2] for panel in self.time_panels]
         return max(1, int(max(widths or self.figure.canvas.get_logical_size()[:1])))
 
     @property
-    def window(self):
+    def _window(self):
         """What the time plots show now: the window, its width in pixels and the cursor."""
-        return Window(self.center, self.span, self.pixels, time=self.time)
+        return Window(self.center, self.span, self._pixels, time=self.time)
 
     def _sources(self, view):
         """Read keys of a plot, or the key of a camera."""
@@ -1137,7 +1146,7 @@ class Viewer:
             if k in self.loader.failures
         ]
 
-    def problem(self, view):
+    def _problem(self, view):
         """Why this view misses something, or None. The text stays during another try."""
         failed = {self._source_name(key, view): text for key, text, _ in self._failed(view)}
         own = failed.pop(view.name, None)
@@ -1147,7 +1156,10 @@ class Viewer:
 
     @property
     def error(self):
-        """Why drawing or a visible source failed since the last seek or pause, or None."""
+        """Why drawing or a visible source failed, or None.
+
+        A seek or a pause clears it until the next read is done.
+        """
         if self._fault is not None:
             return self._fault
         for view in self.views.values():
@@ -1157,13 +1169,13 @@ class Viewer:
         return None
 
     @property
-    def offset(self):
+    def _offset(self):
         """Seconds from the middle of the loaded window to the present one, 0 before a read."""
         return self.center - self.loader.loaded.center if self.loader.loaded else 0.0
 
     @property
     def frame_indices(self):
-        """Displayed zero-based indices. Missing or pending frames are None."""
+        """The frame on display of each video, counted from zero. A missing or pending one is None."""
         return {
             k: cam.index if cam.index == cam.video.index_at(self.time) else None
             for k, cam in self.cameras.items()
@@ -1215,12 +1227,12 @@ class Viewer:
         self._after_seek()
 
     def jump(self, time, span=None):
-        """Seek, and keep the present view for back()."""
+        """Seek like `seek`, and keep the present view for back()."""
         self._clock.jump(time, span)
         self._after_seek()
 
     def frame(self, start, stop):
-        """Show a range of time with some room around it. back() returns to the present view.
+        """Show a range of time with 15% of room on each side. back() returns to the present view.
 
         The cursor moves only if it is outside, and then to the start.
         """
@@ -1304,7 +1316,7 @@ class Viewer:
         self.loader.cancel()
 
     def reset(self):
-        """Restore the opening window and refit views when its samples arrive."""
+        """Pause, clear the loop, restore the opening window and refit all views."""
         self._clock.reset()
         self._after_seek()
         for panel in self.panels:
@@ -1375,7 +1387,7 @@ class Viewer:
         self._finish_step()
         self._poll()
         # A read of another window that still runs would widen the ranges again.
-        if self._fits and not loader.busy and loader.loaded == self.window:
+        if self._fits and not loader.busy and loader.loaded == self._window:
             fits, self._fits = self._fits, {}
             for panel, everything in fits.items():
                 if everything:  # but limits that were set in the meantime hold
@@ -1389,7 +1401,7 @@ class Viewer:
             panel.state.follow(view if unit else None, loader.results)
         # Sample playback only after the previous window has finished.
         if not loader.busy and not self._stalled:
-            window = loader.schedule(self.window, self._requests(), self.cameras, self._clock)
+            window = loader.schedule(self._window, self._requests(), self.cameras, self._clock)
             if window is not None:  # everything it needs was there already
                 self._show({})
                 self._arrive(window)
@@ -1415,7 +1427,7 @@ class Viewer:
                 if other is not view and other.picked != row:
                     self._pick(other, row)
         half = self.span / 2
-        bounds = self.offset - half, self.offset + half
+        bounds = self._offset - half, self._offset + half
         for panel in self.time_panels:
             panel.subplot.x_range = bounds
             panel.fit_rows()

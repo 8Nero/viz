@@ -7,13 +7,13 @@ from copy import copy
 import numpy as np
 from imgui_bundle import imgui
 
-from .coloring import ROWS, Paint, check_paint
-from .fields import Field
+from ..data.fields import Field
+from ..style.coloring import ROWS, Paint, check_paint
+from ..style.scales import tick_step
+from ..style.theme import pack, rgba, u32, veil
+from ..style.widgets import FONT_SIZE, fit, text_width
+from .base import Hover, View
 from .legends import TOOLS_WIDTH
-from .scales import tick_step
-from .theme import pack, rgba, u32, veil
-from .views import Hover, View
-from .widgets import FONT_SIZE, fit, text_width
 
 DEPTH = "y_um"  # what the colors follow without rows to take them from
 LARGEST = 12  # pixels of a contact where there is room

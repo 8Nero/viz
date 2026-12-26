@@ -24,8 +24,8 @@ from tests._offscreen import (
     strike,
     write,
 )
-from viz.adapters import StateReader
-from viz.theme import rgba
+from viz.data.adapters import StateReader
+from viz.style.theme import rgba
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -305,7 +305,7 @@ def test_what_lies_behind_a_path_moves_the_camera_and_leaves_the_path(spiral, wi
         v.set_state_space("path", "x", "y", equal_aspect=False)
         inspect(v, widgets, "path")
         state, area = v.views["path"].state, v.views["path"].subplot
-        path, window = state.data, v.window
+        path, window = state.data, v._window
         assert not state.reference.visible and area.x_range[0] > 68
         for choice, count, first in (
             ("The whole recording", 1000, 0),
@@ -316,7 +316,7 @@ def test_what_lies_behind_a_path_moves_the_camera_and_leaves_the_path(spiral, wi
             assert state.reference.visible and len(state.cloud.xy) == count
             assert first - 20 < area.x_range[0] < first and area.x_range[1] > 71
         assert state.reader.reference is laps and "laps" in widgets
-        assert state.data is path and v.window == window
+        assert state.data is path and v._window == window
         menu(v, widgets, "behind", "Nothing")
         assert not state.reference.visible and area.x_range[0] > 68
 
@@ -325,7 +325,7 @@ def test_a_trail_is_dragged_typed_or_the_visible_window(spiral, widgets):
     with open_viewer({"path": spiral}, center=50, span=4) as v:
         v.set_state_space("path", "x", "y")
         inspect(v, widgets, "path")
-        state, window = v.panels[0].state, v.window
+        state, window = v.panels[0].state, v._window
 
         def times():
             return pytest.approx(state.data.xy[[0, -1], 0])
@@ -343,7 +343,7 @@ def test_a_trail_is_dragged_typed_or_the_visible_window(spiral, widgets):
         assert state.reader.trail == 0 and "none" in widgets
         assert not state.graphic.visible and state.marker.visible
         double_click(v, widgets["trail"])
-        assert state.reader.trail is None and v.window == window
+        assert state.reader.trail is None and v._window == window
         v.span = 8
         draw(v)
         assert (46, 54) == times()
@@ -521,10 +521,10 @@ def test_the_spikes_of_a_selected_unit_lie_on_the_path_in_its_color():
         draw(v)
         assert places() == [[-5, 5]]
         assert tuple(spikes.colors) == pytest.approx(tuple(table[1]))
-        window = v.window
+        window = v._window
         strike(v, "Escape")
         draw(v)
         assert not spikes.visible
         strike(v, "ArrowUp")  # the last unit again, whose spikes have been read already
         draw(v)
-        assert v.window == window and places() == [[-5, 5]] and spikes.visible
+        assert v._window == window and places() == [[-5, 5]] and spikes.visible

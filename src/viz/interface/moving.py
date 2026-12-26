@@ -2,8 +2,8 @@
 
 from imgui_bundle import imgui
 
-from .theme import u32, veil
-from .widgets import dragged
+from ..style.theme import u32, veil
+from ..style.widgets import dragged
 
 REACH = 4  # pixels on each side of a border that also take it
 BESIDE = {"left": "left of", "right": "right of", "top": "above", "bottom": "below"}
@@ -155,7 +155,7 @@ class Moving:
             # What already lies on a view would leave the figure with it.
             alone = view in viewer.panels and view.track.kind == "trace"
             alone = alone and len(view.layers) == 1
-            if alone and viewer.layer_option(viewer.views[drop.target], view)[1] is None:
+            if alone and viewer._layer_option(viewer.views[drop.target], view)[1] is None:
                 return drop, True, f"{name} on top of {drop.target}"
             if viewer._shown(view):
                 return drop, False, f"Swap {name} and {drop.target}"

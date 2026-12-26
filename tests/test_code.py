@@ -302,7 +302,7 @@ def test_copying_reaches_the_clipboard_and_tells_what_it_took(widgets, monkeypat
         )
         monkeypatch.setitem(sys.modules, "glfw", fake)
         window = type("Canvas", (), {"__module__": "rendercanvas.glfw"})()
-        from viz.controls import glfw_clipboard
+        from viz.interface.controls import glfw_clipboard
 
         imgui.set_current_context(controls._imgui)
         controls._clipboard = glfw_clipboard(window)

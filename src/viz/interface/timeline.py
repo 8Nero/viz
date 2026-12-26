@@ -8,12 +8,12 @@ import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
-from .adapters import runs
-from .loader import describe_error
-from .scales import decimals, grouped, lasting, tick_step
-from .theme import mix, u32
-from .timestamps import Timestamps
-from .widgets import FONT_SIZE, NAME, dragged, fit, text_width, typeset
+from ..data.adapters import runs
+from ..data.loader import describe_error
+from ..data.timestamps import Timestamps
+from ..style.scales import decimals, grouped, lasting, tick_step
+from ..style.theme import mix, u32
+from ..style.widgets import FONT_SIZE, NAME, dragged, fit, text_width, typeset
 
 logger = logging.getLogger(__name__)
 
@@ -333,7 +333,7 @@ class Timeline:
 
     def _window(self):
         """The left and the right edge of the window on the session, wide enough to find."""
-        low, high = (self._x(t) for t in self.viewer.window.bounds)
+        low, high = (self._x(t) for t in self.viewer._window.bounds)
         end = self.left + self.width
         low, high = min(max(low, self.left - 3), end), min(max(high, self.left), end + 3)
         wide = max(4, high - low)

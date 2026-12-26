@@ -8,9 +8,9 @@ import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
+from ..style.scales import grouped
+from ..style.widgets import FONT_SIZE, NAME, fit, text_width
 from .pickers import Item, Lines
-from .scales import grouped
-from .widgets import FONT_SIZE, NAME, fit, text_width
 
 WIDTH, HEAD = 460, 44  # of the list, and height of the line to type in
 MOST = 40  # rows and intervals that one search lists

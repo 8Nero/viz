@@ -6,9 +6,9 @@ from typing import NamedTuple
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
-from .scales import decimals, tick_step, ticks
-from .theme import u32
-from .widgets import FOCUS, dragged, text_width, type_number
+from ..style.scales import decimals, tick_step, ticks
+from ..style.theme import u32
+from ..style.widgets import FOCUS, dragged, text_width, type_number
 
 
 class Plate(NamedTuple):
@@ -112,7 +112,7 @@ class Rulers:
         apart = 66 if width < 480 else 96
         w.rect(left, top, width, 1, colors.divider, 0)
         step = tick_step(viewer.span, width, apart)
-        low, high = viewer.window.bounds
+        low, high = viewer._window.bounds
         small = step / (4 if f"{step:e}"[0] == "2" else 5)
         for k in range(math.ceil(low / small), math.floor(high / small) + 1):
             w.rect(math.floor(self._x(k * small, left, width)), top + 1, 1, 3, colors.rail, 0)
@@ -133,7 +133,7 @@ class Rulers:
         x, runs = self._x(viewer.time, left, width), ((text, colors.on_accent, True),)
         size = self._size(runs)
         low, high = left + 2, left + width - size - 2
-        if not viewer.window.in_view:
+        if not viewer._window.in_view:
             before = x < left
             icon = icons.ICON_FA_CHEVRON_LEFT if before else icons.ICON_FA_CHEVRON_RIGHT
             arrow = ((icon, colors.on_accent, False),)
@@ -153,7 +153,7 @@ class Rulers:
         digits = decimals(viewer.span / 2000)
         if viewer.range is not None:
             start, stop = viewer.range
-            low, high = viewer.window.bounds
+            low, high = viewer._window.bounds
             middle = (max(start, low) + min(stop, high)) / 2
             if not low <= middle <= high:
                 return None
@@ -185,7 +185,7 @@ class Rulers:
         clicked, _ = self.ui.widgets.target(
             "", f"ruler{self.ui.view_ids[name]}", left, top + height / 2, width, height
         )
-        hovered, seen = imgui.is_item_hovered(), viewer.window.in_view
+        hovered, seen = imgui.is_item_hovered(), viewer._window.in_view
         x = imgui.get_io().mouse_pos.x
         on_time = plate.x <= x < plate.x + plate.width
         if hovered:

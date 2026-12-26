@@ -41,9 +41,9 @@ from tests._offscreen import (
     sweep,
     write,
 )
-from viz.adapters import Track
-from viz.reductions import Abandoned, Window
-from viz.theme import palette
+from viz.data.adapters import Track
+from viz.data.reductions import Abandoned, Window
+from viz.style.theme import palette
 from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -404,7 +404,7 @@ def test_held_arrows_and_signs_repeat(rgb_camera, widgets):
 
         press(viewer, "ArrowRight", "Shift")
         assert viewer.time == 5
-        viewer.focused = viewer.cameras["camera"]
+        viewer._focused = viewer.cameras["camera"]
         send(viewer, "key_down", key="ArrowLeft")
         send(viewer, "key_up", key="ArrowLeft")
         assert viewer.time == 2  # the last frame
@@ -427,7 +427,7 @@ def test_held_arrows_and_signs_repeat(rgb_camera, widgets):
         viewer.seek(5)
         draw(viewer)
         ((_, top, _, height),) = viewer.placed.rulers.values()
-        x = viewer.time_panels[-1].x(viewer.time, viewer.window)
+        x = viewer.time_panels[-1].x(viewer.time, viewer._window)
         click(viewer, ((x, top + height / 2),) * 2)
         draw(viewer)
         strike(viewer, chr(335), "+")
@@ -530,7 +530,7 @@ def places(viewer):
 
 
 def test_a_layout_places_the_views_chooses_looks_and_puts_views_on_top(session):
-    v, window = session, session.window
+    v, window = session, session._window
     opening, thin = places(v), v.views["laps"].subplot.viewport.rect[3]
     v.set_layout((["camera place:path", "0"], 2, ["laps", "units + speed", "licks:50"]))
     draw(v)
@@ -552,7 +552,7 @@ def test_a_layout_places_the_views_chooses_looks_and_puts_views_on_top(session):
     }
     v.set_layout()
     draw(v)
-    assert places(v) == opening and v.window.center == window.center
+    assert places(v) == opening and v._window.center == window.center
 
 
 @pytest.mark.parametrize(
@@ -657,7 +657,7 @@ def test_time_views_side_by_side_share_the_window_and_pan_by_their_own_width():
             drag(v, top + height / 2, left + width / 2, left + 0.4 * width)
             assert v.center == pytest.approx(51, abs=0.01)
         widths = [panel.subplot.viewport.rect[2] for panel in v.panels]
-        assert widths[1] == pytest.approx(3 * widths[0], abs=3) and v.pixels == widths[1]
+        assert widths[1] == pytest.approx(3 * widths[0], abs=3) and v._pixels == widths[1]
 
 
 def test_drag_pans_by_its_whole_distance_from_the_plot_where_it_began():
@@ -678,7 +678,7 @@ def test_drag_pans_by_its_whole_distance_from_the_plot_where_it_began():
             release(viewer, stop, low)
 
         pull("a", "b")
-        assert viewer.center == pytest.approx(50 + 100 * viewer.span / viewer.pixels)
+        assert viewer.center == pytest.approx(50 + 100 * viewer.span / viewer._pixels)
         assert viewer.time == 50
         viewer.center = 50
         pull("xy", "a")  # a spatial drag never moves time
@@ -760,7 +760,7 @@ def test_partial_upload_cannot_be_reused_after_reset(monkeypatch, caplog):
         viewer.reset()
         draw(viewer)
         for panel in viewer.panels:
-            assert panel.primary.data.window == viewer.window
+            assert panel.primary.data.window == viewer._window
             np.testing.assert_array_equal(panel.primary.data.times, t[3:8])
 
 
@@ -768,7 +768,7 @@ def settle(viewer, done=lambda: True):
     """Draw until the window has loaded, whether or not every source could be read."""
     for _ in range(500):
         viewer.figure.canvas.draw()
-        if viewer.loader.pending is None and viewer.loader.loaded == viewer.window and done():
+        if viewer.loader.pending is None and viewer.loader.loaded == viewer._window and done():
             return
         if viewer.loader.pending is not None:
             viewer.loader.pending.exception(timeout=5)
@@ -814,7 +814,7 @@ def logged(caplog):
 
 def test_a_failed_read_stays_in_its_view_until_a_seek_works(failing, caplog, monkeypatch):
     viewer, broken, reads = failing
-    monkeypatch.setattr("viz.loader.REST", (0, 0))  # only playback tries again by itself
+    monkeypatch.setattr("viz.data.loader.REST", (0, 0))  # only playback tries again by itself
     good, bad = viewer.panels
     viewer.add_layer("good", source="bad")
     draw(viewer)
@@ -825,8 +825,8 @@ def test_a_failed_read_stays_in_its_view_until_a_seek_works(failing, caplog, mon
         assert viewer.error is None  # not known for this window yet
         settle(viewer)
         assert viewer.error == "bad: OSError · disk gone"
-        assert viewer.problem(bad) == "OSError · disk gone"  # below its own name
-        assert viewer.problem(good) == "bad: OSError"  # short, above healthy data
+        assert viewer._problem(bad) == "OSError · disk gone"  # below its own name
+        assert viewer._problem(good) == "bad: OSError"  # short, above healthy data
         assert good.graphic.visible and not bad.graphic.visible and red(viewer, bad)
         assert (good.scale.span, bad.scale.span) == ranges
     count = len(reads)
@@ -834,7 +834,7 @@ def test_a_failed_read_stays_in_its_view_until_a_seek_works(failing, caplog, mon
     assert len(reads) == count  # at rest, nothing is read again
     viewer.remove_layer("good", "bad")
     settle(viewer)
-    assert viewer.problem(good) is None and not red(viewer, good)
+    assert viewer._problem(good) is None and not red(viewer, good)
     viewer.hide("bad")
     assert viewer.error is None
     viewer.show("bad")
@@ -842,7 +842,7 @@ def test_a_failed_read_stays_in_its_view_until_a_seek_works(failing, caplog, mon
     broken.clear()
     viewer.center = 41
     draw(viewer)
-    assert bad.graphic.visible and viewer.problem(bad) is None and not red(viewer, bad)
+    assert bad.graphic.visible and viewer._problem(bad) is None and not red(viewer, bad)
     assert bad.scale.span == ranges[1]
     broken.set()
     viewer.center = 42
@@ -875,7 +875,9 @@ def test_an_error_belongs_to_the_read_that_the_view_needs(caplog):
         draw(viewer)
         copy = viewer.views["copy"]
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr("viz.adapters.read_heatmap", Mock(side_effect=OSError("disk gone")))
+            patch.setattr(
+                "viz.data.adapters.read_heatmap", Mock(side_effect=OSError("disk gone"))
+            )
             for columns in ([0], [0, 1]):
                 viewer.set_columns("copy", columns)
                 viewer.set_heatmap("copy")
@@ -887,7 +889,7 @@ def test_an_error_belongs_to_the_read_that_the_view_needs(caplog):
             assert viewer.error is None and copy.graphic.visible
         viewer.set_heatmap("copy")  # not read since, so the old error says nothing
         draw(viewer)
-        assert viewer.problem(copy) is None and copy.primary.data is not None
+        assert viewer._problem(copy) is None and copy.primary.data is not None
 
 
 def test_playback_goes_on_past_a_failed_read_and_tries_it_again(failing, caplog, monkeypatch):
@@ -902,7 +904,7 @@ def test_playback_goes_on_past_a_failed_read_and_tries_it_again(failing, caplog,
 
     draw(viewer)
     broken.set()
-    monkeypatch.setattr("viz.loader.REST", (1e9, 0))
+    monkeypatch.setattr("viz.data.loader.REST", (1e9, 0))
     viewer.seek(20)
     viewer.play()
     advance()
@@ -915,11 +917,11 @@ def test_playback_goes_on_past_a_failed_read_and_tries_it_again(failing, caplog,
     viewer.add_layer("bad", source="good")
     with pending_read(viewer, viewer.tracks[0]):
         # Nobody reads the failed source now, so its view does not say "Trying again…".
-        assert viewer.view_waiting(good) > 0 and viewer.view_waiting(bad) == 0
+        assert viewer._view_waiting(good) > 0 and viewer._view_waiting(bad) == 0
     viewer.pause()
     settle(viewer)
     assert reads == [viewer.center]  # playback had passed over this window
-    monkeypatch.setattr("viz.loader.REST", (0, 0))
+    monkeypatch.setattr("viz.data.loader.REST", (0, 0))
     viewer.play()
     advance()
     broken.clear()
@@ -933,7 +935,7 @@ def test_a_failed_source_rests_in_playback(failing, caplog, monkeypatch, took, r
     viewer, _, _ = failing
     draw(viewer)
     now, ends = perf_counter(), []
-    monkeypatch.setattr("viz.loader.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.data.loader.perf_counter", lambda: now)
     monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
 
     def fail(window):
@@ -962,7 +964,7 @@ def test_an_error_stays_while_a_slow_read_tries_again(failing, caplog):
     with pending_read(viewer, viewer.tracks[1]):
         viewer.seek(20)
     viewer.figure.canvas.draw()
-    assert viewer.problem(bad)  # a drag shows it before the last read is done
+    assert viewer._problem(bad)  # a drag shows it before the last read is done
     settle(viewer)
     plain = red(viewer, bad)
     viewer.seek(30)
@@ -999,8 +1001,8 @@ def test_a_long_error_wraps_inside_its_view_and_names_an_overlay(caplog):
             viewer.add_layer("events", source=source)
         viewer.center = 6
         settle(viewer)
-        assert viewer.problem(left) == f"OSError · {long}"
-        assert viewer.problem(events) == "epochs: OSError, rest: OSError"
+        assert viewer._problem(left) == f"OSError · {long}"
+        assert viewer._problem(events) == "epochs: OSError, rest: OSError"
         assert red(viewer, left) > 14 and red(viewer, events)  # more than one line
         assert not red(viewer, right)
         viewer.figure.canvas.set_logical_size(300, 400)
@@ -1052,7 +1054,7 @@ def test_a_broken_movie_leaves_the_signals_alone(rgb_camera, monkeypatch, caplog
         for center in (1.1, 2.5):
             viewer.seek(center)
             settle(viewer)
-            assert viewer.problem(view) is None and not red(viewer, view)
+            assert viewer._problem(view) is None and not red(viewer, view)
         viewer.seek(1.6)
         settle(viewer, lambda: viewer.error)
         plain = red(viewer, view)
@@ -1098,7 +1100,9 @@ def test_settings_of_an_image_that_failed_apply_once_it_works(caplog, monkeypatc
     with open_viewer({"waves": waves}, center=5, span=4) as viewer:
         view = viewer.views["waves"]
         with monkeypatch.context() as patch:
-            patch.setattr("viz.adapters.read_heatmap", Mock(side_effect=OSError("disk gone")))
+            patch.setattr(
+                "viz.data.adapters.read_heatmap", Mock(side_effect=OSError("disk gone"))
+            )
             viewer.set_heatmap("waves")
             inspect(viewer, widgets, "waves")
             assert "spread" not in widgets  # there are no values to count
@@ -1223,7 +1227,7 @@ def test_a_failed_pose_leaves_no_mixture_of_two_frames(movie, monkeypatch, caplo
         settle(viewer, lambda: viewer.frame_indices["camera"] == 0)
         assert shown() == (0, 0, 1, True)
         with monkeypatch.context() as patch:
-            patch.setattr("viz.camera.upload", Mock(side_effect=RuntimeError("upload")))
+            patch.setattr("viz.views.camera.upload", Mock(side_effect=RuntimeError("upload")))
             viewer.seek(1)
             while viewer.error is None:  # the read, then its frame
                 viewer.figure.canvas.draw()
@@ -1418,7 +1422,7 @@ def written(viewer):
 
     viewer.figure.canvas.draw()  # shows the last change
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("viz.widgets.Widgets.text", text)
+        patch.setattr("viz.style.widgets.Widgets.text", text)
         viewer.figure.canvas.draw()
     return [" ".join(words for _, words in sorted(line)).strip() for line in lines.values()]
 
@@ -1476,7 +1480,7 @@ def test_brightness_and_contrast_change_the_picture_alone(rgb_camera, widgets):
     video, trials = viz.Video(path, t=np.arange(201)), nap.IntervalSet(0, 300)
     with open_viewer({"camera": video, "trials": trials}, center=100, span=10) as v:
         inspect(v, widgets, "camera")
-        window, reads = v.window, log_reads(v)
+        window, reads = v._window, log_reads(v)
         left, top, width, height = v.views["camera"].subplot.viewport.rect
 
         def gray():
@@ -1491,7 +1495,7 @@ def test_brightness_and_contrast_change_the_picture_alone(rgb_camera, widgets):
         drag(v, y, x, x - 20, x - 40)
         bright = 1.5 * np.exp(-40 / 80)
         assert gray() == pytest.approx(127.5 + 2 * (100 * bright - 127.5), abs=1)
-        assert v.window == window and requests == [100] and not reads
+        assert v._window == window and requests == [100] and not reads
         enter(v, widgets, "contrast", "0")  # would leave nothing to see
         assert v.views["camera"].marks.contrast == 2
         enter(v, widgets, "contrast", "1")
@@ -1530,14 +1534,14 @@ def test_a_movie_of_color_planes_has_an_inspector_too(monkeypatch, mp4_path, wid
 
 def test_points_and_links_of_a_video_switch_on_their_own(tracked, widgets):
     v, camera, requests = tracked
-    window = v.window
+    window = v._window
     menu(v, widgets, "points")
     assert not camera.points.visible and camera.connections.visible
     menu(v, widgets, "links")
     assert not camera.points.visible and not camera.connections.visible
     menu(v, widgets, "points")
     assert camera.points.visible and not camera.connections.visible
-    assert v.window == window and requests == [0]
+    assert v._window == window and requests == [0]
     v.seek(2)
     draw(v)
     assert camera.points.visible and not camera.connections.visible
@@ -1551,7 +1555,7 @@ def test_the_table_of_a_video_keeps_the_positions_of_hidden_points(tracked, widg
 
 def test_points_take_one_color_or_one_each_or_a_body_part_its_own(tracked, widgets):
     v, camera, requests = tracked
-    window, chosen = v.window, rgb(v.palette.stack)
+    window, chosen = v._window, rgb(v.palette.stack)
     _, each = dots(v, camera)
     assert each["paw"] != each["nose"]
     menu(v, widgets, "source", "item0")
@@ -1562,7 +1566,7 @@ def test_points_take_one_color_or_one_each_or_a_body_part_its_own(tracked, widge
     assert dots(v, camera)[1] == each
     menu(v, widgets, "swatch0", "swatch1")
     assert dots(v, camera)[1] == {"paw": chosen, "nose": each["nose"]}
-    assert v.window == window and requests == [0]
+    assert v._window == window and requests == [0]
     v.seek(1.5)
     draw(v)
     assert dots(v, camera)[1] == {"nose": each["nose"]}  # still, without the paw before it
@@ -1676,9 +1680,9 @@ def test_a_look_chosen_during_a_read_waits_for_its_own():
         viewer.seek(6)
         with pending_read(viewer, panel.track):
             viewer.set_heatmap("signals")
-            assert viewer.view_waiting(panel) > 0
+            assert viewer._view_waiting(panel) > 0
         draw(viewer)
-        assert viewer.view_waiting(panel) == 0
+        assert viewer._view_waiting(panel) == 0
 
 
 def test_a_fit_right_after_a_seek_waits_for_the_new_samples():
@@ -1852,7 +1856,7 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
             draw(viewer)
             rects = [p.subplot.viewport.rect for p in (signal, events)]
             assert {(x, w) for x, y, w, h in rects} == {(0, width)}
-            assert viewer.loader.loaded.pixels == viewer.pixels == width
+            assert viewer.loader.loaded.pixels == viewer._pixels == width
             # Both in the only plot that is high enough for them.
             assert bar(signal) > 20 and not bar(epochs)
         graphics = [p.graphic for p in viewer.panels]

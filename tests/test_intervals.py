@@ -89,7 +89,7 @@ def drawn(viewer, name, over=None):
     if mesh is None or not mesh.visible:
         return []
     starts = mesh.positions.value[: 4 * mesh.indices.buffer.draw_range[1] : 4, 0]
-    return sorted(np.round(viewer.window.center + starts, 3).tolist())
+    return sorted(np.round(viewer._window.center + starts, 3).tolist())
 
 
 def inks(viewer, name, *times):
@@ -142,7 +142,7 @@ def test_labels_rows_and_filter_are_local_and_preserve_layout(annotations, widge
     v, sleep, behavior = annotations
     inspect(v, widgets, "Behavior")
     reads = log_reads(v)
-    window, sizes = v.window, [p.subplot.viewport.rect for p in v.time_panels]
+    window, sizes = v._window, [p.subplot.viewport.rect for p in v.time_panels]
     menu(v, widgets, "labels", "location")
     groups = behavior.track.groups
     assert groups.name == "location" and groups.names == ("Arena", "Feeder", "Nest")
@@ -170,7 +170,7 @@ def test_labels_rows_and_filter_are_local_and_preserve_layout(annotations, widge
     assert stages.shown.all() and sleep.lanes == 3
     menu(v, widgets, "rows0")
     assert sleep.lanes == 1 and behavior.lanes == 4 and sleep.graphic.visible
-    assert sizes == [p.subplot.viewport.rect for p in v.time_panels] and v.window == window
+    assert sizes == [p.subplot.viewport.rect for p in v.time_panels] and v._window == window
 
 
 def test_interval_labels_and_legend_follow_available_space(annotations, widgets):
@@ -243,7 +243,7 @@ def test_a_name_on_a_band_starts_where_the_line_above_it_ends_now():
 
 
 def test_legend_marks_a_hidden_category_with_a_hollow_dot(annotations):
-    from viz.theme import u32
+    from viz.style.theme import u32
 
     v, _, _ = annotations
     v.set_category_visible("Behavior", "Rest", False)
@@ -326,7 +326,7 @@ def test_numbers_do_not_label_a_set_in_place_of_its_first_text():
 
 def test_a_label_hides_on_a_click_and_with_alt_stays_alone(laps, widgets):
     v, reads = laps
-    window = v.window
+    window = v._window
     for role, held, left in (
         ("show1", (), [0, 6, 15]),
         ("show1", (), [0, 3, 6, 10, 15]),
@@ -337,7 +337,7 @@ def test_a_label_hides_on_a_click_and_with_alt_stays_alone(laps, widgets):
         click(v, widgets[role], *held)
         draw(v)
         assert drawn(v, "laps") == drawn(v, "laps", over="signal") == left
-    assert v.window == window and not reads
+    assert v._window == window and not reads
 
 
 def test_a_label_keeps_the_color_picked_from_its_swatch(laps, widgets):
@@ -361,7 +361,7 @@ def test_shade_the_other_views_covers_every_other_time_plot(widgets):
     }
     with open_viewer(objects, center=5, span=10) as v:
         inspect(v, widgets, "laps")
-        reads, window = log_reads(v), v.window
+        reads, window = log_reads(v), v._window
         others = v.views["speed"], v.views["licks"]
         for shaded in (True, False, True):
             for panel in others:
@@ -370,7 +370,7 @@ def test_shade_the_other_views_covers_every_other_time_plot(widgets):
                 )
             assert drawn(v, "laps") == [1, 6] and all("laps" not in p.layers for p in others)
             menu(v, widgets, "shade")
-        assert v.window == window and not reads
+        assert v._window == window and not reads
 
 
 def test_only_the_first_set_shades_until_it_is_closed_and_a_plot_with_its_bands_needs_no_tint():
@@ -493,7 +493,7 @@ def test_a_search_finds_one_of_569_labels_in_a_small_light_window(widgets):
         v.figure.canvas.set_logical_size(380, 280)
         v.group_intervals("Cycles", "state")
         inspect(v, widgets, "Cycles")
-        track, window = v.views["Cycles"].track, v.window
+        track, window = v.views["Cycles"].track, v._window
         reads = log_reads(v)
 
         def turn(distance):
@@ -527,7 +527,7 @@ def test_a_search_finds_one_of_569_labels_in_a_small_light_window(widgets):
         assert track.groups.shown.all() and track.neighbor(567, True) == 568
         menu(v, widgets, "none")
         assert not drawn(v, "Cycles", over="Readings")
-        assert v.window == window and not reads
+        assert v._window == window and not reads
 
 
 @pytest.mark.parametrize("field", ["half", None])
@@ -557,17 +557,17 @@ def test_lengths_leave_out_intervals_in_every_plot_and_under_the_pointer(laps):
     for t, picked in ((16, None), (7, (6, 9))):
         place = width * t / 20, top + 0.8 * height
         click(v, (place, place))
-        selected = v.picked_interval
+        selected = v._picked_interval
         assert selected is None if picked is None else tuple(selected) == picked
     v.show_lengths("laps", 4)
     draw(v)
-    assert drawn(v, "laps") == [15] and v.picked_interval is None
+    assert drawn(v, "laps") == [15] and v._picked_interval is None
     for name, lengths in (("laps", (3, 1)), ("laps", (-1, None)), ("signal", (1, None))):
         with pytest.raises(ValueError):
             v.show_lengths(name, *lengths)
     v.show_lengths("laps")
     draw(v)
-    assert drawn(v, "laps") == [0, 3, 6, 10, 15] and tuple(v.picked_interval) == (6, 9)
+    assert drawn(v, "laps") == [0, 3, 6, 10, 15] and tuple(v._picked_interval) == (6, 9)
     assert (v.center, v.span) == window and not reads
 
 
@@ -614,7 +614,7 @@ def test_jumps_and_loops_skip_intervals_by_length(laps):
     v, _ = laps
     v.show_lengths("laps", 1, 3)
     v.seek(1)
-    v.focused = v.views["laps"]
+    v._focused = v.views["laps"]
     strike(v, "l")
     assert v.loop == (0, 2)
     for forward, time, loop in (
@@ -664,7 +664,7 @@ def test_the_eye_behind_a_long_count_stays_in_reach_in_a_small_window(widgets):
 
 def test_length_handles_filter_while_they_move_and_a_double_click_lets_go(laps, widgets):
     v, reads = laps
-    window = v.window
+    window = v._window
     left, right, y = handles(widgets)
 
     def press(x):
@@ -688,7 +688,7 @@ def test_length_handles_filter_while_they_move_and_a_double_click_lets_go(laps, 
     press(left)
     assert move(0.5) == [6, 15]
     release(v, left, y)
-    assert v.window == window and not reads
+    assert v._window == window and not reads
 
 
 def test_length_handles_split_lengths_that_differ_by_little(widgets):
@@ -724,7 +724,7 @@ def test_a_band_shorter_than_a_pixel_shows_where_its_neighbors_are_filtered_out(
     ripples = nap.IntervalSet(starts, starts + lengths, metadata={"kind": kinds})
     with open_viewer({"ripples": ripples}, center=40, span=100) as v:
         draw(v)
-        panel, pixel = v.panels[0], v.window.pixel
+        panel, pixel = v.panels[0], v._window.pixel
         whole = inks(v, "ripples", 38.5, 40.5, 41.5)
         assert len(set(whole)) == 1 and drawn(v, "ripples")[0] == pytest.approx(38, abs=pixel)
         v.show_lengths("ripples", 0.012)
@@ -814,7 +814,7 @@ def test_a_set_with_one_interval_has_a_table_and_loops_but_no_lengths_to_choose(
         inspect(v, widgets, "rest")
         assert {"row0", "shade"} <= set(widgets) and "lengths" not in widgets
         menu(v, widgets, "row0")
-        assert v.time == 1 and tuple(v.picked_interval) == (1, 3)
+        assert v.time == 1 and tuple(v._picked_interval) == (1, 3)
         strike(v, "l")
         assert v.loop == (1, 3)
 

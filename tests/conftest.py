@@ -51,7 +51,7 @@ def widgets(monkeypatch):
 @pytest.fixture
 def labels(monkeypatch):
     """The text and the place of every label beside an axis or a scale bar."""
-    from viz import overlays
+    from viz.style import overlays
 
     labels, original = [], overlays._tick_label
 

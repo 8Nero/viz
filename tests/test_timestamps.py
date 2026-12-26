@@ -7,8 +7,8 @@ import pynapple as nap
 import pytest
 
 from viz import Video
-from viz.adapters import Track
-from viz.timestamps import Timestamps, crowd
+from viz.data.adapters import Track
+from viz.data.timestamps import Timestamps, crowd
 
 
 def stamps(data, start=0, stop=10):

@@ -58,14 +58,14 @@ def test_the_arrows_step_through_what_was_clicked_last(session):
     assert step(v, left, left) == [2.5, 1] and v.views["licks"].picked == 0
     click(v, (place(v, "laps", 3.5),) * 2)  # beside every lap
     assert v.selected is None and steps.label == "laps" and step(v, right) == [4]
-    assert v.picked_interval == (4, 9) and steps.label == "laps 1"
-    v.selected, v.focused = None, v.cameras["camera"]
+    assert v._picked_interval == (4, 9) and steps.label == "laps 1"
+    v.selected, v._focused = None, v.cameras["camera"]
     v.seek(1.4)
     assert steps.label == "frame 1" and step(v, right, right, left) == [2, 2, 1.3]
     # A measured time or a group without a selected unit leaves the arrows to the window.
     v.range = 1, 2
     assert v.controls.steps.target is None
-    v.range, v.focused = None, v.views["units"]
+    v.range, v._focused = None, v.views["units"]
     assert v.controls.steps.target is None
 
 
@@ -79,7 +79,7 @@ def test_a_step_through_time_goes_on_from_a_window_that_has_left_the_cursor(sess
 
 def test_the_other_arrows_choose_a_row_and_stop_at_the_ends(session):
     v = session
-    v.focused = view = v.views["signals"]
+    v._focused = view = v.views["signals"]
     v.set_columns("signals", ["c", "a"])
     draw(v)
     chosen = []
@@ -87,7 +87,7 @@ def test_the_other_arrows_choose_a_row_and_stop_at_the_ends(session):
         strike(v, key)
         chosen.append(view.row_name(view.picked))
     assert chosen == ["c", "a", "a", "c", "c"] and v.time == 5
-    v.focused = v.views["licks"]  # has no rows
+    v._focused = v.views["licks"]  # has no rows
     strike(v, "ArrowDown")
     assert v.selected is view
 
@@ -103,18 +103,18 @@ def test_l_loops_a_range_or_the_selection_or_what_is_here_or_the_window(session)
 
     assert looped() == (6, 7) and v.time == 6
     v.selected = v.range = None
-    assert looped() == (4, 9) and v.picked_interval == (4, 9)
+    assert looped() == (4, 9) and v._picked_interval == (4, 9)
     # The loop goes along with the selected interval, but not one that was set otherwise.
     strike(v, "l", "l")
     strike(v, "ArrowRight")
-    assert v.loop == v.picked_interval == (12, 15) and v.time == 12
+    assert v.loop == v._picked_interval == (12, 15) and v.time == 12
     v.loop = 12, 13
     strike(v, "ArrowLeft")
-    assert v.loop == (12, 13) and v.picked_interval == (4, 9)
+    assert v.loop == (12, 13) and v._picked_interval == (4, 9)
     v.loop = v.selected = None
     v.seek(10, span=2)
     draw(v)
-    assert looped() == v.window.bounds
+    assert looped() == v._window.bounds
 
 
 def test_a_range_is_checked_and_takes_the_place_of_a_selection(session):
@@ -181,10 +181,10 @@ def test_what_is_left_out_of_a_plot_is_neither_told_nor_copied_nor_stepped_throu
     v.set_columns("signals", ["a", "b"])
     assert tells("signals")[:2] == ("signals", time)
     v._select(v.views["laps"], 1)
-    v.focused = v.views["laps"]
+    v._focused = v.views["laps"]
     v.show_lengths("laps", longest=4)
     assert tells("laps") == ("laps", time, "laps")
     v.show_lengths("laps", shortest=60)  # none is left, so the arrows move the window
     assert tells("laps")[2] == "2 s" and step(v, "ArrowRight") == [7]
     v.show_lengths("laps")
-    assert v.picked_interval == (4, 9)
+    assert v._picked_interval == (4, 9)

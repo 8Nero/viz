@@ -10,10 +10,20 @@ import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
-from .coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule, ValueColors, full_turn
-from .colormaps import catalog, choices, color_name, colormap, hex_color
-from .theme import rgba, u32
-from .widgets import SHORT_LIST, fit, map_colors, text_width
+from ..style.coloring import (
+    AUTOMATIC,
+    EACH,
+    ONE,
+    ROWS,
+    TIME,
+    VALUE,
+    ColorRule,
+    ValueColors,
+    full_turn,
+)
+from ..style.colormaps import catalog, choices, color_name, colormap, hex_color
+from ..style.theme import rgba, u32
+from ..style.widgets import SHORT_LIST, fit, map_colors, text_width
 
 ROW = 25  # height of one line of a list
 SEARCH = 36  # and of the search line above it

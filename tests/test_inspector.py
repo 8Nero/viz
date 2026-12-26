@@ -29,7 +29,7 @@ from tests._offscreen import (
     value_range,
     write,
 )
-from viz.overlays import corner
+from viz.style.overlays import corner
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -86,9 +86,9 @@ def inspected(widgets, objects, name, size=None, **options):
 @contextmanager
 def nothing_read(v):
     """Neither move the clock nor read the data again."""
-    reads, window = log_reads(v), v.window
+    reads, window = log_reads(v), v._window
     yield
-    assert not reads and v.window == window
+    assert not reads and v._window == window
 
 
 def pull(v, widgets, role, pixels):
@@ -617,11 +617,11 @@ def test_a_search_in_one_window_is_no_shortcut_while_another_one_draws(widgets):
         search = widgets["##rows"]
         with open_viewer({"speed": wave()}) as other:
             click(v, search)
-            before = v.theme, v.speed, v.window
+            before = v.theme, v.speed, v._window
             for character in "t]":
                 draw(other)
                 strike(v, character, character)
-            assert (v.theme, v.speed, v.window) == before
+            assert (v.theme, v.speed, v._window) == before
 
 
 @pytest.mark.filterwarnings("ignore:Metadata name 'depth##' contains a special character")
@@ -758,7 +758,7 @@ def test_the_inspector_chooses_the_intervals_that_l_loops(widgets):
 
         def looped():
             v.loop = v.selected = None
-            v.focused = v.views["raw"]
+            v._focused = v.views["raw"]
             strike(v, "l")
             refresh(v, widgets)
             return v.loop

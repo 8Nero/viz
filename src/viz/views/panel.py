@@ -5,15 +5,15 @@ import math
 import numpy as np
 from imgui_bundle import imgui
 
-from . import overlays
-from .coloring import AUTOMATIC, EACH, ONE, VALUE, Paint, ValueColors, check_paint
-from .fields import first_fields
+from ..data.fields import first_fields
+from ..style import overlays
+from ..style.coloring import AUTOMATIC, EACH, ONE, VALUE, Paint, ValueColors, check_paint
+from ..style.scales import TURNS, TraceScale, column_axis, field_axis, increasing, within
+from ..style.theme import u32, veil
+from .base import GRACE, Hover, View
 from .layers import AreaLayer, BandLayer, EventLayer, HeatmapLayer, TintLayer, TraceLayer
 from .rows import arrange, arrange_units
-from .scales import TURNS, TraceScale, column_axis, field_axis, increasing, within
 from .state_space import StateSpace
-from .theme import u32, veil
-from .views import GRACE, Hover, View
 
 HEAD, FOOT = 28, 4  # pixels that rows leave free for the name of their view, and below
 LOW = 100  # a lower view cannot spare them

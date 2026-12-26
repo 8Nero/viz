@@ -8,7 +8,7 @@ import pandas as pd
 import pynapple as nap
 import pytest
 
-from viz.fields import Field, fields_of, first_fields
+from viz.data.fields import Field, fields_of, first_fields
 
 NAN = math.nan
 UUIDS = [f"unit-{i:04d}" for i in range(9)]

@@ -85,7 +85,7 @@ def test_numbers_that_change_leave_everything_after_them_in_place():
 
 def test_a_click_takes_the_cursor_along_and_snaps_to_what_it_hits(maze):
     v = maze
-    pixel = v.window.pixel
+    pixel = v._window.pixel
     for name, t, pixels, time, picked in (
         ("licks", 7, 4, 7, 2),
         ("licks", 7, 20, 7 + 20 * pixel, None),
@@ -104,7 +104,7 @@ def test_a_click_takes_the_cursor_along_and_snaps_to_what_it_hits(maze):
     area = v.views["path"].subplot
     x, y, _ = v.views["path"].state.reference.data.value[250]
     click(v, (area.map_world_to_screen((x, y, 0))[:2],) * 2)
-    assert v.time == pytest.approx(2.5, abs=0.1) and v.picked_interval == (6, 8)
+    assert v.time == pytest.approx(2.5, abs=0.1) and v._picked_interval == (6, 8)
     assert v.focused is v.views["path"]
 
 
@@ -112,15 +112,18 @@ def test_shift_and_a_drag_measure_a_time_that_esc_lets_go(maze):
     v = maze
     (x0, y), (x1, _) = place(v, "speed", 2), place(v, "speed", 6)
     drag(v, y, x1, x0 + 90, x0, held=("Shift",))
-    assert v.range == pytest.approx((2, 6), abs=v.window.pixel) and (v.center, v.time) == (5, 5)
-    assert float(plates(v)[1].removesuffix(" s")) == pytest.approx(4, abs=2 * v.window.pixel)
+    assert v.range == pytest.approx((2, 6), abs=v._window.pixel) and (v.center, v.time) == (
+        5,
+        5,
+    )
+    assert float(plates(v)[1].removesuffix(" s")) == pytest.approx(4, abs=2 * v._window.pixel)
     assert v.focused is v.views["speed"]
     strike(v, "l", "l")
     assert v.loop == v.range
     strike(v, "Escape")
     assert v.range is None and v.loop is not None
     drag(v, y, x0, x1)
-    assert v.range is None and v.center == pytest.approx(1, abs=v.window.pixel)
+    assert v.range is None and v.center == pytest.approx(1, abs=v._window.pixel)
 
     # Esc in the middle of a drag drops the measured time, and the rest of the drag.
     point(v, x0, y)
@@ -132,7 +135,7 @@ def test_shift_and_a_drag_measure_a_time_that_esc_lets_go(maze):
     send(v, "key_up", key="Shift")
     pull_to(v, x1 + 50, y)
     release(v, x1 + 50, y)
-    assert v.range is None and v.center == pytest.approx(1, abs=v.window.pixel)
+    assert v.range is None and v.center == pytest.approx(1, abs=v._window.pixel)
 
 
 def test_a_double_click_frames_an_interval_or_fits_a_trace_or_a_picture(maze):
@@ -174,7 +177,7 @@ def test_a_double_click_on_an_image_keeps_the_limits_of_its_colors():
 
 def test_scrolling_sideways_moves_the_window_and_a_small_drift_does_not(maze, monkeypatch):
     now = 1000.0
-    monkeypatch.setattr("viz.controls.perf_counter", lambda: now)
+    monkeypatch.setattr("viz.interface.controls.perf_counter", lambda: now)
     v = maze
     x, y = place(v, "speed", 5)
     point(v, x, y)
@@ -187,12 +190,12 @@ def test_scrolling_sideways_moves_the_window_and_a_small_drift_does_not(maze, mo
             send(v, "wheel", x=x, y=y, dx=dx, dy=dy, modifiers=())
 
     scroll((100, 0), (100, 10))
-    assert v.center == pytest.approx(5 + 200 * v.window.pixel) and v.span == 10
+    assert v.center == pytest.approx(5 + 200 * v._window.pixel) and v.span == 10
     scroll((-200, 0))
     assert v.center == pytest.approx(5) and v.time == 5
     # Fingers never go straight up. Once a gesture goes up, no part of it moves the window.
     scroll((3, -40), (30, -20), (5, -40))
-    assert v.span < 10 and v.center == pytest.approx(5, abs=v.window.pixel)
+    assert v.span < 10 and v.center == pytest.approx(5, abs=v._window.pixel)
 
 
 def test_esc_ends_the_drag_of_a_picture_and_leaves_the_rest_alone(maze):
@@ -208,9 +211,9 @@ def test_esc_ends_the_drag_of_a_picture_and_leaves_the_rest_alone(maze):
     before = camera.local.x
     pull_to(v, x + 90, y)
     draw(v)
-    assert camera.local.x == before and v.maximized and v.picked_interval
+    assert camera.local.x == before and v.maximized and v._picked_interval
     strike(v, "Escape")  # and the next one lets go of the next thing
-    assert v.picked_interval is None and v.maximized
+    assert v._picked_interval is None and v.maximized
     release(v, x + 90, y)
     drag(v, y, x, x + 50)
     assert camera.local.x != before
@@ -253,7 +256,7 @@ def test_a_drag_beyond_the_end_comes_back_to_where_it_began(maze):
 def test_a_flick_between_two_draws_is_a_drag_and_not_a_click(maze):
     v = maze
     flick(v, *place(v, "speed", 5), 150)
-    assert v.time == 5 and v.center == pytest.approx(5 - 150 * v.window.pixel)
+    assert v.time == 5 and v.center == pytest.approx(5 - 150 * v._window.pixel)
 
 
 def test_a_release_that_never_came_ends_a_drag(maze):

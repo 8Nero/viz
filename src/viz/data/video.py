@@ -21,7 +21,7 @@ _open_lock = Lock()
 class Video:
     """A timestamped movie with optional frame-aligned pose in top-left image pixels.
 
-    Pair <name>_x and <name>_y columns in a TsdFrame. Each connection names two
+    Pair `<name>_x` and `<name>_y` columns in a TsdFrame. Each connection names two
     parts, e.g. ("snout", "ear"). Presentation times are in session seconds, as an
     array or as the timestamps of a Ts or Tsd.
     """

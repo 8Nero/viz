@@ -8,9 +8,9 @@ import cmap
 import numpy as np
 import pytest
 
-from viz import colormaps
-from viz.colormaps import automatic, catalog, choices, colormap, hex_color
-from viz.theme import PALETTES, rgba
+from viz.style import colormaps
+from viz.style.colormaps import automatic, catalog, choices, colormap, hex_color
+from viz.style.theme import PALETTES, rgba
 
 # Whoever only names a color or a map should not read a warning about it.
 pytestmark = pytest.mark.filterwarnings("error")

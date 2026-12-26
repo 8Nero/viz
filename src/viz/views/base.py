@@ -5,8 +5,8 @@ from typing import NamedTuple
 
 from imgui_bundle import imgui
 
-from . import overlays
-from .coloring import AUTOMATIC
+from ..style import overlays
+from ..style.coloring import AUTOMATIC
 from .layers import Marks
 
 GRACE = 0.4  # seconds a view may trail the cursor before it is marked, as in Rerun

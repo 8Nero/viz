@@ -17,21 +17,21 @@ from imgui_bundle import imgui
 # imgui-bundle must select GLFW before fastplotlib on macOS.
 from fastplotlib.ui import ImguiWindow
 
-from . import code
-from .coloring import VALUE, full_turn
+from .. import code
+from ..style.coloring import VALUE, full_turn
+from ..style.overlays import PLATE, sample_dots, timeline, wrapped_text
+from ..style.scales import bounded
+from ..style.theme import u32
+from ..style.widgets import FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
+from ..views.legends import Legends
 from .find import Find
 from .inspector import SIZES, Inspector
-from .legends import Legends
 from .menus import Menus
 from .moving import Moving
-from .overlays import PLATE, sample_dots, timeline, wrapped_text
 from .pickers import Pickers
 from .rulers import Rulers
-from .scales import bounded
 from .steps import Steps
-from .theme import u32
 from .timeline import BAR, SPEEDS, Timeline
-from .widgets import FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
 
 
 class Shortcut(NamedTuple):
@@ -149,7 +149,7 @@ def glfw_clipboard(canvas):
 
 def _face(weight):
     """A face of Archivo. What it lacks, such as Greek, comes from Roboto, and then the icons."""
-    own = Path(__file__).parent / "fonts" / f"Archivo-{weight}.ttf"
+    own = Path(__file__).parents[1] / "fonts" / f"Archivo-{weight}.ttf"
     fonts = Path(imgui_bundle.__file__).parent / "assets" / "fonts"
     atlas, merge = imgui.get_io().fonts, imgui.ImFontConfig()
     merge.merge_mode = True
@@ -652,7 +652,7 @@ class Controls(ImguiWindow):
         self.pointer = self.rulers.pointed if hover is None else hover.time
         for view in viewer.tiles:
             here = hover if view is hovered else None
-            waiting, problem = viewer.view_waiting(view), viewer.problem(view)
+            waiting, problem = viewer._view_waiting(view), viewer._problem(view)
             if view in viewer.spatial_panels:
                 view.state.overlay(here, waiting, problem, viewer.guides == "axes")
             else:
@@ -685,7 +685,7 @@ class Controls(ImguiWindow):
     def _time_plots(self, hovered, hover):
         """Paint marks beneath the name lines. Return if the pointer is on one of those."""
         viewer = self.viewer
-        panels, window = viewer.time_panels, viewer.window
+        panels, window = viewer.time_panels, viewer._window
         if not panels:
             return False
         for panel in panels:
@@ -694,15 +694,15 @@ class Controls(ImguiWindow):
                 panel.areas.point(here and here.item)
             panel.overlay(
                 window,
-                viewer.view_waiting(panel),
-                viewer.problem(panel),
+                viewer._view_waiting(panel),
+                viewer._problem(panel),
                 viewer.guides,
                 here,
             )
         timeline(
             panels,
             window,
-            viewer.picked_interval,
+            viewer._picked_interval,
             viewer.range,
             self.pointer,
             hovered,
@@ -785,7 +785,7 @@ class Controls(ImguiWindow):
             end = tuple(imgui.get_io().mouse_pos)
             probe.trial = probe.inside(start, end)
             probe.box(start, end)
-            self.viewer.focused = probe
+            self.viewer._focused = probe
         if not imgui.is_mouse_down(0):
             kept, probe.trial, self._box = probe.trial, None, None
             if kept is not None:
@@ -808,7 +808,7 @@ class Controls(ImguiWindow):
             # macOS turns the wheel sideways while Shift is held.
             self._resize_marks(panel, up or sideways, io.key_shift)
         elif abs(across) > abs(along):
-            width = viewer.pixels if panel is None else panel.subplot.viewport.rect[2]
+            width = viewer._pixels if panel is None else panel.subplot.viewport.rect[2]
             viewer._pan(viewer.center + self._swipe * sideways * viewer.span / max(1, width))
         elif up:
             viewer._zoom(2 ** (-up / 4), t)
@@ -823,7 +823,7 @@ class Controls(ImguiWindow):
         )
         start, stop = sorted(ends)
         viewer.range = (start, stop) if start < stop else None
-        viewer.focused = panel
+        viewer._focused = panel
 
     def _fit(self, view, hover):
         """Frame the interval under a double-click, or fit the picture or the traces."""
@@ -864,7 +864,7 @@ class Controls(ImguiWindow):
 
     def focus(self, view):
         """Let the keys act on a view, and an open inspector tell about it if it can."""
-        self.viewer.focused = view
+        self.viewer._focused = view
         if self.inspector.view is not None and self.viewer._on_screen(view):
             self.inspector.open(view)
 

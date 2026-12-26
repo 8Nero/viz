@@ -73,7 +73,7 @@ def test_a_name_moves_its_view_without_seeking_or_moving_hidden_views():
         v.hide("b")
         draw(v)
         a, _, c, d = v.panels
-        window, reads = v.window, log_reads(v)
+        window, reads = v._window, log_reads(v)
         below = spot(d, 0.5, 0.95)
         hold(v, a, below)
         strike(v, "Escape")
@@ -85,7 +85,7 @@ def test_a_name_moves_its_view_without_seeking_or_moving_hidden_views():
         assert v.time_panels[0] is a and a.subplot.viewport.rect[1] == 0
         (x, _, width, _), beside = a.subplot.viewport.rect, c.subplot.viewport.rect
         assert x == 0 and beside[0] == width + 1
-        assert v.window == window and v.time_panels.count(a) == 1
+        assert v._window == window and v.time_panels.count(a) == 1
         v.show("b")
         draw(v)
         assert v.views["b"].visible and set(reads) <= {"a", "b", "c", "d"}
@@ -168,7 +168,7 @@ def test_borders_and_maximize_keep_time_and_reset_brings_back_the_layout(widgets
         v.hide("hidden")
         draw(v)
         a, b, hidden, trials = v.panels
-        window, loaded = v.window, a.primary.data
+        window, loaded = v._window, a.primary.data
         reads = log_reads(v)
         original, thin = b.subplot.frame.rect[1], trials.subplot.viewport.rect[3]
         for cancel in (True, False):
@@ -186,12 +186,12 @@ def test_borders_and_maximize_keep_time_and_reset_brings_back_the_layout(widgets
         menu(v, widgets, icons.ICON_FA_COMPRESS)
         assert v.time_panels == [a, b, trials] and not hidden.visible
         assert trials.subplot.viewport.rect[3] == thin
-        assert v.window == window and a.primary.data is loaded and not reads
+        assert v._window == window and a.primary.data is loaded and not reads
         v.reset_layout()
         draw(v)
         assert v.time_panels == [a, b, hidden, trials]
         assert b.subplot.frame.rect[1] < original
-        assert v.window == window and reads == ["hidden"]
+        assert v._window == window and reads == ["hidden"]
 
 
 @pytest.mark.parametrize("mode", ["shared", "independent"])
@@ -274,7 +274,7 @@ def test_widgets_use_the_palette_and_tooltips_have_room(monkeypatch):
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_quiet_words_are_readable_on_every_menu_surface(theme):
-    from viz.theme import mesh_colors, palette, rgba
+    from viz.style.theme import mesh_colors, palette, rgba
 
     colors = palette(theme)
     surfaces = colors.surface, colors.raised, colors.hover
@@ -587,7 +587,7 @@ def test_a_drag_from_the_first_column_of_the_window_pans_without_a_warning(recwa
 
 
 def test_shortcuts_wait_while_a_field_or_a_list_has_the_keyboard(widgets):
-    from viz.controls import KEYS
+    from viz.interface.controls import KEYS
 
     count = 14  # enough rows and fields for a search field
     frame = nap.TsdFrame(
@@ -602,7 +602,7 @@ def test_shortcuts_wait_while_a_field_or_a_list_has_the_keyboard(widgets):
 
         def state():
             look = v.guides, v.theme, v.controls.find.opened, signals.scale.gain
-            clock = v.window, v.playing, v.speed, v.loop
+            clock = v._window, v.playing, v.speed, v.loop
             return *clock, *look, v.selected, v.controls.inspector.view
 
         before = state()
@@ -651,7 +651,7 @@ def test_alt_scroll_sizes_what_lies_under_the_pointer_without_zooming():
         v.set_heatmap("Image")
         draw(v)
         traces, image, units, laps, _ = v.panels
-        window, reads = v.window, log_reads(v)
+        window, reads = v._window, log_reads(v)
         low, high = image.paint.limits
 
         scroll(v, traces, 1, "Alt")
@@ -669,7 +669,7 @@ def test_alt_scroll_sizes_what_lies_under_the_pointer_without_zooming():
         scroll(v, traces, -1, "Alt", "Shift")
         assert traces.marks.width < 1
         scroll(v, laps, 1, "Alt")  # a band has no height of its own
-        assert v.window == window and not reads
+        assert v._window == window and not reads
         scroll(v, laps, 1)
         assert v.span < 10
 

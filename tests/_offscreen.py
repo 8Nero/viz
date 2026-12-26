@@ -151,7 +151,7 @@ def draw(viewer):
         # ImGui can change the window or view after scheduling.
         if (
             not viewer.loader.busy
-            and viewer.loader.loaded == viewer.window
+            and viewer.loader.loaded == viewer._window
             and viewer._requests().keys() <= viewer.loader.results.keys()
         ):
             return

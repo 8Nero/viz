@@ -4,8 +4,8 @@ import numpy as np
 import pynapple as nap
 import pytest
 
-from viz.reductions import Window, adds_up, read_heatmap, read_trace, stack
-from viz.scales import column_axis
+from viz.data.reductions import Window, adds_up, read_heatmap, read_trace, stack
+from viz.style.scales import column_axis
 
 
 class Disk:

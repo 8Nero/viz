@@ -4,7 +4,7 @@ from functools import partial
 
 from imgui_bundle import imgui
 
-from .code import source
+from ..code import source
 
 
 class Menus:

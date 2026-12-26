@@ -29,7 +29,7 @@ from tests._offscreen import (
     sweep,
     told,
 )
-from viz.timestamps import Timestamps
+from viz.data.timestamps import Timestamps
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -91,7 +91,7 @@ def test_the_ruler_tells_the_time_of_the_cursor_the_pointer_and_a_range(session)
 
 
 def test_a_drag_on_the_ruler_moves_the_cursor_in_a_window_that_holds_still(session):
-    v, pixel = session, session.window.pixel
+    v, pixel = session, session._window.pixel
     (x, y), (end, _) = on_ruler(v, 47), on_ruler(v, 53)
     drag(v, y, x)
     assert v.time == pytest.approx(47, abs=pixel) and v.center == 50
@@ -265,7 +265,7 @@ def test_l_loops_the_pinned_interval_before_one_of_another_set(session):
     assert v.loop == (40, 60)
     strike(v, "l", "l")
     strike(v, "Escape")  # and of the selected interval
-    assert v.picked_interval is None
+    assert v._picked_interval is None
     v.hide("rest")
     v.pin("rest")
     strike(v, "l", "l")
@@ -285,7 +285,7 @@ def test_a_click_in_a_row_goes_to_what_is_next_to_it_and_selects_it(session):
     press(v, on_session(v, "speed", 50))  # a row that cannot tell what is selected
     assert v.focused is v.views["units"]
     press(v, on_session(v, "laps", 80))
-    assert v.picked_interval == (70, 90) and v.time == pytest.approx(80, abs=0.1)
+    assert v._picked_interval == (70, 90) and v.time == pytest.approx(80, abs=0.1)
     x, y = on_session(v, "speed", 10)
     drag(v, y, x, x + 30, on_session(v, "speed", 33)[0])
     assert v.time == v.center == pytest.approx(33, abs=0.1)
@@ -297,7 +297,7 @@ def test_rows_that_share_the_bar_answer_each_for_itself(session):
     x, y = on_session(v, None, 45)
     for above, bounds in (5, (40, 60)), (-5, (30, 50)):
         press(v, (x, y - above))
-        assert v.picked_interval == bounds and v.time == pytest.approx(45, abs=0.1)
+        assert v._picked_interval == bounds and v.time == pytest.approx(45, abs=0.1)
 
 
 def test_a_row_shows_hides_and_places_its_view(session, widgets):
@@ -345,7 +345,7 @@ def test_the_session_brings_the_other_views_back_when_one_fills_the_window(sessi
 
 def test_a_hidden_view_and_an_empty_window_tell_how_to_go_on(session):
     v = session
-    v.focused = v.views["laps"]
+    v._focused = v.views["laps"]
     v.hide("laps")
     draw(v)
     for key in "i", "f":
@@ -453,9 +453,9 @@ def test_a_late_view_says_so_with_a_line_along_its_top(session, monkeypatch):
         row = np.asarray(v.figure.canvas.draw())[top + 1, left : left + width, :3]
         return (abs(row.astype(int) - ink) < 3).all(axis=1).sum()
 
-    monkeypatch.setattr("viz.overlays.perf_counter", lambda: 0.8)
+    monkeypatch.setattr("viz.style.overlays.perf_counter", lambda: 0.8)
     assert not lines() and "reading" not in told(v, "speed")
-    monkeypatch.setattr(v, "view_waiting", lambda view: 0.5)
+    monkeypatch.setattr(v, "_view_waiting", lambda view: 0.5)
     v.figure.canvas.draw()
     width = v.views["speed"].subplot.viewport.rect[2]
     assert lines() == pytest.approx(0.24 * width, abs=3)
@@ -465,7 +465,7 @@ def test_a_late_view_says_so_with_a_line_along_its_top(session, monkeypatch):
 
 def test_a_name_says_what_it_is_for_once_the_pointer_rests_on_it(session, monkeypatch):
     v, now, tips = session, [100.0], []
-    monkeypatch.setattr("viz.legends.perf_counter", lambda: now[0])
+    monkeypatch.setattr("viz.views.legends.perf_counter", lambda: now[0])
     monkeypatch.setattr(imgui, "set_tooltip", tips.append)
     left, top, *_ = v.views["speed"].subplot.viewport.rect
     point(v, left + 20, top + 14)
@@ -526,14 +526,18 @@ def test_pointing_at_a_row_of_the_session_does_not_shorten_its_name(monkeypatch)
     given = dict(zip(names, (laps, frame, nap.Tsd(t, np.sin(t)))))
     with open_viewer(given, center=50, span=10) as v:
         strike(v, "d")
-        said, fit = [], viz.timeline.fit
-        monkeypatch.setattr(viz.timeline, "fit", lambda *a: said.append(fit(*a)) or said[-1])
+        said, fit = [], viz.interface.timeline.fit
+        monkeypatch.setattr(
+            viz.interface.timeline, "fit", lambda *a: said.append(fit(*a)) or said[-1]
+        )
         for i, name in enumerate(names):
-            point(v, 40, v.controls.timeline.top + 6 + viz.timeline.ROW * (i + 0.5))
+            point(v, 40, v.controls.timeline.top + 6 + viz.interface.timeline.ROW * (i + 0.5))
             draw(v)
             assert name in said[-6:], said
         assert "Tsd" in said[-6:]  # a short name leaves room for the type
         lane = v.controls.timeline
-        point(v, lane._x(20), lane.top + 6 + viz.timeline.ROW / 2)  # on the first interval
+        point(
+            v, lane._x(20), lane.top + 6 + viz.interface.timeline.ROW / 2
+        )  # on the first interval
         draw(v)
         assert names[0] in said[-6:], said

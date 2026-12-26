@@ -7,12 +7,12 @@ from typing import NamedTuple
 import numpy as np
 from imgui_bundle import imgui
 
-from .coloring import TIME
-from .overlays import PLATE, corner
+from ..style.coloring import TIME
+from ..style.overlays import PLATE, corner
+from ..style.scales import grouped, lasting, within
+from ..style.theme import u32
+from ..style.widgets import FONT_SIZE, ICON, NAME, SHORT_LIST, text_width, typeset
 from .panel import LOW
-from .scales import grouped, lasting, within
-from .theme import u32
-from .widgets import FONT_SIZE, ICON, NAME, SHORT_LIST, text_width, typeset
 
 MIN_HEIGHT = 112  # a lower plot of intervals has no room for its colors
 TOOLS_WIDTH = 2 * ICON[0] + 10
@@ -154,7 +154,7 @@ class Legends:
                 told = self._number(panel, layer, values[0])
             ink = c.text if layer.color is None else layer.color
         else:
-            window, ink = self.viewer.window, c.text
+            window, ink = self.viewer._window, c.text
             i = layer.active(window.time) if window.in_view else None
             colors, groups = layer.key(i), layer.track.groups
             told = [Run(groups.names[layer.data.codes[i]])] if i is not None and groups else ()

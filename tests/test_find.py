@@ -106,10 +106,10 @@ def test_opening_the_list_ends_a_drag():
             send(v, "pointer_down", x=600, y=100, button=1, buttons=(1,), modifiers=held)
             send(v, "pointer_move", x=640, y=100, button=0, buttons=(1,), modifiers=held)
             assert bool(v.range) == bool(held)
-            window = v.window
+            window = v._window
             v.controls.find.open()
             send(v, "pointer_move", x=800, y=100, button=0, buttons=(1,), modifiers=held)
-            assert v.window == window and v.range is None and v.controls.find.opened
+            assert v._window == window and v.range is None and v.controls.find.opened
             send(v, "pointer_up", x=800, y=100, button=1, buttons=(), modifiers=held)
             for key in held:
                 send(v, "key_up", key=key)
@@ -132,7 +132,7 @@ def test_a_search_in_large_data_tells_how_many_rows_it_leaves_out():
 
 
 def test_the_empty_list_has_every_key_that_does_something_now(widgets, mp4_path):
-    from viz.controls import KEYS
+    from viz.interface.controls import KEYS
 
     camera = viz.Video(mp4_path, t=[10, 11])
     with open_viewer(session() | {"camera": camera}) as v:
@@ -158,7 +158,7 @@ def test_the_empty_list_has_every_key_that_does_something_now(widgets, mp4_path)
 
 
 def test_every_line_of_the_empty_list_fits(monkeypatch):
-    from viz import find
+    from viz.interface import find
 
     probe = viz.Probe("probe", tuple(range(6)), [(0, 20 * i) for i in range(6)])
     objects = session()
@@ -224,12 +224,12 @@ def test_actions_without_a_key_are_in_the_list(widgets):
 def test_the_plots_get_neither_the_keys_nor_the_pointer_of_the_list(widgets):
     with open_viewer(session(), center=20, span=4) as v:
         draw(v)
-        before = v.window, v.speed, v.loop, v.selected
+        before = v._window, v.speed, v.loop, v.selected
         search(v, "l [ ")
         press(v, "End")
         press(v, "Home")
         point(v, 100, 300)
-        assert (v.window, v.speed, v.loop, v.selected) == before and v.controls.pointer is None
+        assert (v._window, v.speed, v.loop, v.selected) == before and v.controls.pointer is None
         press(v, "Escape")
         corner_menu(v, widgets, v.views["laps"])
         press(v, "/", "/")

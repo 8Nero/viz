@@ -9,7 +9,7 @@ import pandas as pd
 import pynapple as nap
 from pandas.api.types import is_scalar, is_string_dtype
 
-from .scales import TURNS, grouped, number
+from ..style.scales import TURNS, grouped, number
 
 IDS = {"id", "index", "uuid", "number"}
 ANGLES = {"angle", "phase", "heading", "direction", "orientation", "azimuth", "theta", "phi"}

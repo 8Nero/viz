@@ -10,8 +10,8 @@ from typing import NamedTuple
 
 import numpy as np
 
-from .coloring import AUTOMATIC, ONE
-from .colormaps import color_name, hex_color
+from .style.coloring import AUTOMATIC, ONE
+from .style.colormaps import color_name, hex_color
 
 
 class Unwritable(ValueError):

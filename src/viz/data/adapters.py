@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pynapple as nap
 
+from ..style.scales import short_names
 from .fields import Field, fields_of
 from .reductions import (
     BLOCK_VALUES,
@@ -22,7 +23,6 @@ from .reductions import (
     support_breaks,
     values_for,
 )
-from .scales import short_names
 
 FEW_LABELS = 12  # that a field can have to label intervals without being asked for
 FINE = 4  # columns per pixel in which each unit draws one event of a crowded window

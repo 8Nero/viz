@@ -13,7 +13,7 @@ import pytest
 import viz
 from tests._offscreen import draw, open_viewer
 from viz import cli
-from viz.blueprint import read_probe
+from viz.data.blueprint import read_probe
 
 T = np.arange(0, 3, 0.01)
 RATE, CHANNELS = 100.0, 6
@@ -349,9 +349,11 @@ def test_a_subject_reads_a_session_when_asked(project, monkeypatch):
     file(project, "behav", ses="ses-10").mkdir(parents=True)
     SPEED.save(file(project, "behav/data-speed.npz"))
     read = []
-    original = viz.blueprint.load_session
+    original = viz.data.blueprint.load_session
     monkeypatch.setattr(
-        viz.blueprint, "load_session", lambda *a, **k: read.append(a[2]) or original(*a, **k)
+        viz.data.blueprint,
+        "load_session",
+        lambda *a, **k: read.append(a[2]) or original(*a, **k),
     )
     subject = viz.load_subject(project, 7)
     assert list(subject) == ["02", "10"] and len(subject) == 2

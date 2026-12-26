@@ -16,8 +16,8 @@ from tests._offscreen import (
     rgb,
     told,
 )
-from viz import overlays
-from viz.theme import u32
+from viz.style import overlays
+from viz.style.theme import u32
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -36,7 +36,7 @@ def test_cursor_stands_out_on_an_image_and_hides_no_spike_event_or_short_band():
         v.add_layer("image", source="pulse")
         v.show("pulse")
         draw(v)
-        x = v.pixels // 2
+        x = v._pixels // 2
         columns = [x - 3, x - 1, x, x + 2, x + 4]
         frame = np.asarray(v.figure.canvas.draw())[:, columns, :3].max(axis=2)
 
@@ -90,7 +90,7 @@ def test_switch_guides_in_place_and_leave_time_to_the_ruler(labels):
         draw(v)
         assert v.guides == "bars"
         rects = [p.subplot.viewport.rect for p in v.panels]
-        window, reads = v.window, log_reads(v)
+        window, reads = v._window, log_reads(v)
         v.controls.switch_axes()
         draw(v)
         assert v.guides == "axes"
@@ -107,7 +107,7 @@ def test_switch_guides_in_place_and_leave_time_to_the_ruler(labels):
         v.controls.switch_axes()
         assert v.guides == "none"
         assert rects == [p.subplot.viewport.rect for p in v.panels]
-        assert v.window == window and not reads
+        assert v._window == window and not reads
 
 
 def test_units_are_display_labels_only():
@@ -277,7 +277,7 @@ def test_the_cursor_passes_behind_a_long_name():
     with open_viewer({name: nap.Tsd(t=t, d=np.sin(t))}, center=5, span=8) as v:
         draw(v)
         _, y = map(round, overlays.corner(v.panels[0]))
-        line = np.asarray(v.figure.canvas.draw())[:, v.pixels // 2, :3].astype(int)
+        line = np.asarray(v.figure.canvas.draw())[:, v._pixels // 2, :3].astype(int)
         cursor = (abs(line - rgb(v.palette.bright)) < 20).all(axis=1)
         assert cursor[y + 40 : y + 100].all()
         assert cursor[y : y + 14].mean() < 0.3  # nothing but a letter of the name

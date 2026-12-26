@@ -17,8 +17,8 @@ from tests._offscreen import (
     rgb,
     told,
 )
-from viz.adapters import StateReader
-from viz.theme import palette, rgba
+from viz.data.adapters import StateReader
+from viz.style.theme import palette, rgba
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -876,7 +876,7 @@ def test_a_frame_of_probabilities_opens_in_the_form_that_suits_its_columns():
         v.set_columns("many", names[9:3:-1])
         v.set_areas("many")
         v.set_color("many", {"state 5": "red"})
-        many, window = v.views["many"], v.window
+        many, window = v.views["many"], v._window
         for choose, form in (
             (v.set_heatmap, "Image"),
             (v.set_traces, "Traces"),
@@ -885,7 +885,7 @@ def test_a_frame_of_probabilities_opens_in_the_form_that_suits_its_columns():
             choose("many")
             draw(v)
             assert many.view_type == form and list(many.labels) == names[9:3:-1]
-        assert v.window == window
+        assert v._window == window
         np.testing.assert_array_equal(table(v, "many")[5], [1, 0, 0, 1])
 
 

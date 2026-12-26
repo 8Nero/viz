@@ -7,10 +7,10 @@ import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
-from .coloring import ONE
+from ..style.coloring import ONE
+from ..style.scales import counted, grouped
+from ..style.widgets import NAME, SHORT_LIST, fit, text_width
 from .pickers import Item, search, used_colors
-from .scales import counted, grouped
-from .widgets import NAME, SHORT_LIST, fit, text_width
 
 LINE = 21  # height of a field
 ROW = 23  # and of a row of the table

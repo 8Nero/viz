@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from viz.adapters import ReadKey
-from viz.loader import WindowLoader
-from viz.reductions import Window
+from viz.data.adapters import ReadKey
+from viz.data.loader import WindowLoader
+from viz.data.reductions import Window
 
 KEYS = {
     "window": ReadKey(1, "window"),
@@ -64,7 +64,7 @@ def loader():
 @pytest.fixture
 def now(monkeypatch):
     now = [100.0]
-    monkeypatch.setattr("viz.loader.perf_counter", lambda: now[0])
+    monkeypatch.setattr("viz.data.loader.perf_counter", lambda: now[0])
     return now
 
 

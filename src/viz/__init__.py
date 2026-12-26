@@ -3,10 +3,10 @@
 # Before fastplotlib, also in scripts that import it next, so that macOS loads one GLFW library.
 import imgui_bundle  # noqa: F401
 
-from .blueprint import load_session, load_subject
-from .inputs import Areas, Image, Intervals, Path, Raster, Traces
-from .probe import Probe
-from .video import Video
+from .data.blueprint import load_session, load_subject
+from .data.inputs import Areas, Image, Intervals, Path, Raster, Traces
+from .data.probe import Probe
+from .data.video import Video
 from .viewer import Viewer, run, show
 
 __all__ = [

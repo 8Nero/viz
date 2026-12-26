@@ -4,10 +4,10 @@ import numpy as np
 import pynapple as nap
 import pytest
 
-from viz.adapters import Track
-from viz.reductions import Window
-from viz.rows import arrange, arrange_units
-from viz.scales import Axis
+from viz.data.adapters import Track
+from viz.data.reductions import Window
+from viz.style.scales import Axis
+from viz.views.rows import arrange, arrange_units
 
 
 @pytest.mark.parametrize("shown", [[0, 1, 2], [2, 0], [1], [2, 1, 0], []])

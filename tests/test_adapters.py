@@ -4,7 +4,7 @@ import numpy as np
 import pynapple as nap
 import pytest
 
-from viz.adapters import (
+from viz.data.adapters import (
     StateReader,
     Track,
     interval_window,
@@ -13,8 +13,8 @@ from viz.adapters import (
     spike_window,
     values_at,
 )
-from viz.reductions import Window, read_heatmap, read_trace
-from viz.scales import TraceScale
+from viz.data.reductions import Window, read_heatmap, read_trace
+from viz.style.scales import TraceScale
 
 
 def test_interval_overlap_clipping_and_metadata():
@@ -395,7 +395,7 @@ def test_native_cells_clip_to_support_and_read_only_selected_columns():
 
 
 def test_heatmap_bins_are_fixed_finite_and_include_partial_edges(monkeypatch):
-    monkeypatch.setattr("viz.reductions.BLOCK_VALUES", 4)  # split a bin between blocks
+    monkeypatch.setattr("viz.data.reductions.BLOCK_VALUES", 4)  # split a bin between blocks
     frame = nap.TsdFrame(
         t=[0, 0.1, 0.15, 0.5, 0.5, 0.8, 1, 1.05, 1.6],
         d=[

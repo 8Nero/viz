@@ -26,10 +26,10 @@ from tests._offscreen import (
     strike,
     write,
 )
-from viz.adapters import StateReader
-from viz.coloring import AUTOMATIC, EACH, ONE, TIME, VALUE
-from viz.overlays import corner
-from viz.theme import palette, rgba
+from viz.data.adapters import StateReader
+from viz.style.coloring import AUTOMATIC, EACH, ONE, TIME, VALUE
+from viz.style.overlays import corner
+from viz.style.theme import palette, rgba
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -212,7 +212,7 @@ def test_a_color_list_previews_in_the_plot_until_a_click_keeps_it(widgets):
     with open_viewer({"units": raster()}, center=1, span=2) as v:
         panel = v.panels[0]
         inspect(v, widgets, "units")
-        reads, window, before = log_reads(v), v.window, ticks(panel)
+        reads, window, before = log_reads(v), v._window, ticks(panel)
         menu(v, widgets, "source")
         hover(v, widgets["region"])
         assert panel.paint.by == "region" and not panel.rules
@@ -230,7 +230,7 @@ def test_a_color_list_previews_in_the_plot_until_a_click_keeps_it(widgets):
         assert panel.paint.map.name == "bright" and not panel.rules["rows"].maps
         strike(v, "Enter")
         assert panel.rules["rows"].maps == {"region": "bright"} and panel.preview is None
-        assert not reads and v.window == window
+        assert not reads and v._window == window
 
 
 def test_a_preview_ends_with_its_list(widgets):
@@ -252,14 +252,14 @@ def test_a_preview_ends_with_its_list(widgets):
                 not v.controls.pickers.open and panel.preview is None and panel.paint.by == by
             )
 
-        window = v.window
+        window = v._window
         for key in ("Escape", "Tab"):
             look()
             strike(v, key)
             assert over()
         look()
         drag(v, 300, 600)  # a click beside the list
-        assert over() and v.window.center == window.center and v.selected is None
+        assert over() and v._window.center == window.center and v.selected is None
         look()
         v.inspect("speed")
         assert over()
@@ -309,7 +309,7 @@ def test_a_path_keeps_its_limits_while_a_list_points_at_another_trace(widgets):
 
 def test_the_arrows_pass_over_headings_and_go_on_from_the_pointer(widgets):
     with open_viewer({"units": raster()}, center=1, span=2) as v:
-        panel, window = v.panels[0], v.window
+        panel, window = v.panels[0], v._window
         v.set_color("units", by="depth")
         inspect(v, widgets, "units")
         menu(v, widgets, "color")
@@ -500,7 +500,7 @@ def test_limits_follow_a_drag_until_a_double_click_frees_them(widgets):
         panel = v.panels[0]
         v.set_color("units", by="depth")
         inspect(v, widgets, "units")
-        reads, window = log_reads(v), v.window
+        reads, window = log_reads(v), v._window
         menu(v, widgets, "color")
         assert panel.paint.limits == (0, 500)
         drag_limit(v, widgets, "limit0", 10, 90)  # 160 pixels are the whole range
@@ -514,7 +514,7 @@ def test_limits_follow_a_drag_until_a_double_click_frees_them(widgets):
         assert panel.paint.limits == (250, 468.75) and v.controls.pickers.open
         double_click(v, widgets["limit1"])
         assert panel.paint.limits == (0, 500) and not panel.rules["rows"].limits
-        assert not reads and v.window == window
+        assert not reads and v._window == window
         write(v, "twilight")
         strike(v, "Enter")
         refresh(v, widgets)
@@ -578,7 +578,7 @@ def test_one_color_comes_from_a_swatch_the_field_a_name_or_a_code(widgets):
         panel = v.panels[0]
         automatic = panel.paint.color
         inspect(v, widgets, "licks")
-        reads, window = log_reads(v), v.window
+        reads, window = log_reads(v), v._window
 
         def kept():
             """The color of the rule and of every tick, once the field has closed."""
@@ -619,7 +619,7 @@ def test_one_color_comes_from_a_swatch_the_field_a_name_or_a_code(widgets):
         hover(v, widgets["auto"])
         assert panel.paint.color == automatic
         click(v, widgets["auto"])
-        assert kept() is None and not reads and v.window == window
+        assert kept() is None and not reads and v._window == window
 
 
 def test_a_drag_over_the_colors_keeps_the_last_one_even_beside_them(widgets):
@@ -854,7 +854,7 @@ def test_the_color_key_in_each_corner_opens_the_maps_of_its_own_plot(widgets):
         v.set_color("regions", by="region")
         v.set_color("speed", by="value")
         draw(v)
-        reads, window = log_reads(v), v.window
+        reads, window = log_reads(v), v._window
         for view in v.panels:
             point(v, *middle(color_key(view)))
             click(v, color_key(view))
@@ -864,7 +864,7 @@ def test_the_color_key_in_each_corner_opens_the_maps_of_its_own_plot(widgets):
             by, name = view.paint.by, view.paint.map.name
             strike(v, "Enter")
             assert view.rules[view.look].maps[by] == name and view.preview is None
-        assert not reads and v.window == window
+        assert not reads and v._window == window
 
 
 def test_a_second_list_ends_the_preview_of_the_first(widgets):
@@ -893,7 +893,7 @@ def test_a_second_list_ends_the_preview_of_the_first(widgets):
 
 def test_a_double_click_on_a_line_does_not_reach_the_plot_below(widgets):
     with open_viewer({"units": raster()}, center=1, span=2) as v:
-        panel, window = v.panels[0], v.window
+        panel, window = v.panels[0], v._window
         v.set_color("units", by="depth")
         draw(v)
         point(v, *middle(color_key(panel)))
@@ -903,7 +903,7 @@ def test_a_double_click_on_a_line_does_not_reach_the_plot_below(widgets):
         click(v, line)
         assert panel.rules["rows"].maps and not v.controls.pickers.open
         click(v, line)
-        assert v.window == window
+        assert v._window == window
 
 
 def test_the_key_of_stacked_states_opens_a_list_as_wide_as_any(widgets):

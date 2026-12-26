@@ -14,7 +14,7 @@ from asyncvideo import vr_async
 
 from tests._offscreen import FakeReader
 from viz import Video
-from viz.video import Decoder, _threaded
+from viz.data.video import Decoder, _threaded
 
 
 def test_video_uses_presentation_times_and_hides_outside_coverage(mp4_path):
