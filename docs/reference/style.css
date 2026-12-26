@@ -1,0 +1,4 @@
+/* A property has no arguments, so its signature only repeats its name. */
+.doc-attribute > .doc-signature {
+  display: none;
+}

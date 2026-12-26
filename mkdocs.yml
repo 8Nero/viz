@@ -1,0 +1,65 @@
+# Read by Zensical, the successor of Material for MkDocs. Build with
+# uv run --only-group docs zensical build --strict
+site_name: viz
+site_description: Linked Pynapple time series, intervals and video in one figure
+site_url: https://8nero.github.io/viz/
+repo_url: https://github.com/8Nero/viz
+repo_name: 8Nero/viz
+
+nav:
+  - Home: index.md
+  - Guide: viewer.md
+  - API reference:
+      - Open a session: reference/index.md
+      - Inputs: reference/inputs.md
+      - The viewer: reference/viewer.md
+
+# Pages keep their names, so that pictures in HTML have the same path here and on GitHub.
+use_directory_urls: false
+watch: [src]
+extra_css: [reference/style.css]
+
+theme:
+  name: material
+  font: false
+  features: [navigation.tabs, content.code.copy, toc.follow]
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: black
+      accent: blue
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: blue
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search
+  - mkdocstrings:
+      default_handler: python
+      handlers:
+        python:
+          paths: [src] # read, never imported, so the build needs no GPU
+          options:
+            heading_level: 3
+            show_root_heading: true
+            show_root_full_path: false
+            show_symbol_type_heading: true
+            show_source: false
+            merge_init_into_class: true # the arguments of a dataclass
+            show_bases: false
+            show_if_no_docstring: false
+            separate_signature: true
+            line_length: 72
+            members_order: source

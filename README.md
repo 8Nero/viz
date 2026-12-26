@@ -47,4 +47,4 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-The [viewer guide](docs/viewer.md) explains the [controls](docs/viewer.md#controls), [settings beside the data](docs/viewer.md#settings-beside-the-data), [layouts](docs/viewer.md#arrange-the-views), [colors](docs/viewer.md#colors) and the [Python API](docs/viewer.md#python-api).
+The [viewer guide](docs/viewer.md) explains the [controls](docs/viewer.md#controls), [settings beside the data](docs/viewer.md#settings-beside-the-data), [layouts](docs/viewer.md#arrange-the-views) and [colors](docs/viewer.md#colors). The [API reference](https://8nero.github.io/viz/reference/viewer.html) lists every call.

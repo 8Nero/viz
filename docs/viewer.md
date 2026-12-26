@@ -1,6 +1,6 @@
 # Viewer guide
 
-Start with [local setup](../README.md#run-locally), try a [synthetic example](../examples/README.md) or [open a gallery recording](../tests/data/README.md).
+Start with [local setup](https://github.com/8Nero/viz/blob/main/README.md#run-locally), try a [synthetic example](https://github.com/8Nero/viz/blob/main/examples/README.md) or [open a gallery recording](https://github.com/8Nero/viz/blob/main/tests/data/README.md).
 
 ## Show a session
 
@@ -346,7 +346,7 @@ Use unique integer or string contact IDs across the whole probe. Match the ID ty
 
 ![A probe with four shanks beside the LFP traces and the raster, each shank in its own shade of blue. The contact of the selected unit is white.](images/linked-probe.png)
 
-Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `inspect` and layouts take that name. It must differ from the names of the inputs. In the [four-shank example](../examples/linked_probe.py), 384 channels are stored in shuffled order. Both views use shank colors and depth order to show the same traveling burst.
+Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `inspect` and layouts take that name. It must differ from the names of the inputs. In the [four-shank example](https://github.com/8Nero/viz/blob/main/examples/linked_probe.py), 384 channels are stored in shuffled order. Both views use shank colors and depth order to show the same traveling burst.
 
 - **Drag a box** to keep its contacts in every view that follows. **Esc** cancels the box. An empty one or a double-click brings all contacts back.
 - **Click the number at the tip of a shank** to keep only that shank. Shift-click adds or drops it. A second click brings all back.
@@ -537,7 +537,7 @@ viewer = viz.show({"camera": video}, center=frame_times[0], span=10)
 
 Omit `connections` for points alone. The viewer ignores extra columns such as likelihoods. Keep a row for every frame and use `NaN` for missing coordinates. A missing or out-of-image point hides just that point and its attached lines. While seeking, the overlay follows the displayed frame, even when decoding trails the cursor.
 
-Open the inspector of the video to switch **Points** and **Links** independently, as `viewer.show_pose` does, or to color a body part. Click the video, then press **←** and **→** to step through its frames. `uv run --locked proto.py dlc` opens the [DLC recording](../tests/data/README.md#restore-the-data) of the picture.
+Open the inspector of the video to switch **Points** and **Links** independently, as `viewer.show_pose` does, or to color a body part. Click the video, then press **←** and **→** to step through its frames. `uv run --locked proto.py dlc` opens the [DLC recording](https://github.com/8Nero/viz/blob/main/tests/data/README.md#restore-the-data) of the picture.
 
 ## Python API
 
@@ -551,34 +551,7 @@ viewer.seek(trials.start[0])
 viewer.play(speed=0.5)
 ```
 
-| Viewer API | Effect |
-|---|---|
-| `time`, `speed` | Read or assign the cursor time and the playback speed. |
-| `center`, `span` | Read or assign the middle of the window and the visible seconds. A new `center` takes the cursor along. A new `span` keeps the cursor in place, or the middle if the cursor is out of view. |
-| `seek(time, span=None)` | Move the cursor. Without a `span` the window stays while the cursor is inside of it. Else it comes along. |
-| `jump(time, span=None)`, `back()` | Seek and remember the present view, then return to it like **Backspace**. |
-| `frame(start, stop)` | Show a range with 15% of room on each side and remember the present view. A cursor outside of the range moves to its start. |
-| `play(speed=1.0)`, `pause()`, `playing` | Play, pause, or read whether it plays. |
-| `loop` | Read or assign the start and end of the loop. `None` clears it. |
-| `range` | Start and end of the measured time, or `None`. Setting it takes the place of a selection. |
-| `reset()`, `reset_style()` | Pause, clear the loop, restore the opening window and refit all views. Leave all colors, sizes and ranges to viz again. |
-| `show(name)`, `hide(name)`, `maximize(name=None)` | Show, hide or fill the window with a view. |
-| `set_layout(layout=None)`, `reset_layout()` | [Arrange the views](#arrange-the-views), or return to the opening layout. |
-| `pin(*names)` | Keep up to three inputs [in the bar](#the-session). |
-| `inspect(name=None)`, `show_fields(name, *fields)` | Open the [inspector](#the-inspector) and choose what it tells. |
-| `code(selection=False)` | The look of the figure or the selected data [as Python](#copy-as-python). |
-| `add_layer`, `remove_layer`, `set_layer_visible`, `select_interval`, `shade` | Place inputs [on top of others](#layers) and shade the views at the times of an interval set. |
-| `set_color`, `set_marks` | Choose [colors](#colors) and [sizes](#sizes-and-shapes). |
-| `set_traces`, `set_heatmap`, `set_areas`, `set_state_space` | Draw a frame as traces, an [image](#images), [areas](#probabilities) or a [path](#paths). |
-| `set_columns`, `sort_by`, `set_scale` | Choose, [order and scale](#scale-and-row-order) the rows. |
-| `refit(name)` | Fit a video or path, the amplitude of traces or the colors of an image to what is visible. |
-| `group_intervals`, `set_category_visible`, `show_categories`, `show_lengths` | [Label and filter](#interval-labels-and-lengths) intervals. |
-| `select_contacts`, `selected_contacts` | Choose the contacts of a [probe](#shared-probes). |
-| `show_pose(name, points=True, links=True)` | Show or hide the body parts of a video and the links between them. |
-| `theme`, `guides` | Read or assign the theme and the [guides](#guides). |
-| `frame_indices` | Read zero-based frame indices by camera. Pending or unavailable frames have value `None`. |
-| `figure`, `error` | Access the fastplotlib figure, or read why drawing or a visible source failed. `error` is `None` while nothing has failed, and after a seek or pause until the next read is done. On macOS, import viz before fastplotlib. |
-| `close()`, `quit()` | Close immediately or after the current frame. Use `quit()` inside draw callbacks. |
+The [API reference](reference/viewer.md) lists every call by topic. It is built from the docstrings, so it always matches the code.
 
 ## How views share time
 
@@ -610,9 +583,9 @@ flowchart TB
 
 ### Window reads and reuse
 
-The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. It resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs. [rows.py](../src/viz/views/rows.py) holds these mappings, with an example.
+The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. It resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs. [rows.py](https://github.com/8Nero/viz/blob/main/src/viz/views/rows.py) holds these mappings, with an example.
 
-The [viewer](../src/viz/viewer.py) snapshots the readers for visible layers. The [loader](../src/viz/data/loader.py) sends them to a single worker. Each result carries the window used to calculate its coordinates. The render thread applies results only to placements that still match the request. If an upload fails partway through, the viewer clears the partial plots, hides a video that has only part of its frame, and reads both again on the next seek.
+The [viewer](https://github.com/8Nero/viz/blob/main/src/viz/viewer.py) snapshots the readers for visible layers. The [loader](https://github.com/8Nero/viz/blob/main/src/viz/data/loader.py) sends them to a single worker. Each result carries the window used to calculate its coordinates. The render thread applies results only to placements that still match the request. If an upload fails partway through, the viewer clears the partial plots, hides a video that has only part of its frame, and reads both again on the next seek.
 
 Placements with the same source and view settings share one result and keep separate graphics. Each read depends on the window, on the cursor or on both, and a result stays until what it depends on changes. So a cursor that moves in a still window reads only the frames, the current point and trail of a path, and the values of an image at the cursor. Reordering, resizing or recoloring loaded layers reuses the current window, and so does the inspector. Only a path reads again when its colors start or stop following another trace. Pointing uses the loaded samples. **←** and **→** search the loaded spikes of a unit first. If the next one lies beyond the window, the worker queries the original unit. A newer seek cancels the step.
 
@@ -629,7 +602,7 @@ Placements with the same source and view settings share one result and keep sepa
 
 Each camera opens one [asyncvideo](https://pypi.org/project/asyncvideo/) reader process on first use. The reader checks the frame count against the supplied timestamps. Within coverage, `t.searchsorted(time, side="right") - 1` selects the last frame at or before the cursor. Outside the first and last recorded timestamps the image is hidden.
 
-Version 0.1.2 has no decoder thread setting, so [video.py](../src/viz/data/video.py) enables multithreaded decoding when opening a movie. This helps large movies follow a drag and costs about 60 to 170 MB of extra memory per open movie, or several hundred MB for 4K.
+Version 0.1.2 has no decoder thread setting, so [video.py](https://github.com/8Nero/viz/blob/main/src/viz/data/video.py) enables multithreaded decoding when opening a movie. This helps large movies follow a drag and costs about 60 to 170 MB of extra memory per open movie, or several hundred MB for 4K.
 
 - **Play.** The worker requests changed frames together, then slices the time plots. If a previous frame is still decoding, the worker waits for the requested frame before advancing playback. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue. The window holds still until the cursor gets to its usual place, between 20 and 80% of the width, and then moves along until the end of the data.
 - **Scrub.** The plots move immediately, keeping loaded samples at their true times. A newer seek stops the worker from waiting for frames, and from reducing a window more than twice as long as the new one. Completed results still appear as you drag. Outside playback the signals of a seek never wait for a frame, and the first window appears before the movies open.
@@ -639,7 +612,7 @@ Version 0.1.2 has no decoder thread setting, so [video.py](../src/viz/data/video
 - **Rest.** fastplotlib redraws an ImGui figure on every tick. After one second with no input, playback or pending read, the figure drops from 60 to 20 frames per second. Any input restores the full rate, so the first frame after a rest can be up to 50 ms late. While the window is covered or the display sleeps, playback goes on without drawing.
 - **Close.** The worker releases every reader after any in-flight work exits. No decode or process join runs on the render thread.
 
-Videos with a limited range, such as those of IBL and DLC, use native YUV planes. The full-range head-direction video uses RGB conversion on the worker because fastplotlib 0.7 assumes limited range for YUV. See [recording preparation and timing](../tests/data/README.md#timing-and-provenance) for the video conversions and frame clocks.
+Videos with a limited range, such as those of IBL and DLC, use native YUV planes. The full-range head-direction video uses RGB conversion on the worker because fastplotlib 0.7 assumes limited range for YUV. See [recording preparation and timing](https://github.com/8Nero/viz/blob/main/tests/data/README.md#timing-and-provenance) for the video conversions and frame clocks.
 
 ## Testing
 
@@ -647,10 +620,12 @@ Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run 
 
 | Tests | Requirements |
 |---|---|
-| `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_row_order.py tests/test_scales.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps and decoding. |
-| `tests/test_gallery.py` | Offscreen WGPU adapter and [local recordings](../tests/data/README.md). Missing sessions skip individually. |
+| `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_docs.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_row_order.py tests/test_scales.py tests/test_structure.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps, decoding, the API reference and the folders. |
+| `tests/test_gallery.py` | Offscreen WGPU adapter and [local recordings](https://github.com/8Nero/viz/blob/main/tests/data/README.md). Missing sessions skip individually. |
 | All other tests | Offscreen WGPU adapter and synthetic inputs. |
 
-The [offscreen fixture](../tests/conftest.py) selects the backend before fastplotlib loads and fails on logged drawing or input errors. Use [`open_viewer` and `draw`](../tests/_offscreen.py) to close figures reliably and wait for the requested window. `viewer.figure.canvas.draw()` includes ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
+The [offscreen fixture](https://github.com/8Nero/viz/blob/main/tests/conftest.py) selects the backend before fastplotlib loads and fails on logged drawing or input errors. Use [`open_viewer` and `draw`](https://github.com/8Nero/viz/blob/main/tests/_offscreen.py) to close figures reliably and wait for the requested window. `viewer.figure.canvas.draw()` includes ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
+
+`uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
 
 For a desktop check, run `uv run --locked examples/quickstart.py`. Click the name **units** and rest the pointer on a few color maps. Drag a number and the border of the inspector. Drag **crossings** by its name above the raster and **speed** onto the raster. Open the session with **D**, click in its rows and drag the ruler. Check that pointing at a row shows its name and scale, that a sideways swipe moves the window with your fingers, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from its row in the session. Copy a selected unit with **Cmd C** and paste it into an editor. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.

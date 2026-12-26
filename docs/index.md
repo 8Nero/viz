@@ -1,0 +1,12 @@
+# viz
+
+Explore Pynapple signals, events, intervals and timestamped videos in one fastplotlib Figure. All time plots follow one cursor in seconds.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="images/viewer-light.png">
+  <img src="images/viewer-dark.png" alt="A figure-eight path above a speed trace with colored bands, six stacked signals, spikes of twelve units and single events, all at one cursor">
+</picture>
+
+- The [README](https://github.com/8Nero/viz/blob/main/README.md) tells how to install viz and open a first session.
+- The [viewer guide](viewer.md) explains the controls, layouts, colors and kinds of views.
+- The API reference lists every public call: [open a session](reference/index.md), [inputs](reference/inputs.md) and [the viewer](reference/viewer.md).
