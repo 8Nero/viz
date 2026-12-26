@@ -9,9 +9,9 @@ from imgui_bundle import imgui
 
 from .coloring import TIME
 from .overlays import PLATE, corner
+from .panel import LOW
 from .scales import grouped, lasting, within
 from .theme import u32
-from .views import LOW
 from .widgets import FONT_SIZE, ICON, NAME, SHORT_LIST, text_width, typeset
 
 MIN_HEIGHT = 112  # a lower plot of intervals has no room for its colors

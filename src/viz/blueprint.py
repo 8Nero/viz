@@ -33,9 +33,10 @@ def load_session(project, sub, ses, *, allow_pickle=False):
     """
     subject = _pick(trees(project), "sub", sub)
     session = _pick(subject, "ses", ses)
-    problems, found = {}, {}
+    problems, files = {}, {}
     for folder in session:
-        found |= _read(folder, allow_pickle, problems)
+        files |= _read(folder, allow_pickle, problems)
+    found = _qualify(files)
     _pair_movies(found, problems)
     probes = {}
     for name, probe, contacts, lfp in _recordings(subject, _value(session[0]), problems):
@@ -65,8 +66,10 @@ class Subject(Mapping):
     """Sessions that are read on demand. They do not share a clock, so show one at a time."""
 
     def __init__(self, project, sub, allow_pickle):
-        self.project, self.allow_pickle = project, allow_pickle
-        folders = _pick(trees(project), "sub", sub)
+        # Sessions are read later, perhaps after a change of the working directory.
+        self.project = Path(project).expanduser().absolute()
+        self.allow_pickle = allow_pickle
+        folders = _pick(trees(self.project), "sub", sub)
         self.sub = _value(folders[0])
         self._sessions = dict.fromkeys(level(folders, "ses"))
 
@@ -105,12 +108,17 @@ def trees(project):
 
 
 def level(parents, key):
-    """The folders of subjects or sessions by value, each with those of the same value."""
-    found = defaultdict(list)
+    """The folders of subjects or sessions by value, in the order of their parents.
+
+    Folders that differ only in leading zeros go together, by the value of the first.
+    """
+    found, values = defaultdict(list), {}
     for parent in parents:
-        for path in parent.glob(f"{key}-*"):
+        for path in sorted(parent.glob(f"{key}-*")):
             if path.is_dir():
-                found[_value(path)].append(path)
+                value = _value(path)
+                same = int(value) if value.isdecimal() else value
+                found[values.setdefault(same, value)].append(path)
     return dict(sorted(found.items()))
 
 
@@ -140,9 +148,12 @@ def _pick(parents, key, wanted):
 
 
 def _read(session, allow_pickle, problems):
-    """What the files one folder below a session hold, by name. A movie is only its path yet."""
+    """What the files one folder below a session hold, by folder and name.
+
+    A movie is only its path yet.
+    """
     known = {pair for path in (session.parent, session) for pair in path.name.split("_")}
-    named = defaultdict(list)
+    found, sources = {}, {}
     for path in sorted(session.glob("*/*")):
         file = path.relative_to(session)
         if not path.is_file() or any(part.startswith(".") for part in file.parts):
@@ -152,18 +163,32 @@ def _read(session, allow_pickle, problems):
                 try:
                     if item is not path:
                         Track(name, item)  # says why viz cannot draw it
-                    named[name].append((file, item))
                 except (TypeError, ValueError) as exc:
                     problems[f"{name} in {file}"] = _reason(exc)
+                else:
+                    key = str(file.parent), name
+                    found.setdefault(key, item)
+                    sources.setdefault(key, []).append(str(file))
         except Exception as exc:  # a damaged file can fail in any way
             problems[str(file)] = _reason(exc)
+    for (folder, name), files in sources.items():
+        if len(files) > 1:
+            both = " and ".join(files)
+            raise ValueError(f"Two things in {session} are called {folder}/{name}: {both}")
+    return found
+
+
+def _qualify(files):
+    """What was read from all trees by name, with the folder in front if several share it."""
+    named = defaultdict(list)
+    for (folder, name), item in files.items():
+        named[name].append((folder, item))
     found = {}
     for name, items in named.items():
-        for file, item in items:
-            full = name if len(items) == 1 else f"{file.parent}/{name}"
+        for folder, item in items:
+            full = name if len(items) == 1 else f"{folder}/{name}"
             if full in found:
-                files = " and ".join(str(file) for file, _ in items)
-                raise ValueError(f"Two things in {session} are called {full}: {files}")
+                raise ValueError(f"Two things in the session are called {full}")
             found[full] = item
     return found
 
@@ -205,7 +230,10 @@ def _pair_movies(found, problems):
     for name, path in list(found.items()):
         if not isinstance(path, Path):
             continue
-        times, pose = (found.get(f"{name}_{what}") for what in ("times", "poses"))
+        # If another folder has times or a pose of this name too, take those beside the movie.
+        beside = [f"{name}_{what}" for what in ("times", "poses")]
+        beside = [key if key in found else f"{path.parent.name}/{key}" for key in beside]
+        times, pose = map(found.get, beside)
         try:
             if times is None and pose is None:
                 raise ValueError(f"Save its frame times as {path.stem}_data-times.npz")
@@ -214,8 +242,8 @@ def _pair_movies(found, problems):
             problems[f"{path.parent.name}/{path.name}"] = _reason(exc)
             del found[name]
         else:
-            for what in ("times", "poses"):
-                found.pop(f"{name}_{what}", None)
+            for key in beside:
+                found.pop(key, None)
 
 
 def _recordings(subject, ses, problems):

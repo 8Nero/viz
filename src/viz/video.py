@@ -34,7 +34,7 @@ class Video:
     _pose_reader: PoseReader | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
-        path = Path(self.path).expanduser()
+        path = Path(self.path).expanduser().absolute()  # it is opened later
         if not path.is_file():
             raise FileNotFoundError(path)
         times = np.asarray(getattr(self.t, "t", self.t), dtype=np.float64)

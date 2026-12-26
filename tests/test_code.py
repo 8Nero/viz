@@ -145,6 +145,65 @@ def test_the_code_of_a_look_brings_the_same_picture_back(change):
         assert abs(np.subtract(*pictures)).max() <= 2
 
 
+def _text_after_a_scale(v):
+    """The inspector keeps the wish for a scale while the rows follow a text."""
+    panel = v.views["units"]
+    v.sort_by("units", "peak_contact", scale=True)
+    panel.sort_by("region", panel.descending, panel.scaled)
+    assert panel.scaled and panel.axis is None
+
+
+def _uneven_after_a_scale(v):
+    v.set_heatmap("uneven", columns=[1, 2, 3], scale=True)
+    v.set_columns("uneven")
+    assert v.views["uneven"].axis is None
+
+
+def _line_without_room(v):
+    """A line that was hidden over an image waits until the image has a scale again."""
+    v.set_heatmap("power", scale=True)
+    v.add_layer("power", source="speed")
+    v.set_layer_visible("power", "speed", False)
+    v.set_heatmap("power", scale=False)
+    assert "speed" in v.views["power"].layers
+
+
+def _hidden_line(v):
+    v.set_heatmap("power", scale=True)
+    v.add_layer("power", source="speed")
+    v.set_layer_visible("power", "speed", False)
+
+
+@pytest.mark.parametrize(
+    "change", [_text_after_a_scale, _uneven_after_a_scale, _line_without_room, _hidden_line]
+)
+def test_the_code_leaves_out_what_a_look_only_remembers(change):
+    wave = np.sin(T[:, None] * np.arange(1, 5))
+    given = {
+        "units": session()["units"],
+        "uneven": nap.TsdFrame(T, wave, columns=[1, 2, 3, 50]),
+        "power": nap.TsdFrame(T, wave, columns=[10, 20, 30, 40]),
+        "speed": nap.Tsd(T, np.cos(T)),
+    }
+    with open_viewer(given, center=8) as one, open_viewer(given, center=8) as other:
+        draw(one)
+        draw(other)
+        change(one)
+        draw(one)
+        run(one.code(), other, given)
+        draw(other)
+        assert other.code() == one.code()
+        for name, view in one.views.items():
+            assert np.array_equal(view.order, other.views[name].order)
+            layers = [
+                {q.name: q.visible for q in v.views[name].time_layers} for v in (one, other)
+            ]
+            assert layers[0] == layers[1]
+        draw(one)
+        pictures = (np.asarray(v.figure.canvas.draw()).astype(int) for v in (one, other))
+        assert abs(np.subtract(*pictures)).max() <= 2
+
+
 def test_a_comment_tells_what_no_call_can_say():
     with open_viewer(session()) as v:
         draw(v)
@@ -207,6 +266,25 @@ def test_the_code_of_a_selection_is_the_data_that_was_selected():
         assert np.array_equal(selected().d, given[ODD].d[:, 6])
         v.range = 3.25, 4.5
         assert selected().values.tolist() == [[3.25, 4.5]]
+
+
+def test_a_copied_seek_keeps_the_frame(rgb_camera):
+    session = {"cam": viz.Video(rgb_camera[0], np.arange(3) / 30)}
+    with open_viewer(session) as v:
+        for index, time in enumerate(session["cam"].t):
+            v.seek(time, 0.1)
+            text = v.code(selection=True)
+            v.seek(0, 1)
+            eval(text, {"viewer": v})
+            draw(v)
+            assert v.time == time and v.frame_indices["cam"] == index
+
+
+def test_a_copied_range_is_exact():
+    with open_viewer({"x": nap.Tsd(T, T)}) as v:
+        v.range = 1 / 3, 2 / 3
+        copied = eval(v.code(selection=True), {"nap": nap})
+        assert copied.values.tolist() == [[1 / 3, 2 / 3]]
 
 
 def test_copying_reaches_the_clipboard_and_tells_what_it_took(widgets, monkeypatch):

@@ -35,6 +35,13 @@ def test_video_uses_presentation_times_and_hides_outside_coverage(mp4_path):
             Video(mp4_path, t=bad_times)
 
 
+def test_a_video_keeps_its_file_after_a_change_of_directory(mp4_path, tmp_path, monkeypatch):
+    monkeypatch.chdir(mp4_path.parent)
+    movie = Video(mp4_path.name, t=[0, 1])
+    monkeypatch.chdir(tmp_path.parent)
+    assert movie.path == mp4_path
+
+
 def _note_threads(**kwargs):
     """Stand in for asyncvideo's reader process, and leave a note beside the movie."""
     from asyncvideo import VideoHandler, _vr_process

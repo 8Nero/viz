@@ -17,7 +17,7 @@ from .widgets import FONT_SIZE, fit, text_width
 
 DEPTH = "y_um"  # what the colors follow without rows to take them from
 LARGEST = 12  # pixels of a contact where there is room
-SHARES = 0.2, 0.95  # opacity of a contact left out and of a kept one
+SHARES = 0.2, 0.95  # opacity of a contact that is off and of one with rows on show
 COLUMN = 3  # µm across within which contacts at different depths lie in one column
 # Pixels that a shank goes on above its highest contact, below its lowest one, and to its tip.
 TOP, SHOULDER, TIP = 12, 10, 26
@@ -311,16 +311,18 @@ class ProbeView(View):
             outline = [point[::down] for point in (*outline, (low, neck))]
             draw.add_convex_poly_filled(outline, u32(colors.raised))
             draw.add_polyline(outline, u32(colors.rail), 1.0, imgui.ImDrawFlags_.closed)
-        kept = (self.link.selected if self.trial is None else self.trial).astype(int)
-        share = np.array(SHARES, np.float32)[kept][:, None]
+        # Contacts that the step skips are off, just as those that are left out.
+        lit = self.link.lit if self.trial is None else self.link.lit_by(self.trial)
+        lit = lit.astype(int)
+        share = np.array(SHARES, np.float32)[lit][:, None]
         inks = pack(share * self.paint.table + (1 - share) * rgba([colors.raised]))
         half = np.array([at.wide, at.high]) / 2
         middles = np.column_stack((at.x, at.y))
         lows, highs = (middles - half).tolist(), (middles + half).tolist()
         small = min(at.wide, at.high)
         rounding = 2 if small > 6 else 1 if small >= 4 else 0
-        # Where they are so dense that they overlap, the kept ones stay in view.
-        for i in np.argsort(kept, kind="stable").tolist():
+        # Where they are so dense that they overlap, the lit ones stay in view.
+        for i in np.argsort(lit, kind="stable").tolist():
             draw.add_rect_filled(lows[i], highs[i], inks[i], rounding)
         self._scale(draw, at)
         if len(at.shanks) > 1:

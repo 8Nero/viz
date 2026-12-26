@@ -93,11 +93,12 @@ def source(viewer, view, index=None):
 def selection(viewer):
     """What is selected, or else where the cursor is."""
     if viewer.range is not None:
-        return f"nap.IntervalSet{_write(tuple(round(t, 9) for t in viewer.range))}"
+        return f"nap.IntervalSet{_write(tuple(map(float, viewer.range)))}"
     view = viewer.selected
     if view is not None and viewer._in_sight(view) and view.told is not None:
         return source(viewer, view, view.told)
-    return _call("seek", round(viewer.time, 9), round(viewer.span, 9))
+    # In full, since a rounded time can lie just before the frame that is on screen.
+    return _call("seek", float(viewer.time), float(viewer.span))
 
 
 # The look.
@@ -263,8 +264,8 @@ def _drawn(viewer, panel):
         return _call("set_state_space", name, *columns, **_path(viewer, panel))
     if drawn == "image":
         options = {} if panel.statistic == "mean" else {"statistic": panel.statistic}
-        if panel.scaled is not None:
-            options["scale"] = panel.scaled
+        if panel.scale_choice is not None:
+            options["scale"] = panel.scale_choice
         return _call("set_heatmap", name, **options)
     return _call("set_areas" if drawn == "areas" else "set_traces", name)
 
@@ -273,7 +274,7 @@ def _order(panel):
     """The order of the rows, even while a scale or a path has no use for it."""
     options = {} if panel.descending is None else {"descending": panel.descending}
     ordered = options or panel.sort_field is not None
-    if ordered and panel.track.is_group and panel.scaled:
+    if ordered and panel.track.is_group and panel.scale_choice:
         options["scale"] = True
     return _call("sort_by", panel.name, panel.sort_field, **options)
 
@@ -309,11 +310,12 @@ def _epochs(viewer, panel, wanted):
 
 def _layout(viewer):
     layout = viewer.layout
-    # A look without room for a layer keeps it for the others, but no call puts it there.
+    # A look without room for a layer keeps it for the others, but no call puts it there or
+    # hides it.
+    layers_on = {p.name: p.time_layers for p in viewer.panels if p.state is None}
     over = {
-        p.name: [layer.name for layer in p.time_layers if layer is not p.primary]
-        for p in viewer.panels
-        if p.state is None
+        name: [layer.name for layer in layers if layer is not viewer.views[name].primary]
+        for name, layers in layers_on.items()
     }
     placed = () if layout.automatic else layout.shown
     if layout.automatic:
@@ -323,9 +325,9 @@ def _layout(viewer):
     for name, tops in over.items():
         if name not in placed:
             yield from (_call("add_layer", name, source=top) for top in tops)
-        for top, layer in viewer.views[name].layers.items():
+        for layer in layers_on[name]:
             if not layer.visible:
-                yield _call("set_layer_visible", name, top, False)
+                yield _call("set_layer_visible", name, layer.name, False)
     for name in over:
         chosen = viewer.views[name].selected
         if chosen in [track.name for track in viewer.views[name].jump_targets]:

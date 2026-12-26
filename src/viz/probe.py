@@ -148,6 +148,10 @@ class ProbeSelection:
         """The contacts with rows on show: those of a frame that follows, else all selected."""
         return self.sampled if self.frames & self.targets else self.selected
 
+    def lit_by(self, selected):
+        """The contacts that would have rows on show after such a selection."""
+        return self.sample(selected) if self.frames & self.targets else selected
+
     def site(self, view, row):
         """The contact behind a row of a view, by its name. In the probe's own a row is one."""
         if view == self.probe.name or row is None:
@@ -179,14 +183,19 @@ class ProbeSelection:
         if not targets <= self.contacts.keys():
             raise ValueError(f"Choose panels attached to {self.probe.name}")
         self.selected, self.step, self.targets = selected, step, targets
-        # One stride per shank, anchored to its lowest selected physical row.
         # Units always follow the entire selection, including skipped LFP rows.
-        self.sampled = selected.copy()
-        if step > 1:
-            for indices in self.shanks.values():
-                rows = self.rows[indices[selected[indices]]]
-                if len(rows):
-                    self.sampled[indices] &= (self.rows[indices] - rows.min()) % step == 0
+        self.sampled = self.sample(selected)
+
+    def sample(self, selected):
+        """One stride per shank, anchored to its lowest selected physical row."""
+        if self.step == 1:
+            return selected
+        sampled = selected.copy()
+        for indices in self.shanks.values():
+            rows = self.rows[indices[selected[indices]]]
+            if len(rows):
+                sampled[indices] &= (self.rows[indices] - rows.min()) % self.step == 0
+        return sampled
 
     def source_rows(self, name):
         mask = self.sampled if name in self.frames else self.selected

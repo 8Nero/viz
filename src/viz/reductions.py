@@ -457,10 +457,11 @@ def _native_cells(frame, window, first, stop):
     step = near.mean()
     tolerance = max(step * 1e-6, 2 * np.spacing(abs(window.center)))
     if np.any(abs(near - step) > tolerance):
-        # A recorded clock jitters and can drop frames. The median step ignores both.
-        usual = steps[np.isfinite(steps)]
+        # A recorded clock jitters and can drop frames. The median step ignores both. Steps
+        # of zero between samples with one timestamp say nothing about the clock.
+        usual = steps[np.isfinite(steps) & (steps > 0)]
         step = np.median(usual)
-        if np.mean(abs(usual - step) <= step / 2) < 0.5:
+        if np.mean(abs(usual - step) <= step / 2) <= 0.5:
             return None
     lo, hi = window.bounds
     # Neighbors share the midpoint between them. A longer step leaves a gap.

@@ -236,6 +236,16 @@ def test_the_trace_behind_a_path_gives_its_nearest_sample_and_none_in_a_gap():
     assert np.isnan(values_at(alone, times)).all()
 
 
+def test_the_nearest_sample_is_sought_in_the_epoch_of_each_time():
+    support = nap.IntervalSet([0, 1.1], [1, 2.1])
+    trace = nap.Tsd(t=[0, 0.7, 1.11, 2.1], d=[0, 7, 11, 21], time_support=support)
+    # Next to the gap the sample across it is closer, on either side.
+    found = values_at(trace, np.array([0.94, 1.0, 1.05, 1.1]))
+    np.testing.assert_array_equal(found, [7, 7, np.nan, 11])
+    trace = nap.Tsd(t=[0, 0.99, 1.5, 2.1], d=[0, 9, 15, 21], time_support=support)
+    np.testing.assert_array_equal(values_at(trace, np.array([1.1, 1.2])), [15, 15])
+
+
 def test_complex_samples_are_refused_and_their_magnitude_is_drawn():
     wave = nap.TsdFrame(t=np.arange(4), d=np.exp(1j * np.arange(8).reshape(4, 2)))
     with pytest.raises(TypeError, match=r"Power .*np\.abs"):

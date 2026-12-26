@@ -100,7 +100,7 @@ def _ends(values):
 
 
 def values_at(trace, times, read=None):
-    """The nearest sample of a trace at each time, or NaN where the trace has a gap.
+    """The nearest sample in the same epoch at each time, or NaN where the trace has a gap.
 
     `read` takes rows and returns their values, such as a pair of columns.
     """
@@ -112,12 +112,14 @@ def values_at(trace, times, read=None):
     t = trace.t[rows]
     i = t.searchsorted(times)
     left, right = (i - 1).clip(min=0), i.clip(max=len(t) - 1)
-    i = np.where(times - t[left] <= t[right] - times, left, right)
-    values = np.asarray(trace.d[rows] if read is None else read(rows)).astype(float)[i]
     starts, ends = trace.time_support.start, trace.time_support.end
     epochs = starts.searchsorted(times, side="right") - 1
-    same = starts.searchsorted(t[i], side="right") - 1 == epochs
-    values[~same | (epochs < 0) | (times > ends[epochs])] = np.nan
+    own = starts.searchsorted(t, side="right") - 1
+    before, after = own[left] == epochs, own[right] == epochs
+    closer = times - t[left] <= t[right] - times
+    i = np.where(before & (closer | ~after), left, right)
+    values = np.asarray(trace.d[rows] if read is None else read(rows)).astype(float)[i]
+    values[~(before | after) | (epochs < 0) | (times > ends[epochs])] = np.nan
     return values
 
 

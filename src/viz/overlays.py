@@ -78,7 +78,7 @@ def _axis_marks(panel, unit=""):
     """Place on the canvas and label of round values on the scale of the rows or the trace."""
     (top, height), axis = panel.lane, panel.axis
     if axis is None:
-        scale = panel.scale.row(panel.data_order[0])
+        scale = panel.scale.row(panel.rows.loaded[0])
         marks = ticks(scale.center, scale.spacing, height, 40)
         return [(top + height - y, text + unit) for y, text in marks]
     unit = f" {axis.unit}" if axis.unit and axis.turn is None else ""
@@ -174,7 +174,7 @@ def amplitude_bar(draw, panel, row=None):
     left, top, width, height = panel.subplot.viewport.rect
     if row is None and len(panel.labels) > 1 and panel.scale.independent:
         return  # There is no common amplitude across independently fitted channels.
-    scale = panel.scale.row(panel.data_order[0 if row is None else row])
+    scale = panel.scale.row(panel.rows.loaded[0 if row is None else row])
     row_height = panel.row_height
     limit = min(80, 0.3 * height, max(24, 0.75 * row_height))
     if row is None:
@@ -263,7 +263,7 @@ def sample_dots(draw, panel, window, t, row, ink, edge):
     draw.push_clip_rect((left, top), (left + width, top + height))
     for layer, (time, value) in panel.samples_at(t, row).items():
         if panel.has_trace:
-            scale, middle = panel.scale.row(panel.data_order[row]), first + (row + 0.5) * dy
+            scale, middle = panel.scale.row(panel.rows.loaded[row]), first + (row + 0.5) * dy
         else:  # a line over an image
             scale, middle = layer.scale, first + dy / 2
         point = panel.x(time, window), scale.screen_y(value, middle, dy)

@@ -83,7 +83,7 @@ viz 23 2 --window 280 300    # open on 280–300 s
 viz 23 2 --only units speed --project ~/data/my_project
 ```
 
-Files are read from each folder directly inside of the session, in `rawdata` and in `derivatives`. If both have a file of the same name, that of `derivatives` counts. All times of a session are in seconds on one clock.
+Files are read from each folder directly inside of the session, in `rawdata` and in `derivatives`. If both have a file of the same name in the same folder, such as `behav`, that of `derivatives` counts. All times of a session are in seconds on one clock.
 
 ```text
 my_project/
@@ -101,7 +101,7 @@ my_project/
         └── sync_map.npy
 ```
 
-- **Names.** A file is called what its name says beyond the subject, the session and `data-`. These are `camera-top` and `probe-A_units`. Objects in an NWB file keep their own names. If two folders have the same name, both get their folder in front, such as `ephys/events`.
+- **Names.** A file is called what its name says beyond the subject, the session and `data-`. These are `camera-top` and `probe-A_units`. Objects in an NWB file keep their own names. If files in two folders have the same name, in one tree or across both, each gets its folder in front, such as `ephys/events`.
 - **Videos.** A movie needs `_data-times`, `_data-poses` or both beside its own name, in either tree. [Poses](#video-pose-overlays) are in image pixels with one row per frame.
 - **What is left out.** One warning lists files that cannot be read or drawn, with the reason. Files of other kinds are passed over. Pynapple before 0.12 saved text in a way that can run code when it is read. Pass `allow_pickle=True` or `--allow-pickle` for such files if you trust them.
 - **Units.** Those with `nearest_channel`, a column of the recording, or with the fields of a [shared probe](#shared-probes) are linked to the probe in their name, or to the only one. They come as a `viz.Raster`, and `session["probe-A_units"].data` is the `TsGroup`.
@@ -352,8 +352,8 @@ Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `
 - **Click the number at the tip of a shank** to keep only that shank. Shift-click adds or drops it. A second click brings all back.
 - **Click a contact** to select it and its row in the other views, or the first of several units on it. Selecting a channel or a unit marks its contact in turn. Hovering highlights the contact and all of its rows without a click. The selection is dropped once its contact or row is left out.
 - **On its side.** The depth goes along the longer side of the view. Drag the name of the probe to the top or bottom edge of the window, or pass a layout such as `["Probe A", "LFP", "Units"]`, and the probe lies in a [low row](images/probe-on-its-side.png) with its tips at the left.
-- **Colors.** The rows of the first probe are blue, those of the second one ochre, then teal and purple. Colored by **shank** they have shades of that color, from the first shank to the last. A contact has the color of its row in the first view that follows, or of its depth if none does. Bright contacts are kept, also those that **Every** steps over, and faint ones are left out. **Color** in the inspector, or `viewer.set_color("Probe A", by="y_um")`, chooses something else.
-- **Every** in the inspector shows every nth depth row from the lowest selected row on each shank. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.
+- **Colors.** The rows of the first probe are blue, those of the second one ochre, then teal and purple. Colored by **shank** they have shades of that color, from the first shank to the last. A contact has the color of its row in the first view that follows, or of its depth if none does. Bright contacts have rows on show. Faint ones are left out, or skipped by **Every**. **Color** in the inspector, or `viewer.set_color("Probe A", by="y_um")`, chooses something else.
+- **Every** in the inspector shows every nth depth row from the lowest selected row on each shank. The contacts in between turn faint as long as a frame follows the probe. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.
 - **Views that follow it** lists the linked views. Turn one off to keep its current rows. Hiding a channel by hand turns it off too, while the units go on following.
 - A view without any rows left stays in place and stops its data reads. Paths keep their X and Y columns.
 
@@ -441,7 +441,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 ```
 
 - **Columns.** The eyes in the table hide columns when the rows get too small. In Python, pass original labels to `viewer.set_columns(name, columns)`. The first label goes at the top. Restore all columns with `viewer.set_columns(name)`. The table tells duplicate labels apart by position. Python selections require unambiguous labels.
-- **Cells** center on regular timestamps, meet halfway between neighbors and stop at support boundaries. A clock counts as regular when at least half of the time steps in and around the window are within half a step of their median, and a longer step leaves a gap. When samples are closer than a pixel or timestamps are irregular, each pixel-width bin covers a fixed interval of session time. The first and last bins use only samples inside the window. Duplicate timestamps contribute separately. Empty bins and channels with no finite values in a bin reveal the background. Zero has a color.
+- **Cells** center on regular timestamps, meet halfway between neighbors and stop at support boundaries. A clock counts as regular when more than half of the time steps in and around the window are within half a step of their median, not counting repeated timestamps, and a longer step leaves a gap. When samples are closer than a pixel or timestamps are irregular, each pixel-width bin covers a fixed interval of session time. The first and last bins use only samples inside the window. Duplicate timestamps contribute separately. Empty bins and channels with no finite values in a bin reveal the background. Zero has a color.
 - **Mean** averages finite samples per channel in each bin. Choose **RMS** or pass `statistic="rms"` for the root mean square when opposite signs would cancel. A single sample then shows its magnitude.
 - **Range.** The first finite window sets one range for all rows. It holds during playback, seeks and changes of the map. Drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors) for a fixed one. Mean and RMS keep separate ranges. `viewer.refit(name)` and a reset fit the visible values again.
 
@@ -610,9 +610,9 @@ flowchart TB
 
 ### Window reads and reuse
 
-The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. It resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs.
+The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. It resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs. [rows.py](../src/viz/rows.py) holds these mappings, with an example.
 
-The [viewer](../src/viz/viewer.py) snapshots the readers for visible layers. The [loader](../src/viz/loader.py) sends them to a single worker. Each result carries the window used to calculate its coordinates. The render thread applies results only to placements that still match the request. If an upload fails partway through, the viewer clears the partial plots and reads the window again on the next seek.
+The [viewer](../src/viz/viewer.py) snapshots the readers for visible layers. The [loader](../src/viz/loader.py) sends them to a single worker. Each result carries the window used to calculate its coordinates. The render thread applies results only to placements that still match the request. If an upload fails partway through, the viewer clears the partial plots, hides a video that has only part of its frame, and reads both again on the next seek.
 
 Placements with the same source and view settings share one result and keep separate graphics. Each read depends on the window, on the cursor or on both, and a result stays until what it depends on changes. So a cursor that moves in a still window reads only the frames, the current point and trail of a path, and the values of an image at the cursor. Reordering, resizing or recoloring loaded layers reuses the current window, and so does the inspector. Only a path reads again when its colors start or stop following another trace. Pointing uses the loaded samples. **←** and **→** search the loaded spikes of a unit first. If the next one lies beyond the window, the worker queries the original unit. A newer seek cancels the step.
 
@@ -647,7 +647,7 @@ Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run 
 
 | Tests | Requirements |
 |---|---|
-| `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_fields.py tests/test_layout.py tests/test_scales.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the layout, color maps, metadata, timestamps and decoding. |
+| `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_row_order.py tests/test_scales.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps and decoding. |
 | `tests/test_gallery.py` | Offscreen WGPU adapter and [local recordings](../tests/data/README.md). Missing sessions skip individually. |
 | All other tests | Offscreen WGPU adapter and synthetic inputs. |
 

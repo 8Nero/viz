@@ -476,6 +476,25 @@ def test_three_samples_at_one_time_leave_the_cells_around_them_whole():
         assert data.times is not None and (data.pixels >= 0).mean() > 0.99
 
 
+@pytest.mark.parametrize("statistic", ["mean", "rms"])
+def test_pairs_of_samples_and_a_dropped_one_keep_the_image(statistic):
+    frame = nap.TsdFrame(t=[0, 0, 1, 1, 3, 3, 4, 4], d=-np.arange(8.0)[:, None])
+    with open_viewer({"q": frame}, center=2, span=4) as v:
+        v.set_heatmap("q", statistic=statistic)
+        draw(v)
+        layer = v.views["q"].primary
+        data, alpha = layer.data, np.asarray(layer.graphic.data[:])[0, :, 3]
+        at = v.window.bounds[0] + (np.arange(len(data.pixels)) + 0.5) * v.window.pixel
+        shown = data.pixels >= 0
+        np.testing.assert_array_equal(shown, (at < 1.5) | ((at > 2.5) & (at < 4)))
+        np.testing.assert_array_equal(alpha > 0, shown)
+        # Each of two samples at one time has the half of the cell on its side.
+        sign = 1 if statistic == "rms" else -1
+        for time, value in (0.75, 2), (1.25, 3), (2.75, 4), (3.25, 5):
+            cell = data.pixels[abs(at - time).argmin()]
+            assert data.values[cell, 0] == sign * value
+
+
 def test_sparse_bins_only_color_observed_pixels_after_resize():
     frame = nap.TsdFrame(
         t=[0.0027, 0.1001, 0.1001, 0.5051, 0.7911, 1.0002],

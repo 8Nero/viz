@@ -34,7 +34,7 @@ from tests._offscreen import (
     write,
 )
 from viz.fields import Field
-from viz.views import Panel
+from viz.panel import Panel
 from viz.widgets import Widgets
 
 pytestmark = pytest.mark.usefixtures("offscreen")

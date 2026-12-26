@@ -1,0 +1,911 @@
+"""An input over time or as a path: its layers, the rows on show and their range and scale."""
+
+import math
+
+import numpy as np
+from imgui_bundle import imgui
+
+from . import overlays
+from .coloring import AUTOMATIC, EACH, ONE, VALUE, Paint, ValueColors, check_paint
+from .fields import first_fields
+from .layers import AreaLayer, BandLayer, EventLayer, HeatmapLayer, TintLayer, TraceLayer
+from .rows import arrange, arrange_units
+from .scales import TURNS, TraceScale, column_axis, field_axis, increasing, within
+from .state_space import StateSpace
+from .theme import u32, veil
+from .views import GRACE, Hover, View
+
+HEAD, FOOT = 28, 4  # pixels that rows leave free for the name of their view, and below
+LOW = 100  # a lower view cannot spare them
+REACH = 6  # pixels from an event or the end of an interval within which it is meant
+
+
+class Panel(View):
+    """Keep source identities and placements when changing views."""
+
+    def __init__(self, subplot, track, colors, unit, slot, link=None):
+        self.track = track
+        self.link = link  # the selection on the probe that its rows belong to
+        self.labels = track.labels
+        self.rows = arrange(track.row_order(None), len(track.labels))
+        self.columns = track.column_indices(None) if track.is_frame else None
+        self.column_set = frozenset(self.columns or ())
+        self.sort_field = None
+        self.descending = None  # whether the highest is on top. None leaves it to viz
+        self.unit = unit  # of the values, or of the scale that shares of one are spread along
+        # A unit that the plot takes over from a layer says nothing about its own values.
+        self.turn = None if track.shares else TURNS.get(unit)
+        # Shares of a few states, and not of the steps along a scale.
+        self.states = track.shares and column_axis(track.labels, unit) is None
+        self.scaled = None  # whether rows lie on their scale. None leaves it to viz
+        self.axis = self.scale_option = None  # the scale in use, and the one that could be
+        self.scale = TraceScale()
+        self.values = ValueColors(*self.value_kind)  # for a single trace, wherever it is drawn
+        self.shade_kind = None, None  # the same for the trace that colors a path
+        self.layers = {}
+        self.tints = {}  # intervals of other views, behind the data
+        self.shades = False  # whether these intervals tint the other time views
+        self.state = None
+        self.path_options = {}
+        self.statistic = "mean"  # of the next image
+        self._limits = {}  # color limits of the statistic that is not on show
+        self.named = True  # whether intervals show their labels, in every plot of intervals
+        self.selected = None
+        self._fitted = []
+        # Pynapple reads the units of a file into a private subclass of TsGroup.
+        names = (cls.__name__ for cls in type(track.source).__mro__)
+        public = next(name for name in names if not name.startswith("_"))
+        super().__init__(subplot, track.name, public, colors)
+        subplot.controller.enabled = False
+        subplot.camera.maintain_aspect = False
+        self._original = self.place(track, slot, self)
+
+    @property
+    def probe_color(self):
+        """The color of its probe, which its rows have until they follow something, or None."""
+        return self.link and self.colors.probes[(self.link.number - 1) % 4]
+
+    @property
+    def value_unit(self):
+        """Use a display fallback without making unknown units constrain overlays."""
+        return "" if self.track.shares else self.unit or "a.u."
+
+    @property
+    def value_kind(self):
+        """What kind of value the color maps get, and the full turn of an angle."""
+        if self.track.shares:
+            return "density", None
+        return ("angle" if self.turn else None), self.turn
+
+    @property
+    def look(self):
+        """The part of the view that has its own choice of colors."""
+        return "path" if self.state else "image" if self.heatmap else "rows"
+
+    def follows(self, look, rule=None):
+        """What the colors of a look follow: a word, a field or the trace along a path."""
+        if (by := (rule or self.rule(look)).by) is not None:
+            return by
+        if look == "image":
+            return VALUE
+        if look == "rows":
+            if self.track.groups is not None:
+                return self.track.groups.name
+            if self.areas or self.states:
+                return EACH
+        return ONE
+
+    def row_paint(self, base, colors, rule=None):
+        """The color of every row or interval, or of the values along a single trace."""
+        rule = rule or self.rule("rows")
+        by = self.follows("rows", rule)
+        field = self.track.fields.get(by)
+        if by == VALUE and field is None:
+            self.values.choose(colors, rule.maps.get(by), rule.limits.get(by), clear=True)
+            return self.values
+        count = len(self.track.labels)
+        if self.track.kind == "intervals":
+            count = len(self.track.source)
+        return Paint(rule, by, count, base, colors, field)
+
+    def color_key(self, key, by, chosen):
+        """Where a color of its own belongs: at a row, or at a label of the field `by`."""
+        field = self.track.fields.get(by)
+        if (
+            self.look == "rows"
+            and field is not None
+            and (chosen or self.track.kind == "intervals")
+        ):
+            return by, field.code_for(key)
+        if self.track.groups is not None:
+            label = self.track.groups.name
+            raise ValueError(
+                f"The labels of {self.name} have no colors now. Pass by={label!r} as well"
+            )
+        if self.look != "rows" or not (self.track.is_frame or self.track.is_group):
+            raise ValueError(f"{self.name} has no rows or labels with a color of their own")
+        return None, self.track.position(key)
+
+    def check_colors(self, look, rule, limits):
+        """Raise ValueError if this rule, with these new limits, cannot color the rows."""
+        if look == "rows":
+            paint = self.row_paint(self.colors.stack, self.colors, rule)
+            check_paint(paint, rule, limits)
+
+    @property
+    def order(self):
+        """The source position of each row on show, from the top."""
+        return self.rows.source
+
+    @property
+    def primary(self):
+        return self.layers[self.name]
+
+    @property
+    def paint(self):
+        """The colors of this look in its own plot."""
+        return (self.state or self.primary).paint
+
+    @property
+    def fields(self):
+        return self.track.fields
+
+    @property
+    def color_fields(self):
+        """The fields that can color the rows of this look, or the intervals."""
+        if self.look != "rows" or self.track.kind == "events" and not self.track.is_group:
+            return {}
+        return {name: field for name, field in self.track.fields.items() if field.plain}
+
+    def _usual_fields(self):
+        fields = self.fields
+        if self.track.unit:  # already next to every value
+            fields = {k: v for k, v in fields.items() if k not in ("unit", "units")}
+        return first_fields(fields, [self.follows("rows"), self.sort_field], self.live_fields)
+
+    @property
+    def live_fields(self):
+        """Facts of the moment: the value of each column at the cursor, and the mean in view."""
+        if not self.track.is_frame or self.state is not None:
+            return ()
+        return ("now", "in view") if self.areas else ("now",)
+
+    def live(self, name, t):
+        """One of these facts for every column at its source position, NaN where unknown."""
+        facts = np.full(len(self.track.labels), np.nan)
+        if name == "now":
+            if (values := self.primary.values_at(t)) is not None:
+                facts[self.order] = values
+        elif (data := self.primary.data) is not None:
+            count = data.valid.sum(axis=0)
+            total = np.where(data.valid, data.values, 0).sum(axis=0)
+            facts[np.sort(self.order)] = np.where(count, total, np.nan) / np.maximum(count, 1)
+        return facts
+
+    def write_live(self, value):
+        """A value with as many decimals as matter for the range of those in view."""
+        data, ends = self.primary.data, None
+        if data is not None and not self.areas:
+            ends = data.limits if self.heatmap else (data.low, data.high)
+        if self.track.shares:  # two decimals, or more if even the highest share is small
+            return within(value, min(1.0, 10 * ends[1]) if ends else 1.0)
+        return within(value, ends[1] - ends[0]) if ends else f"{value:.3g}"
+
+    @property
+    def noun(self):
+        """What one row of the input is."""
+        if self.track.kind == "intervals":
+            return "interval"
+        if self.track.kind == "events":
+            return "unit" if self.track.is_group else "event"
+        if self.track.shares:
+            return "state" if self.states else "bin"
+        return "column"
+
+    @property
+    def count(self):
+        """How many columns, units, events or intervals the input has."""
+        return len(self.track.labels if self.has_rows else self.track.source)
+
+    def row_name(self, i):
+        """The original label or number at a source position."""
+        if self.has_rows:
+            return self.track.row_names[i]
+        return str(self.track.source.index[i] if self.track.kind == "intervals" else i)
+
+    def shows(self, i):
+        """Whether the row or interval at this source position was left in the plot."""
+        if self.track.kind == "intervals":
+            return self.track.interval_visible(i)
+        return self.columns is None or i in self.column_set
+
+    @property
+    def shown_count(self):
+        """How many of them are left in the plot."""
+        if self.track.kind == "intervals":
+            return len(self.track.starts)
+        return self.count if self.columns is None else len(self.columns)
+
+    @property
+    def view_type(self):
+        if self.state is not None:
+            return "Path"
+        if self.primary.fills:
+            return "Image" if self.heatmap else "Areas"
+        return "Traces" if self.track.kind == "trace" else self.track.kind.capitalize()
+
+    @property
+    def sizes(self):
+        """The marks that this look has."""
+        if self.state is not None:
+            return "width", "opacity"
+        if self.primary.fills:
+            return () if self.heatmap else ("opacity",)
+        sizes = {
+            "trace": ("shape", "width", "opacity"),
+            "events": ("height", "width", "opacity"),
+            "intervals": ("opacity",),
+        }
+        return sizes[self.track.kind]
+
+    @property
+    def shares_range(self):
+        """Whether a line on top has the range and the unit of this plot."""
+        return self.track.kind == "trace" and not self.heatmap
+
+    @property
+    def fits(self):
+        """Whether a range, colors or a camera can follow the data, as with a line on events."""
+        lines = any(isinstance(layer, TraceLayer) for layer in self.layers.values())
+        return self.track.kind == "trace" or lines
+
+    @property
+    def can_adjust_gain(self):
+        """A visible line accepts gain even while its first window is loading."""
+        if self.state is not None or self.primary.fills or self.track.kind != "trace":
+            return False
+        return any(isinstance(q, TraceLayer) and q.enabled for q in self.layers.values())
+
+    @property
+    def heatmap(self):
+        return self.primary if isinstance(self.primary, HeatmapLayer) else None
+
+    @property
+    def areas(self):
+        primary = self.layers.get(self.name)  # none yet while the first one asks for its colors
+        return primary if isinstance(primary, AreaLayer) else None
+
+    def place(self, track, slot, owner):
+        """Draw an input here with the colors and sizes of the panel that owns it."""
+        kinds = {"events": EventLayer, "trace": TraceLayer, "intervals": BandLayer}
+        layer = self.layers[track.name] = kinds[track.kind](self, track, owner, slot)
+        return layer
+
+    def detach(self, name):
+        self.layers.pop(name).remove()
+        if self.selected == name:
+            self.selected = None
+
+    def tint(self, owners):
+        """Shade the intervals of these views behind the data, and no others."""
+        names = {owner.name for owner in owners}
+        for name in self.tints.keys() - names:
+            self.tints.pop(name).remove()
+        for owner in owners:
+            if owner.name not in self.tints:
+                self.tints[owner.name] = TintLayer(self, owner.track, owner)
+
+    def x(self, t, window):
+        """Where a session time lies on the canvas while this plot shows a window."""
+        left, _, width, _ = self.subplot.viewport.rect
+        return left + width * (0.5 + (t - window.center) / window.span)
+
+    @property
+    def time_layers(self):
+        """Another line waits over several traces, and over an image without a scale."""
+        primary, one = self.primary, self.track.kind == "events" or len(self.track.labels) == 1
+        room = self.axis is not None if primary.fills else one
+        return tuple(
+            layer
+            for layer in self.layers.values()
+            if room or layer is primary or not isinstance(layer, TraceLayer)
+        )
+
+    @property
+    def graphic(self):
+        return (self.state or self.primary).graphic
+
+    @property
+    def interval_layers(self):
+        """Keep filtered layers available so their categories can be restored."""
+        return tuple(layer for layer in self.layers.values() if isinstance(layer, BandLayer))
+
+    @property
+    def jump_targets(self):
+        return [layer.track for layer in self.interval_layers if layer.enabled]
+
+    @property
+    def interval(self):
+        """Selected visible interval track, defaulting to the first one."""
+        targets = self.jump_targets
+        if not targets:
+            return None
+        return next((track for track in targets if track.name == self.selected), targets[0])
+
+    @property
+    def lanes(self):
+        return max(1, sum(layer.lanes for layer in self.interval_layers))
+
+    @property
+    def strip_step(self):
+        """Fraction of the panel height per strip, capped at five pixels."""
+        return min(5 / max(1, self.subplot.viewport.rect[3]), 0.1 / self.lanes)
+
+    @property
+    def strips(self):
+        """Pixels at the bottom of the plot that interval strips take."""
+        layers = [layer for layer in self.interval_layers if layer.enabled and layer.strip]
+        lanes = max((layer.lane + 1 for layer in layers), default=0)
+        return lanes * self.strip_step * self.subplot.viewport.rect[3]
+
+    def set_theme(self, colors):
+        super().set_theme(colors)
+        if self.state is not None:
+            self.state.set_theme(colors)
+        for layer in (*self.layers.values(), *self.tints.values()):
+            layer.repaint()
+
+    def resize(self):
+        if self.state is not None:
+            self.state.resize()
+
+    def set_visible(self, visible):
+        super().set_visible(visible)
+        self.subplot.controller.enabled = visible and self.state is not None
+
+    @property
+    def path_choice(self):
+        """The settings of the last path, or else the first two columns with a name of their own."""
+        first = zip("xy", (self.track.labels[i] for i in self.track.state_columns))
+        return self.path_options or dict(first)
+
+    def set_state(self, reader, equal_aspect):
+        if self.state is None:
+            self.set_traces()
+            for layer in self.layers.values():
+                layer.clear()
+            self.state = StateSpace(self)
+            self.subplot.controller.enabled = self.visible
+        self.state.configure(reader, equal_aspect)
+
+    def set_traces(self):
+        # Remember only settings. The inactive view releases its graphics and reads.
+        if self.state is not None:
+            self.path_options = self.state.options
+            self.state.remove()
+            self.state = None
+        if self.primary.fills:
+            self.primary.remove()
+            self._original.visible = self.primary.visible
+            self.layers[self.name] = self._original
+            # The theme and the user's choices can have changed in the meantime.
+            self._original.repaint()
+            self._original.resize()
+            self.arrange_rows()
+
+    def cell_reader(self, columns, statistic):
+        """What an image or areas read of these columns."""
+        return self.track.frame_reader(columns, statistic, self.turn)
+
+    def set_cells(self, layer_type, columns, statistic):
+        """Fill the plot with an image or areas. Report any change in the selected rows."""
+        reader = self.cell_reader(columns, statistic)
+        if layer_type is HeatmapLayer and statistic != self.statistic:
+            rule = self.rules.get("image", AUTOMATIC)
+            self._limits[self.statistic] = rule.limits.get(VALUE)
+            self.rules["image"] = rule.with_limits(VALUE, self._limits.get(statistic))
+            self.statistic = statistic
+        cells = self.primary
+        if type(cells) is layer_type:
+            cells.clear()
+            cells.reader = reader
+            cells.refit()
+        else:
+            self.set_traces()
+            self._original.clear()
+            cells = layer_type(self, self.track, self, reader)
+            cells.visible = self._original.visible
+            self.layers[self.name] = cells
+            for layer in self.interval_layers:
+                layer.repaint()
+        cells.repaint()
+        changed = self._update_rows(columns)
+        self.arrange_rows()
+        return changed
+
+    def set_rows(self, columns):
+        """Change the selection while retaining the active view and its settings."""
+        changed = self._update_rows(columns)
+        self.arrange_rows()
+        cells = self.primary
+        if changed and cells.fills:
+            cells.reader = self.cell_reader(columns, cells.statistic)
+        return changed
+
+    def _update_rows(self, columns):
+        """Return whether the source rows changed. A reorder only affects the display."""
+        if columns == self.columns:
+            return False
+        before, self.columns = self.columns, columns
+        self.column_set = frozenset(columns)
+        reader = self.track.row_reader(columns, self.turn)
+        changed = reader.read_key != self._original.reader.read_key
+        if changed:
+            self._original.reader = reader
+            self.primary.clear()
+            if self.scale.independent or not self.scale.locked:
+                self.scale = self.scale.select(before, columns)
+        return changed
+
+    def readers(self, *, enabled_only=True):
+        """The active view determines which sources to schedule."""
+        if self.state is not None:
+            return self.state.readers()
+        reads = {}
+        for layer in (*self.time_layers, *self.tints.values()):
+            if not enabled_only or layer.enabled:
+                reads |= layer.readers()
+        return reads
+
+    def refit(self):
+        """Fit what is in view, also in place of limits that were set before."""
+        if self.track.kind == "events":
+            self.refit_range()  # of the lines on top. The colors follow no value in view
+            return
+        by = self.follows("path") if self.state else VALUE
+        self.rules[self.look] = self.chosen.with_limits(by, None)
+        if self.state is None and not self.primary.fills:
+            self.scale = TraceScale(independent=self.scale.independent)
+        self.fit()
+
+    def reset_ranges(self):
+        """Forget the limits of every look and fit the present one, but move no picture."""
+        self.scale, self._limits = TraceScale(), {}
+        if self.state is None:
+            self.fit()
+
+    def fit(self):
+        """Fit what is in view again, wherever no limits hold."""
+        if self.state is not None:
+            self.state.refit()
+            if self.follows("path") != ONE:
+                self.state.paint.refit()
+        elif self.primary.fills:
+            self.primary.refit()
+        else:
+            self.values.refit()
+            self.refit_range()
+
+    def refit_range(self):
+        """Fit the traces again with the present gain, unless their range is a given one.
+
+        A lock that was closed while this fit waited for its samples holds the new range.
+        """
+        held, self.scale.locked = self.scale.locked, self.scale.given
+        self._plot_traces(refit=True)
+        self.scale.locked = held
+
+    def sort_by(self, field, descending, scaled):
+        """Order the rows by a field. A raster can also place them at its values on a scale."""
+        self.track.row_order(field)  # refuses unknown fields and values without an order
+        self.sort_field, self.descending = field, descending
+        if self.track.kind == "events":
+            self.scaled = scaled
+        self.arrange_rows()
+
+    def column_scales(self, columns, *, asked=True):
+        """The scale that these columns are even steps along, and the one of all columns.
+
+        Without one it is None. A hidden column can make the steps of the others uneven.
+        """
+        labels, unit = np.asarray(self.track.labels), self.unit if self.track.shares else ""
+        return [column_axis(q, unit, asked=asked) for q in (labels[sorted(columns)], labels)]
+
+    @property
+    def image_axis(self):
+        """The scale that the columns lie on in an image, even while they are drawn otherwise."""
+        return self._scales(image=True)[0] if self._on_scale else None
+
+    def _scales(self, image):
+        """The scale that the rows on show can lie on, and the one to offer, which has more."""
+        track, asked = self.track, self.scaled is not None
+        if image:
+            shown, whole = self.column_scales(self.columns, asked=asked)
+            option = shown or whole
+            if option is None or asked:
+                return shown, option
+            if track.shares:
+                named = self.states
+            else:  # whole numbers can also name channels, so those have to be asked for
+                labels = np.asarray(track.labels)[sorted(self.columns)]
+                named = (labels.astype(float) % 1 == 0).all()
+            return (None, None) if named else (shown, option)
+        if track.kind == "events" and self.sort_field is not None:
+            field = track.fields[self.sort_field]
+            if field.measured:
+                return (field_axis(field, self.descending is False),) * 2
+        return None, None
+
+    @property
+    def down(self):
+        """Whether the rows go from the highest value down, as on a scale unless turned."""
+        return self.axis is not None if self.descending is None else self.descending
+
+    @property
+    def scale_choice(self):
+        """What was asked about the scale, or None while these rows have none to lie on.
+
+        `scaled` keeps the wish for another field or selection that has one.
+        """
+        return None if self.scale_option is None else self.scaled
+
+    @property
+    def _on_scale(self):
+        """Whether the rows lie on their scale, if they have one."""
+        return self.track.shares if self.scaled is None else self.scaled
+
+    @property
+    def graded(self):
+        """Whether an image has its columns in the order of a scale. The traces can differ."""
+        return bool(self.heatmap and self.scale_option and self._on_scale)
+
+    def arrange_rows(self):
+        """Work out the order, scale and place of the rows again and draw what is loaded."""
+        track, field, columns = self.track, self.sort_field, self.columns
+        axis, self.scale_option = self._scales(image=self.heatmap)
+        self.axis = axis if self._on_scale else None
+        if self.graded:
+            values = np.asarray(track.labels)[list(columns)].astype(float)
+            order = np.asarray(columns, dtype=np.intp)[np.argsort(-values, kind="stable")]
+        else:
+            order = track.row_order(field, self.down, columns)
+        if track.kind == "events":
+            values = None
+            if self.axis is not None:
+                values = track.fields[field].values.to_numpy(float, na_value=np.nan)
+            self.rows = arrange_units(order, len(track.labels), self.axis, values)
+        else:
+            self.rows = arrange(order, len(track.labels))
+        self.labels = np.asarray(track.labels)[self.order]
+        for layer in self.layers.values():
+            if layer.data is not None and layer not in self.time_layers:
+                layer.clear()
+        self._plot_traces(reordered=True)
+        if self.primary.data is not None and not isinstance(self.primary, TraceLayer):
+            self.primary.plot()
+
+    @property
+    def picked_row(self):
+        """Display row of the selected column or unit, or None if it is not shown."""
+        return self.rows.find(self.picked) if self.has_rows else None
+
+    @property
+    def has_rows(self):
+        """Whether the input is made of rows, unlike a single trace, events or intervals."""
+        return self.track.is_frame or self.track.is_group
+
+    @property
+    def lane(self):
+        """Top and height on the canvas of what the rows share, below the name of the view.
+
+        Images and areas run on behind the name, and intervals and single events are as high as
+        their view.
+        """
+        _, top, _, height = self.subplot.viewport.rect
+        lines = self.track.kind == "trace" and not self.primary.fills
+        if height < LOW or not (lines or self.track.is_group):
+            return top, max(1, height)
+        return top + HEAD, height - HEAD - FOOT
+
+    @property
+    def row_height(self):
+        return self.lane[1] / max(1, len(self.labels))
+
+    def fit_rows(self):
+        """Point the camera so that the rows fill their lane, whatever the height of the view."""
+        _, top, _, height = self.subplot.viewport.rect
+        above, row = self.lane[0] - top, self.row_height
+        self.subplot.y_range = 0.5 - (height - above) / row, 0.5 + above / row
+        for layer in self.layers.values():
+            layer.fit()
+
+    def row_center(self, row):
+        """Where a display row lies, as a fraction of the height of the view from the top."""
+        if self.rows.places is not None:
+            row = self.rows.places[self.order[row]]
+        _, top, _, height = self.subplot.viewport.rect
+        return (self.lane[0] - top + (row + 0.5) * self.row_height) / height
+
+    def row_at(self, t, y):
+        """Display row at a session time and a fraction of the height from the top, or None.
+
+        Beside the name of the view there is none, so that pointing there tells about the view.
+        """
+        count = len(self.labels)
+        if not count:
+            return None
+        if self.areas:
+            return self.areas.column_at(t, 1 - y)
+        (_, top, _, height), row = self.subplot.viewport.rect, self.row_height
+        place = (top + y * height - self.lane[0]) / row
+        if place * row < -2:  # a tick of the first row reaches that far
+            return None
+        if self.track.kind == "events" and (self.axis is not None or row < self.primary.tick):
+            return self._row_of_tick(t, place - 0.5, row)
+        return max(0, min(int(place), count - 1))
+
+    def _row_of_tick(self, t, place, height):
+        """The unit of the tick at this place, because the ticks of other rows reach into it.
+
+        Away from all ticks it is the unit with the closest row.
+        """
+        places = self.rows.places
+        if places is None:
+            places = np.arange(len(self.track.labels))
+        closest = int(abs(places[self.order] - place).argmin())
+        if (data := self.primary.data) is None:
+            return closest
+        pixel = data.window.pixel
+        near = slice(*data.times.searchsorted((t - 6 * pixel, t + 6 * pixel)))
+        units = -data.xy[near, 1].astype(np.intp)
+        away = abs(places[units] - place) * height
+        apart = np.hypot(away, (data.times[near] - t) / pixel)
+        apart[away > self.primary.tick / 2] = math.inf
+        if not len(apart) or apart.min() == math.inf:
+            return closest
+        return self.rows.find(units[apart.argmin()])
+
+    def set_scale(self, mode, locked, limits):
+        # An isolated column can retain and lock the stack's independent fit.
+        if mode == "independent" and len(self.track.labels) > 1 and limits is None:
+            independent = True
+        elif mode == "shared":
+            independent = False
+        else:
+            raise ValueError(
+                "The mode is 'shared', or 'independent' for several traces without limits"
+            )
+        freed = self.scale.locked and not locked and limits is None
+        if limits is not None:
+            self.scale = TraceScale.fixed(*increasing(limits))
+        else:
+            if independent != self.scale.independent:
+                self.scale = TraceScale(independent=independent)
+            self.scale.locked = locked
+            self.scale.given &= locked
+        self._plot_traces(refit=freed)
+
+    def clear(self):
+        """Hide any partial uploads after a failed presentation."""
+        if self.state is not None:
+            self.state.present({})
+        else:
+            for layer in (*self.layers.values(), *self.tints.values()):
+                layer.clear()
+
+    def present(self, results, failures, refresh):
+        """Resolve live placements against one window, including after a late read."""
+        if self.state is not None:
+            patient = self.visible and self.state.reader.read_key not in failures
+            self.state.present(results if self.visible else {}, patient)
+            return
+        changed = waiting = False
+        traces = []
+        lane = 0
+        for layer in self.time_layers:
+            if refresh and isinstance(layer, BandLayer):
+                layer.lane = lane
+                lane += layer.lanes
+            key = layer.reader.read_key
+            active = self.visible and layer.enabled
+            data = results.get(key) if active else None
+            if layer.fills:
+                layer.now = results.get(layer.reader.now_key) if active else None
+            trace = isinstance(layer, TraceLayer)
+            if trace and active:
+                # A late or failed trace keeps its share of the fit so the others don't jump.
+                waiting |= data is None
+                traces.append(layer.name)
+            if data is layer.data:
+                if refresh and isinstance(layer, BandLayer) and data is not None:
+                    layer.plot()
+                continue
+            if data is None:
+                layer.clear()
+            else:
+                layer.data = data
+                if not trace:
+                    layer.plot()
+            changed |= trace
+        for layer in self.tints.values():
+            data = (
+                results.get(layer.reader.read_key) if self.visible and layer.enabled else None
+            )
+            if data is None:
+                layer.clear()
+            elif refresh or data is not layer.data:
+                layer.data = data
+                layer.plot()
+        if self.visible and (self.track.kind == "trace" or traces):
+            # Changing contributors refits the union, while panning only expands it.
+            refit = not (self.primary.fills or waiting) and traces != self._fitted
+            if changed or refit:
+                self._plot_traces(refit=refit)
+            if refit:
+                self._fitted = traces
+
+    def resize_bands(self):
+        """Keep strip heights and header clearance in logical pixels."""
+        height = self.subplot.viewport.rect[3]
+        for layer in self.interval_layers:
+            if layer.data is not None and height != layer.strip_height:
+                layer.plot()
+
+    def free_range(self):
+        """Fit the displayed samples again, without a gain, a lock or limits."""
+        self.scale = TraceScale(independent=self.scale.independent)
+        self._plot_traces(refit=True)
+
+    def set_gain(self, gain):
+        """Draw the loaded samples larger or smaller without another read."""
+        self.scale.gain = min(32, max(1 / 32, gain))
+        self._plot_traces()
+
+    @property
+    def _loaded_traces(self):
+        return [
+            layer
+            for layer in self.layers.values()
+            if isinstance(layer, TraceLayer) and layer.data is not None
+        ]
+
+    def _plot_traces(self, *, refit=False, reordered=False):
+        layers = self._loaded_traces
+        if not self.primary.fills:
+            extents = [layer.extent for layer in layers if not layer.alone]
+            self.scale.fit(extents, len(self.labels) > 1, refit=refit)
+        for layer in layers:
+            if layer.alone:
+                layer.own.fit([layer.extent], False, refit=refit)
+            layer.plot(reordered=reordered)
+
+    def interval_hit(self, t, mouse_y):
+        """Resolve the visible band under the pointer and return its source position."""
+        _, top, _, height = self.subplot.viewport.rect
+        layers = self.interval_layers
+        if self.selected is not None:
+            layers = sorted(layers, key=lambda layer: layer.name != self.selected)
+        for layer in layers:
+            i = layer.near(t, (mouse_y - top) / height) if layer.enabled else None
+            if i is not None:
+                return layer, i
+        return None
+
+    def samples_at(self, t, row):
+        """Time and value of the loaded sample next to t, for each line in this row."""
+        samples = {}
+        for layer in self._loaded_traces:
+            column = self.rows.loaded[row] if layer is self.primary else 0
+            sample = layer.track.sample_at(layer.data, t, column) if layer.drawn else None
+            if sample is not None:
+                samples[layer] = sample
+        return samples
+
+    def hover_at(self, t, y):
+        """What is under a session time and a fraction of the height from the top."""
+        primary = self.primary
+        if self.track.kind == "intervals":
+            i = primary.near(t, y) if primary.enabled else None
+            snap = None
+            if i is not None:
+                ends = self.track.support[i]
+                end = float(ends[abs(ends - t).argmin()])
+                snap = end if abs(end - t) <= REACH * primary.data.window.pixel else None
+            return Hover(t, None, item=i, snap=snap)
+        row = self.row_at(t, y)
+        if row is None or not primary.enabled:
+            return Hover(t, None)
+        cell = primary.cell_at(t, row) if primary.fills else None
+        item, snap = int(self.order[row]) if self.has_rows else None, None
+        if self.track.kind == "events" and primary.data is not None:
+            reach = REACH * primary.data.window.pixel
+            snap = self.track.event_at(primary.data, t, self.order[row], reach)
+            if snap is not None and not self.has_rows:
+                item = self.track.position_at(snap)
+        return Hover(t, row, cell, item, snap)
+
+    @property
+    def has_trace(self):
+        """Whether a line is on screen in the scale of its own row."""
+        return (
+            self.track.kind == "trace"
+            and not self.primary.fills
+            and any(
+                isinstance(layer, TraceLayer) and layer.drawn for layer in self.layers.values()
+            )
+        )
+
+    def highlight_rows(self, mask):
+        """Show the same probe contact on other panels without touching their data."""
+        left, top, width, height = self.subplot.viewport.rect
+        draw, dy = imgui.get_background_draw_list(), self.row_height
+        draw.push_clip_rect((left, top), (left + width, top + height))
+        for row in np.flatnonzero(mask):
+            y = top + self.row_center(row) * height - dy / 2
+            draw.add_rect_filled(
+                (left, y), (left + width, y + max(2, dy)), veil(self.colors, 0.12)
+            )
+            draw.add_rect_filled((left, y), (left + 4, y + max(2, dy)), u32(self.colors.bright))
+        draw.pop_clip_rect()
+
+    def show_status(self, draw, waiting, problem):
+        """A read error takes priority over the line of a late view and an empty window."""
+        self.late = not problem and waiting > GRACE
+        if problem:
+            self.show_problem(draw, problem, waiting)
+            return
+        if self.late:
+            overlays.late_line(draw, self)
+        if self.state is None and not len(self.labels):
+            kind = "units" if self.track.is_group else "channels"
+            text = f"No {kind} selected"
+        elif not self.late and self._empty_window():
+            text = "No data in view"
+        else:
+            return
+        overlays.centered(draw, self.subplot.viewport.rect, u32(self.colors.hint), text)
+
+    def _empty_window(self):
+        if self.state:
+            state = self.state
+            return state.data is not None and not state.data.bounds and state.current is None
+        loaded = False
+        for layer in self.layers.values():
+            if layer.track.kind == self.track.kind and layer.data is not None:
+                if any(graphic.visible for graphic in layer.graphics):
+                    return False
+                loaded = True
+        return loaded
+
+    def overlay(self, window, waiting, problem, guides, hover):
+        # The ImGui background sits above the plots and below hover tooltips.
+        draw = imgui.get_background_draw_list()
+        rect = self.subplot.viewport.rect
+        _, _, width, height = rect
+        if width <= 0 or height <= 0:
+            return
+        if self.track.kind == "intervals":
+            left, top, _, _ = rect
+            draw.push_clip_rect((left, top), (left + width, top + height))
+            for layer in self.interval_layers:
+                pointed = hover.item if hover is not None and layer is self.primary else None
+                layer.draw_details(draw, window, pointed)
+            draw.pop_clip_rect()
+        self.show_status(draw, waiting, problem)
+        if not len(self.labels):
+            return
+        pointed = hover is not None and guides != "axes"
+        single = self.has_trace and len(self.labels) == 1
+        if self.axis is not None and guides == "bars" or pointed and (self.axis or single):
+            overlays.value_axis(draw, self)
+            if self.track.is_group:
+                overlays.row_names(draw, self, hover and hover.row)
+        elif self.has_rows and not self.areas and (pointed or guides == "bars"):
+            overlays.row_names(draw, self, hover and hover.row)
+        if self.picked_row is not None and not self.areas:
+            overlays.selected_row(draw, self)
+        if guides != "axes" and self.has_trace:
+            row = hover.row if pointed else None
+            # The scale of a single trace is beside its axis already.
+            if not (pointed and single) and (row is not None or guides == "bars"):
+                overlays.amplitude_bar(draw, self, row)

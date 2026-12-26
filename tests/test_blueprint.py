@@ -1,6 +1,7 @@
 """Sessions of a NeuroBlueprint project: names, clocks and what is left out."""
 
 import json
+import shutil
 import warnings
 from datetime import datetime, timezone
 
@@ -118,6 +119,38 @@ def test_the_same_name_in_two_folders_gets_the_folder_in_front(project):
         viz.load_session(project, 7, 2)
 
 
+@pytest.mark.parametrize("raw", [{"ephys": 2}, {"behav": 3, "ephys": 2}])
+def test_derivatives_replace_only_the_same_folder(project, raw):
+    for folder, value in raw.items():
+        nap.Tsd(T, 0 * T + value).save(file(project, f"{folder}/data-events.npz", "rawdata"))
+    nap.Tsd(T, 0 * T + 4).save(file(project, "behav/data-events.npz"))
+    session = load(project)
+    assert {k: v.d[0] for k, v in session.items()} == {"behav/events": 4, "ephys/events": 2}
+
+
+@pytest.mark.parametrize("raw, processed", [("ses-3", "ses-03"), ("ses-03", "ses-3")])
+def test_derivatives_count_however_the_number_is_written(project, raw, processed):
+    for tree, ses, value in ("rawdata", raw, 1), ("derivatives", processed, 2):
+        file(project, "behav", tree, ses).mkdir(parents=True)
+        nap.Tsd(T, 0 * T + value).save(file(project, "behav/data-speed.npz", tree, ses))
+    subject = viz.load_subject(project, 7)
+    assert len(subject) == 2  # with session 2 of the fixture
+    assert subject[3]["speed"].d[0] == viz.load_session(project, 7, 3)["speed"].d[0] == 2
+
+
+def test_a_subject_stays_in_its_project_after_a_change_of_directory(
+    project, tmp_path, monkeypatch
+):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    other = tmp_path / "other"
+    shutil.copytree(project, other)
+    (2 * SPEED).save(file(other, "behav/data-speed.npz"))
+    monkeypatch.chdir(project)
+    subject = viz.load_subject(".", 7)
+    monkeypatch.chdir(other)
+    np.testing.assert_array_equal(subject[2]["speed"].d, SPEED.d)
+
+
 @pytest.mark.parametrize("sub", [7, "7", "007", "sub-007"])
 @pytest.mark.parametrize("ses", [2, "02", "ses-02", "ses-02_date-20261015"])
 def test_a_number_or_text_finds_the_folder(project, sub, ses):
@@ -200,6 +233,16 @@ def test_a_movie_takes_its_times_and_its_pose(project):
     session, told = load_part(project)
     assert set(session) == {"camera-top_times", "camera-top_poses"}
     assert "matching timestamps" in told
+
+
+def test_a_movie_prefers_the_times_beside_it(project):
+    movie = file(project, "behav/camera-top.mp4", tree="rawdata")
+    movie.touch()
+    nap.Ts([0, 1, 2]).save(file(project, "behav/camera-top_data-times.npz", tree="rawdata"))
+    nap.Ts([5, 6, 7]).save(file(project, "ephys/camera-top_data-times.npz"))
+    session = load(project)
+    assert set(session) == {"camera-top", "ephys/camera-top_times"}
+    assert session["camera-top"].t.tolist() == [0, 1, 2]
 
 
 def test_a_joined_lfp_is_cut_and_put_on_the_clock_of_the_session(project):

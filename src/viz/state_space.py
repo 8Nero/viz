@@ -1,0 +1,242 @@
+"""A path: two columns against each other, with a reference and the current point."""
+
+import numpy as np
+from imgui_bundle import imgui
+
+from . import overlays
+from .adapters import PathSpikes
+from .coloring import ONE, TIME, Paint, ValueColors
+from .layers import tint, upload
+from .views import Hover
+
+
+class StateSpace:
+    """A fixed reference, a moving path and a cursor in one spatial camera."""
+
+    def __init__(self, panel):
+        self.panel = panel
+        self.subplot = panel.subplot
+        self._time_camera = self.subplot.camera.get_state()
+        self.reader = None
+        self.data = self.cloud = None
+        self.current = None  # original (time, x, y) of the sample at the cursor
+        self.ends = None  # what the trace behind the colors of a trail spans in the window
+        self._late = False  # whether the path on screen belongs to an earlier choice
+        self.paints = {}  # the colors of each source, with the limits that fit it
+        initial = np.zeros((2, 2), dtype=np.float32)
+        self.reference = self.subplot.add_scatter(initial, mode="simple", sizes=1.4)
+        self.graphic = self.subplot.add_line(initial)
+        # Single samples between gaps have no line segment of their own.
+        self.samples = self.subplot.add_scatter(initial, mode="simple")
+        self.unit = self._places = None  # the reader of a selected unit, and what it has read
+        self.spikes = self.subplot.add_scatter(initial, mode="simple", sizes=6)
+        self.marker = self.subplot.add_scatter(initial, sizes=13, edge_width=2)
+        self.graphics = self.reference, self.graphic, self.samples, self.spikes, self.marker
+        for i, graphic in enumerate(self.graphics):
+            graphic.visible = False
+            graphic.world_object.render_order = i
+            graphic.world_object.material.aa = True
+        self.resize()
+        self.set_theme(panel.colors)
+
+    def resize(self):
+        marks = self.panel.marks
+        self.graphic.thickness, self.samples.sizes = 2.2 * marks.width, 3 * marks.width
+        self.graphic.alpha = self.samples.alpha = marks.opacity
+
+    def configure(self, reader, equal_aspect):
+        # Changing the trail or its color alone should preserve the user's camera and the path.
+        same = self.reader is not None and self.reader.indices == reader.indices
+        self._late = same and (self._late or reader.read_key != self.reader.read_key)
+        if (
+            not same
+            or self.reader.reference_key != reader.reference_key
+            or self.subplot.camera.maintain_aspect != equal_aspect
+        ):
+            self._fit_pending = True
+        self.reader = reader
+        self.subplot.camera.maintain_aspect = equal_aspect
+
+    def readers(self):
+        reads = self.reader.readers()
+        if self._fit_pending and self.reader.around:
+            reads[self.reader.around.read_key] = self.reader.around.read
+        if self.unit is not None:
+            reads[self.unit.read_key] = self.unit.read
+        return reads
+
+    def follow(self, raster, results):
+        """Put the spikes of the selected unit of this raster on the path, in its color.
+
+        In a still window they can have been read before, and then nothing else presents them.
+        """
+        unit = raster and PathSpikes(self.reader, raster.track, raster.picked)
+        if unit != self.unit:
+            self.unit = unit
+            self._show_spikes(unit and results.get(unit.read_key))
+        if raster is not None:
+            color = tuple(raster.primary.row_colors()[raster.picked].tolist())
+            if self.spikes.colors != color:
+                self.spikes.colors = color
+
+    def _show_spikes(self, places):
+        if places is not self._places:
+            self._places = places
+            upload(self.spikes, () if places is None else places)
+
+    def recolor(self, reader):
+        """Follow a new choice. The path stays while the values behind its colors load."""
+        self._late |= reader is not self.reader
+        self.reader = reader
+        self.repaint()
+
+    @property
+    def options(self):
+        x, y = self.reader.columns
+        return {
+            "x": x,
+            "y": y,
+            "trail": self.reader.trail,
+            "reference": self.reader.reference,
+            "equal_aspect": self.subplot.camera.maintain_aspect,
+        }
+
+    def set_theme(self, colors):
+        self.reference.colors = colors.path
+        self.marker.colors = colors.accent
+        self.marker.edge_colors = colors.on_accent
+        self.repaint()
+
+    def repaint(self):
+        """The path can follow the time or another trace, whatever the traces follow."""
+        panel = self.panel
+        colors, rule, by = panel.colors, panel.rule("path"), panel.follows("path")
+        if by == ONE:
+            self.paint = Paint(rule, by, 1, colors.trace, colors)
+        else:
+            if by not in self.paints:
+                self.paints[by] = ValueColors(*panel.shade_kind, by=by)
+            self.paint = self.paints[by]
+            # From the oldest point to the newest.
+            limits = (0.0, 1.0) if by == TIME else rule.limits.get(by)
+            self.paint.choose(colors, rule.maps.get(by), limits, clear=True)
+        self._recolor()
+
+    def _recolor(self):
+        color = self.paint.color
+        if color is None:
+            data, by = self.data, self.paint.by
+            shade = data and (data.ages if by == TIME else data.shade)
+            if shade is None or self._late:
+                return  # the values to show are still on their way
+            spans = [span for span in (data.span, self.ends) if span is not None]
+            if spans:
+                lows, highs = zip(*spans)
+                self.paint.fit((min(lows), max(highs)))
+            color = self.paint.at(shade)
+        for graphic in (self.graphic, self.samples):
+            tint(graphic, color)
+
+    def remove(self):
+        self.subplot.controller.enabled = False
+        self.subplot.camera.set_state(self._time_camera)
+        for graphic in self.graphics:
+            self.subplot.delete_graphic(graphic)
+
+    def present(self, results, patient=False):
+        """Draw what has loaded. A patient path stays until the one of a new choice has."""
+        cloud = results.get(self.reader.reference_key)
+        data = results.get(self.reader.read_key)
+        if cloud is not self.cloud:
+            self.cloud = cloud
+            upload(self.reference, cloud.xy if cloud is not None else ())
+        ends = results.get(self.reader.ends_key)
+        changed, self.ends = ends != self.ends, ends
+        waits = data is None and self._late and patient
+        if data is not self.data and not waits:
+            self.data = data
+            self._late = False
+            xy = data.xy if data is not None else ()
+            upload(self.graphic, xy)
+            upload(self.samples, xy)
+            changed = True
+        if changed and self.paint.color is None:
+            self._recolor()
+        self._show_spikes(self.unit and results.get(self.unit.read_key))
+        # The point depends on the cursor alone. It moves without another upload of the path.
+        current = results.get(self.reader.point_key)
+        if current is not self.current:
+            self.current = current
+            upload(self.marker, [current[1:]] if current is not None else ())
+        if self._fit_pending and data is not None:
+            around = self.reader.around
+            self.refit(around and results.get(around.read_key))
+
+    def refit(self, around=None):
+        """Fit once, waiting for the first finite pair if the window is empty.
+
+        Without a reference the camera holds the path of the whole window. The point at the end
+        of a short trail would soon leave a closer view.
+        """
+        self._fit_pending = True
+        if self.reader.reference is not None and self.cloud is None:
+            return
+        if self.reader.around and around is None:
+            return
+        parts = self.cloud, self.data, around
+        bounds = [part.bounds for part in parts if part is not None and part.bounds]
+        if self.current is not None:
+            bounds.append((self.current[1:],) * 2)
+        if not bounds:
+            return
+        low = np.minimum.reduce([b[0] for b in bounds], dtype=float)
+        high = np.maximum.reduce([b[1] for b in bounds], dtype=float)
+        x, y = (low + high) / 2
+        # Clear of the name line above, and as much on the other sides.
+        room = self.subplot.viewport.rect[2:]
+        pad = 34 if min(room) >= 220 else 14
+        width, height = (high - low) / [1 - 2 * pad / max(size, 4 * pad) for size in room]
+        # Cancel any remaining pan/zoom motion before applying the fit.
+        with self.subplot.controller.pause():
+            self.subplot.camera.set_state(
+                {
+                    "x": x,
+                    "y": y,
+                    "width": width or height or 1,
+                    "height": height or width or 1,
+                    "zoom": 1,
+                }
+            )
+        self._fit_pending = False
+
+    def hover_at(self, x, y):
+        """The drawn sample within 14 px of a place on the canvas, on the path or else around it."""
+        for part in (self.data, self.cloud):
+            if part is None or not part.bounds:
+                continue
+            every = max(1, len(part.xy) // 100_000)  # so that a long session stays quick
+            points = overlays.on_screen(self.subplot, part.xy[::every])
+            away = np.hypot(points[:, 0] - x, points[:, 1] - y)
+            i = int(np.where(np.isfinite(away), away, np.inf).argmin())
+            if away[i] <= 14:
+                t = float(part.times[i * every])
+                return Hover(t, None, tuple(part.xy[i * every].tolist()), snap=t)
+        return Hover(None, None)
+
+    @property
+    def suffix(self):
+        """The unit after the values of both axes, if one was given."""
+        panel = self.panel
+        return f" {panel.unit}" if panel.unit and not panel.track.shares else ""
+
+    def overlay(self, hover, waiting, problem, axes):
+        draw = imgui.get_background_draw_list()
+        if axes:
+            overlays.box(draw, self.panel)
+        self.panel.show_status(draw, waiting, problem)
+        if hover is not None and hover.cell is not None:
+            left, top, width, height = self.subplot.viewport.rect
+            colors, (point,) = self.panel.colors, overlays.on_screen(self.subplot, [hover.cell])
+            draw.push_clip_rect((left, top), (left + width, top + height))
+            overlays.marker(draw, tuple(point), colors.bright, colors.surface)
+            draw.pop_clip_rect()

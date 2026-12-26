@@ -120,7 +120,7 @@ def test_filtered_raster_preserves_ids_colors_sorting_and_events(sources, probe)
         assert b.primary.data.xy[:, 0].tolist() == [-1, 0, 0, 0, 0.5, 1]
         rows = -b.primary.data.xy[:, 1].astype(int)
         assert set(rows) == {1, 3}
-        np.testing.assert_equal(b.graphic.data.value[:6, 1], -b.positions[rows])
+        np.testing.assert_equal(b.graphic.data.value[:6, 1], -b.rows.places[rows])
         np.testing.assert_equal(b.graphic.edge_colors.buffer.data[:6], units[rows])
         click(v, (place(v, "Units", 1),) * 2)
         assert b.row_name(b.picked) == "8" and v.time == 1
@@ -130,7 +130,7 @@ def test_filtered_raster_preserves_ids_colors_sorting_and_events(sources, probe)
         v.sort_by("Units", None)
         assert list(b.labels) == [8, 21, 35]
         rows = -b.primary.data.xy[:, 1].astype(int)
-        np.testing.assert_equal(b.graphic.data.value[: len(rows), 1], -b.positions[rows])
+        np.testing.assert_equal(b.graphic.data.value[: len(rows), 1], -b.rows.places[rows])
         v.set_heatmap("LFP")
         draw(v)
         assert list(a.labels) == ["d", "c"]
@@ -404,6 +404,8 @@ def test_a_box_keeps_its_contacts_once_it_is_let_go(sources, probe):
         (x, y), (end, bottom) = on(v, probe, 30, 50)
         sweep(v, (x - 9, y - 9), (x, y), (end + 9, bottom + 7))
         assert contacts.trial.tolist() == [False, True, True, False, True, True]
+        lit = contacts.link.lit_by(contacts.trial)  # as they will be once the box is let go
+        assert lit.tolist() == [False, True, False, False, True, False]
         assert "4 of 6" in words(v)
         assert v.selected_contacts(probe) == (10, 20, 30, 40, 50, 60)
         strike(v, "Escape")
@@ -605,7 +607,13 @@ def test_contacts_left_out_are_dim_but_never_gone(sources, probe, theme, least):
         inside = image[int(y) + 9, int(x)]  # of the outline, below the lowest contact
         contrast = [abs(color - inside).sum() for color in (off, shown)]
         assert least < contrast[0] < contrast[1]
-        assert (stepped_over == shown).all()
+        assert (stepped_over == off).all()
+        # The raster shows the units of every kept contact, so without the frame none is skipped.
+        v.select_contacts(probe, [10, 20, 30], step=2, targets="Units")
+        draw(v)
+        image = np.asarray(v.figure.canvas.draw())[:, :, :3].astype(int)
+        shown, between, off = (image[int(y), int(x)] for x, y in on(v, probe, 10, 20, 50))
+        assert (between != off).any()
         assert view.colors is v.palette
 
 

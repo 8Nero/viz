@@ -10,6 +10,7 @@ import numpy as np
 
 from . import code
 from .adapters import StateReader, Track, neighbor
+from .camera import Camera
 from .clock import Clock
 from .coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
 from .colormaps import colormap, hex_color
@@ -26,13 +27,13 @@ from .layout import (
     probe_width,
 )
 from .loader import WindowLoader, describe_error
+from .panel import Panel
 from .probe import Probe, ProbeSelection
 from .probe_view import ProbeView
 from .reductions import Window
 from .scales import increasing
 from .theme import palette
 from .video import Video
-from .views import Camera, Panel
 
 logger = logging.getLogger(__name__)
 

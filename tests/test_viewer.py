@@ -1208,6 +1208,36 @@ def test_views_hide_from_their_corner_and_return_from_the_session(widgets):
             assert scene_sizes() == before and not reads
 
 
+def test_a_failed_pose_leaves_no_mixture_of_two_frames(movie, monkeypatch, caplog):
+    path, _ = movie(3)
+    t = np.arange(3.0)
+    pose = nap.TsdFrame(t=t, d=np.c_[t + 1, t + 2], columns=["nose_x", "nose_y"])
+    video = viz.Video(path, t, pose=pose)
+    with open_viewer({"camera": video, "a": nap.Tsd(t=t, d=t)}, center=0, span=1) as viewer:
+        camera = viewer.cameras["camera"]
+
+        def shown():
+            at = camera.points.data.value[0, 0]
+            return camera.index, camera.graphic.data.value.max(), at, camera.graphic.visible
+
+        settle(viewer, lambda: viewer.frame_indices["camera"] == 0)
+        assert shown() == (0, 0, 1, True)
+        with monkeypatch.context() as patch:
+            patch.setattr("viz.camera.upload", Mock(side_effect=RuntimeError("upload")))
+            viewer.seek(1)
+            while viewer.error is None:  # the read, then its frame
+                viewer.figure.canvas.draw()
+                if viewer.loader.pending is not None:
+                    viewer.loader.pending.result(timeout=5)
+            assert viewer.error == "RuntimeError · upload"
+            viewer.figure.canvas.draw()
+            assert viewer.frame_indices["camera"] is None and not camera.graphic.visible
+        caplog.clear()
+        viewer.seek(0)
+        settle(viewer, lambda: viewer.frame_indices["camera"] == 0)
+        assert shown() == (0, 0, 1, True)
+
+
 def test_signals_appear_while_a_movie_is_still_opening(rgb_camera, monkeypatch):
     path, _ = rgb_camera
     reader, opened, release = asyncvideo.AsyncVideoReader(), [], Event()

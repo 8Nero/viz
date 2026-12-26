@@ -317,7 +317,7 @@ class TraceLayer(Layer):
         if not self.enabled or self.data is None:
             return None
         sample = self.track.nearest_sample(self.data, t)
-        rows = self.panel.data_order if self.panel is self.owner else self.order
+        rows = self.panel.rows.loaded if self.panel is self.owner else self.order
         return None if sample is None else sample[1][rows]
 
     @property
@@ -353,7 +353,7 @@ class TraceLayer(Layer):
             self.graphic.visible = self.samples.visible = False
             return
         scale = self.scale
-        rows = self.panel.data_order if self.panel is self.owner else self.order
+        rows = self.panel.rows.loaded if self.panel is self.owner else self.order
         # The vertices of a reduced line are the extremes of each pixel. Dots there would hide
         # what lies between, and steps would be too close to see.
         shape = "line" if data.reduced else shape
@@ -413,7 +413,7 @@ class CellLayer(Layer):
         """Return the time and column indices into the loaded cells for a display row."""
         if not self._covers(t):
             return None
-        column = self.panel.data_order[row]
+        column = self.panel.rows.loaded[row]
         i = self.data.cell_at(t, column)
         return None if i is None else (i, column)
 
@@ -430,7 +430,7 @@ class CellLayer(Layer):
         values = data.values[i]
         if self.now is not None and t == self.now[0] and self.statistic != "rms":
             values = np.where(data.valid[i], self.now[1], np.nan)
-        return values[self.panel.data_order]
+        return values[self.panel.rows.loaded]
 
 
 class HeatmapLayer(CellLayer):
@@ -461,7 +461,7 @@ class HeatmapLayer(CellLayer):
                 self.graphic.visible = False
             return
         self.paint.fit(data.limits)
-        image = self.paint.image(data, self.panel.data_order)
+        image = self.paint.image(data, self.panel.rows.loaded)
         if self.graphic is None:
             from fastplotlib.graphics import ImageGraphic
 
@@ -510,7 +510,7 @@ class AreaLayer(CellLayer):
         return blend(self.paint.table, self.panel.colors, share[:, None])
 
     def plot(self):
-        self.areas = areas = stack(self.data, self.panel.data_order)
+        self.areas = areas = stack(self.data, self.panel.rows.loaded)
         i, x = areas.starts, areas.x
         rows = max(1, len(self.panel.labels))
         # The stack fills the plot from the bottom, whatever the rows of its camera are.
@@ -615,8 +615,8 @@ class EventLayer(Layer):
         if not count:
             return
         rows = self._source_rows()
-        if self.panel.positions is not None:
-            self.graphic.data[: len(rows), 1] = -self.panel.positions[rows]
+        if self.panel.rows.places is not None:
+            self.graphic.data[: len(rows), 1] = -self.panel.rows.places[rows]
         self._color_rows(rows)
 
     def draw_picked(self, draw, window):
@@ -650,7 +650,7 @@ class EventLayer(Layer):
         rows = -self.data.xy[here, 1].astype(np.intp)
         if not len(rows):
             return
-        places = rows if self.panel.positions is None else self.panel.positions[rows]
+        places = rows if self.panel.rows.places is None else self.panel.rows.places[rows]
         for place, color in zip(places, self.row_colors()[rows]):
             y = first + (0.5 + place) * row
             ends = max(top, y - half), min(top + height, y + half)

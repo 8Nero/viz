@@ -1,0 +1,143 @@
+"""What the loader reads again, gives up and tries once more, without a figure."""
+
+from threading import Event
+from types import SimpleNamespace
+
+import pytest
+
+from viz.adapters import ReadKey
+from viz.loader import WindowLoader
+from viz.reductions import Window
+
+KEYS = {
+    "window": ReadKey(1, "window"),
+    "cursor": ReadKey(1, "cursor", window=False, cursor=True),
+    "both": ReadKey(1, "both", cursor=True),
+    "reference": ReadKey(1, "reference", window=False),
+}
+FIRST = Window(10, 4, 100, time=10)
+
+
+class Loader(WindowLoader):
+    """Reads stand-ins and notes which of them ran."""
+
+    def __init__(self):
+        super().__init__({})
+        self.clock = SimpleNamespace(playing=False)
+        self.reads, self.broken = [], set()
+
+    def start(self, window):
+        """Schedule all sources for a window. Return the one that needs no read."""
+
+        def read(name, window):
+            self.reads.append(name)
+            if name in self.broken:
+                raise OSError("away")
+            return name, window
+
+        requests = {
+            key: lambda window, name=name: read(name, window) for name, key in KEYS.items()
+        }
+        self.reads.clear()
+        return self.schedule(window, requests, {}, self.clock)
+
+    def finish(self):
+        self.pending.exception(timeout=5)
+        return self.poll(lambda key: key.kind)
+
+    def load(self, window):
+        """The sources that were read for this window."""
+        self.start(window)
+        if self.pending is not None:
+            self.finish()
+        return set(self.reads)
+
+
+@pytest.fixture
+def loader():
+    loader = Loader()
+    yield loader
+    loader.close()
+    loader.worker.shutdown(wait=True)
+
+
+@pytest.fixture
+def now(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr("viz.loader.perf_counter", lambda: now[0])
+    return now
+
+
+@pytest.mark.parametrize(
+    "window, read",
+    [
+        (Window(10, 4, 100, time=11), {"cursor", "both"}),
+        (Window(11, 4, 100, time=10), {"window", "both"}),
+        (Window(10, 5, 100, time=10), {"window", "both"}),
+        (Window(10, 4, 200, time=10), {"window", "both"}),
+        (Window(11, 4, 100, time=11), {"window", "cursor", "both"}),
+        (FIRST, set()),
+    ],
+    ids=["cursor", "center", "span", "pixels", "center and cursor", "nothing"],
+)
+def test_only_what_depends_on_the_change_is_read_again(loader, window, read):
+    assert loader.load(FIRST) == KEYS.keys()
+    assert loader.load(window) == read
+    assert loader.loaded == window
+    for name, key in KEYS.items():
+        assert loader.results[key] == (name, window if name in read else FIRST)
+
+
+def test_a_source_that_is_gone_from_the_views_is_read_again_when_it_returns(loader):
+    loader.load(FIRST)
+    loader.retain(set(KEYS.values()) - {KEYS["reference"]})
+    assert loader.load(FIRST) == {"reference"}
+
+
+def test_a_window_that_was_shown_in_part_is_read_again_in_full(loader):
+    loader.load(FIRST)
+    loader.invalidate()
+    assert loader.load(FIRST) == KEYS.keys()
+
+
+@pytest.mark.parametrize("span, abandoned", [(8, False), (4, False), (3.99, True)])
+def test_a_seek_gives_up_only_a_read_of_more_than_twice_its_span(loader, span, abandoned):
+    entered, release = Event(), Event()
+
+    def read(window):
+        entered.set()
+        assert release.wait(5)
+        window.check()
+        return "data"
+
+    key = KEYS["window"]
+    loader.schedule(Window(10, 8, 100), {key: read}, {}, loader.clock)
+    assert entered.wait(5)
+    loader.cancel(span)
+    release.set()
+    assert (loader.finish() is None) == abandoned
+    assert loader.results == ({} if abandoned else {key: "data"})
+
+
+def test_a_failed_source_waits_for_a_seek_and_the_others_go_on(loader, now, caplog):
+    loader.broken = {"window"}
+    assert loader.load(FIRST) == KEYS.keys()
+    assert loader.results.keys() == set(KEYS.values()) - {KEYS["window"]}
+    now[0] += 1000
+    assert loader.load(FIRST) == set()  # at rest no time is long enough
+    loader.retry()
+    assert loader.load(FIRST) == {"window"}
+    loader.broken.clear()
+    loader.retry()
+    assert loader.load(FIRST) == {"window"} and not loader.failures
+    assert len(caplog.records) == 1  # until it works again
+
+
+def test_playback_tries_a_failed_source_again_after_a_rest(loader, now, caplog):
+    loader.broken, loader.clock = {"cursor"}, SimpleNamespace(playing=True)
+    loader.clock.sample = lambda: (10, 10)
+    loader.load(FIRST)
+    now[0] += 0.99
+    assert loader.start(FIRST) == FIRST and not loader.reads
+    now[0] += 0.02
+    assert loader.load(FIRST) == {"cursor"}
