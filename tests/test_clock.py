@@ -188,6 +188,20 @@ def test_a_loop_across_the_window_takes_it_back(wall):
     assert advance(clock, wall, 5) == (75, 75)
 
 
+@pytest.mark.parametrize("gesture", ["zoom", "pan"])
+def test_a_loop_that_starts_over_during_a_gesture_takes_the_window_back(gesture, wall):
+    clock = Clock(0, 100, 50, 10)
+    clock.loop = 40, 60
+    clock.play()
+    assert advance(clock, wall, 9.9) == pytest.approx((59.9, 59.9))
+    wall[0] += 0.2  # it starts over between two frames
+    if gesture == "zoom":
+        clock.zoom(0.9, clock.time)
+    else:
+        clock.move(clock.center + 0.1)
+    assert advance(clock, wall, 0.1)[0] == pytest.approx(40.2) and clock.in_view
+
+
 def test_a_loop_behind_the_cursor_does_not_take_playback_back(wall):
     clock = Clock(0, 100, 5, 10)
     clock.play()
