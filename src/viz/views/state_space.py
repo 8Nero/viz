@@ -154,7 +154,8 @@ class StateSpace:
         ends = results.get(self.reader.ends_key)
         changed, self.ends = ends != self.ends, ends
         waits = data is None and self._late and patient
-        if data is not self.data and not waits:
+        # A choice can bring back the very same data, which another view of this path has kept.
+        if (self._late or data is not self.data) and not waits:
             self.data = data
             self._late = False
             xy = data.xy if data is not None else ()
