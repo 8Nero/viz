@@ -193,11 +193,11 @@ def _vertices(t, values, support, window, reduced, turn):
     """Vertices as (channel, point, xy) in local seconds, with a gap between epochs.
 
     Return also where an angle is on its way through the turns, if these are the extremes of
-    each pixel.
+    each pixel: at the vertices and at all samples.
     """
     channels = values.shape[1]
     breaks = support_breaks(t, support)
-    rows = course = None
+    rows = course = paths = None
     if reduced:
         # Around the end of its numbers an angle has the lowest and the highest in every pixel.
         paths, picked = _through_turns(values, turn, window) if turn else (None, values)
@@ -226,7 +226,7 @@ def _vertices(t, values, support, window, reduced, turn):
     if len(breaks):
         xy = np.insert(xy, breaks, np.nan, axis=1)
         course = None if course is None else np.insert(course, breaks, np.nan, axis=1)
-    return xy, course
+    return xy, course, paths
 
 
 @dataclass(frozen=True)
@@ -396,15 +396,20 @@ def read_trace(frame, window, indices=None, turn=None):
     near = t, values
     t, values = t[inside], values[inside]
     reduced = len(t) > 2 * window.pixels  # one choice for the window, however short its epochs
-    xy, course = _vertices(t, values, support, window, reduced, turn)
+    xy, course, paths = _vertices(t, values, support, window, reduced, turn)
     dots = slice(bool(before), bool(before) + xy.shape[1])
     held = tuple((i, edge[1]) for i, edge in ((0, before), (-1, after)) if edge)
     if held:
         parts = [before and before[0], xy, after and after[0]]
         xy = np.concatenate([part for part in parts if part is not None], axis=1)
         if course is not None:
-            sides = (0, 0), (bool(before), bool(after))
-            course = np.pad(course, sides, constant_values=np.nan)
+            # From an edge to the next extreme an angle can go more than half a turn, but not to
+            # the sample beside it.
+            course = np.pad(course, ((0, 0), (bool(before), bool(after))))
+            if before:
+                course[:, 0] = paths[0] - _short_way(values[0] - xy[:, 0, 1], turn)
+            if after:
+                course[:, -1] = paths[-1] - _short_way(values[-1] - xy[:, -1, 1], turn)
     trace = Trace(xy, t, near, window, dots, held, reduced, turn, ends, course)
     return replace(trace, extent=trace.reach())
 
