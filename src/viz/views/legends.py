@@ -240,7 +240,9 @@ class Legends:
         """A value with its unit, and room for the longest one of its row in view."""
         data, own = layer.data, layer is panel.primary
         low, high = (end[panel.rows.loaded[row] if own else 0] for end in data.extent)
-        unit = panel.value_unit if own else layer.owner.unit or panel.value_unit
+        unit = panel.value_unit
+        if not own:  # on an image the line lies on the scale of the rows, not of their values
+            unit = layer.owner.unit or (panel.axis if panel.heatmap else panel).unit or "a.u."
         texts = [
             panel.write_live(x, panel.order[row]) if own else within(x, high - low)
             for x in (value, low, high)
