@@ -192,6 +192,8 @@ class Decoder:
     def _pixels(self, frames):
         fmt = str(self.reader.colorspace)
         if fmt == "rgb24":
+            if frames.ndim < 4:  # asyncvideo 0.1.2 has no axis for the colors, so it cuts them
+                raise ValueError("Movies of RGB pixels cannot be read. Convert it to yuv420p")
             return frames[0]
         if fmt == "yuvj420p":
             # fastplotlib 0.7 assumes limited range for YUV. Pack these planes

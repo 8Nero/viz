@@ -75,6 +75,29 @@ def test_movies_decode_on_several_cores(monkeypatch, tmp_path):
     assert path.with_suffix(".txt").read_text() == "AUTO"
 
 
+def test_a_movie_of_rgb_pixels_is_right_or_refused(tmp_path):
+    path = tmp_path / "movie.mov"
+    picture = np.arange(16 * 32 * 3, dtype=np.uint8).reshape(16, 32, 3)
+    with av.open(path, "w") as movie:
+        stream = movie.add_stream("png", rate=10)
+        codec = stream.codec_context
+        codec.width, codec.height, codec.pix_fmt = 32, 16, "rgb24"
+        for _ in range(3):
+            movie.mux(stream.encode(av.VideoFrame.from_ndarray(picture, format="rgb24")))
+        movie.mux(stream.encode())
+    decoder = Decoder(Video(path, t=[0, 0.1, 0.2]))
+    try:
+        decoder.want(1)
+        try:
+            _, pixels, _ = decoder.take(Event(), wait=True)
+        except ValueError as reason:
+            assert "RGB" in str(reason)
+        else:  # once asyncvideo can read them
+            np.testing.assert_array_equal(pixels, picture)
+    finally:
+        decoder.close()
+
+
 def test_a_stream_without_a_decoder_does_not_stop_the_others(monkeypatch):
     streams = [SimpleNamespace(codec_context=codec) for codec in (SimpleNamespace(), None)]
     movie = SimpleNamespace(streams=SimpleNamespace(video=streams))
