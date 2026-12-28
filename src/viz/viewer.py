@@ -3,6 +3,7 @@
 import logging
 import math
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import replace
 from time import perf_counter
 
@@ -157,7 +158,7 @@ class Viewer:
         # look that these views have now.
         under = [self.views[name] for name in plan.over] if plan else ()
         looks = {p.name: p.view_type.lower() for p in under if p.track.kind == "trace"}
-        self._opening = layout, looks
+        self._opening = deepcopy(layout), looks  # the user can still change the list
         self._adopt(plan)
         self.figure.canvas.add_event_handler(self._on_close, "close")
         # After fastplotlib, which stretches the plots with the canvas.
