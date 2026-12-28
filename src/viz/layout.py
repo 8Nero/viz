@@ -59,7 +59,9 @@ class Shape:
 class Split:
     """Views and splits in order. Without shares, the sizes are automatic."""
 
-    above = None  # the split around a visible one, known once it is placed
+    # Known once a visible one is placed: the split around it, the pixels of each member (None
+    # if they are fixed) and its least, and the views that got fewer pixels than they ask for.
+    above = sizes = least = tight = None
 
     def __init__(self, kids, shares=None, source=None, places=None):
         self.kids, self.shares = kids, shares
@@ -151,24 +153,29 @@ def _without(node, name):
 
 
 def _allot(room, fixed, least, feet, shares):
-    """Divide pixels: fixed sizes first, then by share, and no less than the least."""
+    """Divide pixels: fixed sizes first, then by share, and no less than the least.
+
+    The feet are the rulers below, which come on top of a share.
+    """
     low = sum(least)
     if room <= low:
         return [room * size / low for size in least]
     free = [i for i, size in enumerate(fixed) if size is None]
     sizes = [least[i] if size is None else size for i, size in enumerate(fixed)]
     if (over := sum(sizes) - room) > 0:
+        # Each gives up the same part of what it has above its least.
         slack = sum(sizes) - low
         sizes = [size - over * (size - m) / slack for size, m in zip(sizes, least)]
     rest = room - sum(size for i, size in enumerate(sizes) if i not in free)
     while free:
         unit = (rest - sum(feet[i] for i in free)) / sum(shares[i] for i in free)
         wants = {i: feet[i] + unit * shares[i] for i in free}
-        tight = {i: least[i] for i in free if wants[i] < least[i]}
-        for i, size in (tight or wants).items():
+        # What would get less than its least takes that first, and the others share again.
+        given = {i: least[i] for i in free if wants[i] < least[i]} or wants
+        for i, size in given.items():
             sizes[i] = size
             rest -= size
-        free = [i for i in free if tight and i not in tight]
+        free = [i for i in free if i not in given]
     return sizes
 
 
@@ -252,7 +259,7 @@ class Tree:
         if len(kids) < 2:
             return kids[0] if kids else None
         shares = node.shares and [node.shares[i] for i in places]
-        return type(node)(kids, shares or self._even(kids, node.across), node, places)
+        return type(node)(kids, shares or self._usual_shares(kids, node.across), node, places)
 
     def _visible(self, split):
         """Places of the visible members, and the visible part of each."""
@@ -264,8 +271,8 @@ class Tree:
         """Which of them share the space that fixed pixels leave."""
         return [self._fixed(kid, across) is None for kid in kids]
 
-    def _even(self, kids, across):
-        """Automatic shares. Pictures take a set part of what they share with time views."""
+    def _usual_shares(self, kids, across):
+        """Even ones, but pictures take a set part of what they share with time views."""
         kinds = [{self.views[name].kind for name in leaves(kid)} for kid in kids]
         pictures = ["picture" in k and "time" not in k for k in kinds]
         if not any(pictures) or not any("time" in k for k in kinds):
@@ -277,10 +284,10 @@ class Tree:
 
     def _automatic(self, split):
         """Shares of all members, hidden ones too, that leave the visible ones as they are."""
-        shares = self._even(split.kids, split.across)
+        shares = self._usual_shares(split.kids, split.across)
         places, kids = self._visible(split)
         if kids:
-            now = self._even(kids, split.across)
+            now = self._usual_shares(kids, split.across)
             scale = sum(shares[i] for i in places) / sum(now)
             for i, share in zip(places, now):
                 shares[i] = share * scale
@@ -390,32 +397,35 @@ class Tree:
         tight = [kid for kid, f, s in zip(node.kids, fixed, sizes) if f is not None and s < f]
         node.tight = self._drawn(tight, across, placed.views)
         for i in range(n - 1):
-            before = self._edge(node, i, True, placed.views)
-            after = self._edge(node, i + 1, False, placed.views)
-            low, high = max(before[3], -after[4]), min(before[4], -after[3])
+            before, low, high = self._edge(node, i, True, placed.views)
+            after, shrink, grow = self._edge(node, i + 1, False, placed.views)
+            # What one side gains, the other one loses.
+            low, high = max(low, -grow), min(high, -shrink)
             key = list(leaves(node.kids[i]))[-1], next(leaves(node.kids[i + 1]))
             at = ends[i] + i
             line = (x + at, y, 1, h) if across else (x, y + at, w, 1)
             reach = min(low, 0), max(high, 0)
-            placed.borders.append(Border(key, across, line, reach, (before[:3], after[:3])))
+            placed.borders.append(Border(key, across, line, reach, (before, after)))
 
     def _drawn(self, nodes, across, views):
         return {name: views[name][2 if across else 3] for kid in nodes for name in leaves(kid)}
 
     def _edge(self, split, i, last, views):
-        """Members of splits that change along a border, pixels of views, the views that touch
-        it, and by how much they can shrink and grow."""
+        """What changes on one side of a border: members of splits, pixels of fixed views and
+        the names of those that touch it. Then by how much that side can shrink and grow."""
         kid = split.kids[i]
         if split.sizes[i] is None:
             pixels = self._drawn([kid], split.across, views)
             names = _facing(kid, split.across, last)
             sizes = [pixels[name] for name in names]
-            return [(split, i)], pixels, names, LEAST - min(sizes), MOST - max(sizes)
+            return ([(split, i)], pixels, names), LEAST - min(sizes), MOST - max(sizes)
         if isinstance(kid, Split) and kid.across == split.across:
             # Only the neighbor gives way, not the whole group that it is in.
-            inner = self._edge(kid, len(kid.kids) - 1 if last else 0, last, views)
-            return [(split, i), *inner[0]], *inner[1:]
-        return [(split, i)], {}, [], split.least[i] - split.sizes[i], math.inf
+            (members, pixels, names), low, high = self._edge(
+                kid, len(kid.kids) - 1 if last else 0, last, views
+            )
+            return ([(split, i), *members], pixels, names), low, high
+        return ([(split, i)], {}, []), split.least[i] - split.sizes[i], math.inf
 
     def resize(self, border, delta):
         """Move a border by pixels from where it was when `rects` returned it."""
@@ -428,11 +438,11 @@ class Tree:
         for sign, (members, drawn, names) in zip((1, -1), border.sides):
             pixels |= drawn | {name: round(drawn[name] + sign * delta) for name in names}
             for split, i in members:
-                _, sizes = changed.setdefault(id(split), (split, split.sizes.copy()))
+                sizes = changed.setdefault(split, split.sizes.copy())
                 if sizes[i] is not None:
                     sizes[i] += sign * delta
         # What had too little room keeps what it got, or it would take more now.
-        around = [split for split, _ in changed.values()]
+        around = list(changed)
         for split in around:
             if split.across == border.across:
                 pixels = split.tight | pixels
@@ -444,7 +454,7 @@ class Tree:
                 chosen.pop(name, None)
             else:
                 chosen[name] = min(size, MOST)
-        for split, sizes in changed.values():
+        for split, sizes in changed.items():
             sizes = {i: size for i, size in enumerate(sizes) if size is not None}
             if len(sizes) > 1:
                 self._settle(split.source)
@@ -543,15 +553,15 @@ class Tree:
         if self._joins(name, node, kind.across):
             sharing, fixed = places, False
         even = share is None or fixed or (split is not node and i not in sharing)
-        if not (even and split.shares is None):
+        if not (even and split.shares is None):  # else they stay automatic
             self._settle(split)
             shares = split.shares
-            if even or not sharing:
+            if even or not sharing:  # as much as the others have on average
                 some = [shares[k] for k in sharing] or shares
                 new = sum(some) / len(some)
-            elif split is node:
+            elif split is node:  # this share of the group with the new view in it
                 new = sum(shares[k] for k in sharing) * share / (1 - share)
-            else:
+            else:  # this share of what the neighbor has
                 new = shares[i] * share
                 shares[i] = _neat(shares[i] - new)
             shares.insert(at, _neat(new))
@@ -619,29 +629,26 @@ class Tree:
 
     # ------------------------------------------------------------ code
 
-    def format(self, looks=(), over=()):
+    def format(self, over=()):
         """The visible arrangement as Python that `parse` reads."""
         node = self._seen(self.root)
-        return "[]" if node is None else self._write(node, dict(looks), dict(over))
+        return "[]" if node is None else self._write(node, dict(over))
 
-    def _write(self, node, looks, over, beside=False):
+    def _write(self, node, over, beside=False):
         if isinstance(node, str):
             chosen = self._chosen(self._standing(node)) if self.views[node].fixed else {}
-            words = [node, looks.get(node), chosen.get(node)]
-            text = ":".join(str(word) for word in words if word is not None)
+            text = f"{node}:{chosen[node]}" if node in chosen else node
             return json.dumps(" + ".join([text, *over.get(node, ())]), ensure_ascii=False)
         beside = self._beside(node, beside)
-        kids = [self._write(kid, looks, over, beside) for kid in node.kids]
+        kids = [self._write(kid, over, beside) for kid in node.kids]
         sharing = [i for i, free in enumerate(self._free(node.kids, node.across)) if free]
         if beside and not node.across or not sharing:
             sharing = range(len(kids))
-        shares, even = (
-            [s[i] for i in sharing] for s in (node.shares, self._even(node.kids, node.across))
-        )
-        ratios = [a / b for a, b in zip(shares, even)]
+        usual = self._usual_shares(node.kids, node.across)
+        ratios = [node.shares[i] / usual[i] for i in sharing]
         if not math.isclose(min(ratios), max(ratios)):
-            for i, share in zip(sharing, shares):
-                kids[i] = f"{share:g}, {kids[i]}"
+            for i in sharing:
+                kids[i] = f"{node.shares[i]:g}, {kids[i]}"
         return f"({', '.join(kids)})" if node.across else f"[{', '.join(kids)}]"
 
 
