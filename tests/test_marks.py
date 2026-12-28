@@ -625,6 +625,26 @@ def test_a_click_beside_the_middle_of_a_tick_finds_its_unit_in_low_rows():
         assert picked == [i for i in range(10, 140, 13) for _ in range(3)]
 
 
+def test_the_ends_of_a_tick_belong_to_its_unit_and_not_to_the_tick_beside_it():
+    spikes = [0.2, 1, 1.012, 3.8]  # the two in the middle lie 4 pixels apart
+    units = nap.TsGroup(
+        {i: nap.Ts([t]) for i, t in enumerate(spikes)},
+        time_support=nap.IntervalSet(0, 4),
+        metadata={"depth": [0, 100, 101, 200]},
+    )
+    with open_viewer({"units": units}, center=2, span=4) as v:
+        v.sort_by("units", "depth", scale=True)
+        draw(v)
+        panel, picked = v.panels[0], []
+        size = panel.primary.tick / panel.subplot.viewport.rect[3]
+        for i in (1, 2):
+            middle = panel.row_center(panel.rows.find(i))
+            for part in (-0.45, 0, 0.45):
+                press(v, *place(v, "units", spikes[i], middle + part * size))
+                picked.append((panel.picked, v.time))
+        assert picked == [(1, spikes[1])] * 3 + [(2, spikes[2])] * 3
+
+
 def test_units_with_one_value_are_told_apart_by_their_spikes():
     units = raster(depth=[0.5, 100, 100, np.nan, np.nan])
     with open_viewer({"units": units}, center=2, span=4) as v:

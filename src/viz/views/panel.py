@@ -685,7 +685,8 @@ class Panel(View):
         near = slice(*data.times.searchsorted((t - REACH * pixel, t + REACH * pixel)))
         units = -data.xy[near, 1].astype(np.intp)
         away = abs(places[units] - place) * self.row_height
-        apart = np.hypot(away, (data.times[near] - t) / pixel)
+        # A tick is tall and thin, so its ends are as much a part of it as its middle.
+        apart = np.hypot(away / self.primary.tick, (data.times[near] - t) / pixel)
         apart[away > self.primary.tick / 2] = math.inf
         if not len(apart) or apart.min() == math.inf:
             return closest
