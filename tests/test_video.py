@@ -139,6 +139,23 @@ def test_playback_catches_up_to_the_requested_frame(mp4_path):
     assert index == 1 and (pixels == 1).all()
 
 
+def test_a_decode_that_never_ends_is_given_up_during_a_drag(monkeypatch, mp4_path):
+    now = [0]
+    monkeypatch.setattr("viz.data.video.monotonic", lambda: now[0])
+    decoder = Decoder(Video(mp4_path, t=[0, 1, 2]))
+    decoder.reader = reader = FakeReader((3, 2, 2, 3), instant=False)
+    reader.shutdown = Mock()
+    for index in range(3):
+        now[0] = 14 * index
+        decoder.want(index)
+        assert decoder.take(Event(), wait=False) is None
+    now[0] = 31
+    with pytest.raises(TimeoutError, match="camera.mp4"):
+        decoder.take(Event(), wait=False)
+    reader.shutdown.assert_called_once_with(wait=False)  # the process may hang on
+    assert decoder.reader is None  # so another try opens the movie again
+
+
 def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypatch, mp4_path):
     opened = []
 

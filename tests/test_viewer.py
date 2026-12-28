@@ -1370,6 +1370,55 @@ def test_video_reads_only_changed_visible_frames(rgb_camera):
         assert viewer.frame_indices[0] is None and requests == [0, 1, 2]
 
 
+def read_once(viewer):
+    """Draw while a frame is missing, and wait for the read that this starts."""
+    viewer.figure.canvas.draw()
+    viewer.loader.pending.result(timeout=5)
+
+
+def test_a_drag_in_a_still_window_shows_each_frame_that_is_done(movie):
+    path, requests = movie(10)
+    video, trials = viz.Video(path, t=np.arange(10)), nap.IntervalSet(0, 9)
+    with open_viewer({"camera": video, "trials": trials}, center=4, span=20) as viewer:
+        draw(viewer)
+        camera, reader = viewer.cameras["camera"], asyncvideo.AsyncVideoReader()
+        reader.instant = False
+        viewer.seek(5)
+        read_once(viewer)
+        for frame in 5, 6, 7:
+            viewer.seek(frame + 1)  # goes on before the frame is there
+            reader.futures[frame].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+            read_once(viewer)
+            read_once(viewer)
+            assert camera.index == frame and requests[-1] == frame + 1
+        reader.futures[8].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        draw(viewer)
+        assert camera.index == 8 and requests == [4, 5, 6, 7, 8]
+
+
+def test_a_slow_movie_holds_up_neither_another_nor_a_new_look(movie):
+    path, requests = movie(20)
+    t = np.arange(0, 10, 0.1)
+    slow, quick = viz.Video(path, t=np.arange(20)), viz.Video(path, t=np.arange(20) / 2)
+    lfp = nap.TsdFrame(t=t, d=np.sin(t[:, None] + np.arange(3)))
+    with open_viewer({"slow": slow, "quick": quick, "lfp": lfp}, center=4, span=20) as viewer:
+        draw(viewer)
+        reader, panel = asyncvideo.AsyncVideoReader(), viewer.panels[0]
+        reader.instant = False
+        viewer.seek(6)
+        read_once(viewer)
+        reader.futures[12].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        read_once(viewer)
+        viewer.set_heatmap("lfp")
+        assert panel.graphic is None  # no image yet
+        read_once(viewer)
+        read_once(viewer)
+        assert viewer.frame_indices == {"slow": None, "quick": 12} and panel.graphic.visible
+        reader.futures[6].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        draw(viewer)
+        assert viewer.frame_indices == {"slow": 6, "quick": 12} and requests == [4, 8, 6, 12]
+
+
 def test_a_late_frame_never_takes_the_place_of_a_closer_one(movie, wall, monkeypatch):
     path, requests = movie(10)
     video, trials = viz.Video(path, t=np.arange(10)), nap.IntervalSet(0, 9)

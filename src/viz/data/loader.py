@@ -2,6 +2,7 @@
 
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import wait as wait_for
 from dataclasses import dataclass, replace
 from threading import Event
 from time import perf_counter
@@ -34,12 +35,12 @@ class EventLookup:
     future: Future
 
 
-def _read(requests, decoders, indices, window, cancelled, wait):
+def _read(requests, decoders, indices, window, cancelled, playing):
     """Start all cameras before slicing signals. Only this worker waits for I/O.
 
-    A newer seek stops the wait for frames but keeps everything already done:
+    Playback waits for its frames. A newer seek stops that but keeps everything already done:
     the signals and any frame that has arrived are still drawn at their true times.
-    Outside playback the signals never wait for a frame; it arrives with a later read.
+    Otherwise a slow frame holds up nothing and arrives with a later read.
     A source that fails is reported by itself, so everything else still arrives.
     """
     failures = {}  # message, seconds that the attempt took, and traceback
@@ -57,7 +58,11 @@ def _read(requests, decoders, indices, window, cancelled, wait):
     for name, index in indices.items():
         attempt(name, decoders[name].want, index)
     data = {key: attempt(key, read, window) for key, read in requests.items()}
-    frames = {name: attempt(name, decoders[name].take, cancelled, wait) for name in indices}
+    if not playing and not requests:
+        # Most frames take only a moment, so those of all cameras still arrive together.
+        futures = [decoders[name].inflight[1] for name in indices if decoders[name].inflight]
+        wait_for(futures, timeout=0.03)
+    frames = {name: attempt(name, decoders[name].take, cancelled, playing) for name in indices}
     data = {key: result for key, result in data.items() if key not in failures}
     frames = {name: taken for name, taken in frames.items() if taken is not None}
     return WindowResult(window, data, frames, failures)
@@ -189,13 +194,14 @@ class WindowLoader:
                 return None  # playback goes on, if only to find that it is over
             self._settle(target, {})
             return target
-        self.reading = requests.keys() | changed.keys()
+        reading = requests.keys() | changed.keys()
+        if (reading, target) != (self.reading, self.target):  # else a frame is still missing
+            self.requested = perf_counter()
+        self.reading = reading
         self.target = target = replace(target, abandoned=Event())
-        self.requested = perf_counter()
         self.cancelled = Event()
-        wait = clock.playing or not requests
         self.pending = self.worker.submit(
-            _read, requests, self.decoders, changed, target, self.cancelled, wait
+            _read, requests, self.decoders, changed, target, self.cancelled, clock.playing
         )
         return None
 
@@ -209,6 +215,7 @@ class WindowLoader:
         except Abandoned:
             return None
         self._settle(result.window, result.data)
+        self.reading -= result.data.keys() | result.frames.keys() | result.failures.keys()
         for source in result.data.keys() | result.frames.keys():
             self.failures.pop(source, None)
         for source, (text, took, traceback) in result.failures.items():

@@ -124,6 +124,7 @@ class Decoder:
         self.video = video
         self.reader = None
         self.inflight = None
+        self.overdue = None  # when to give up on the decode in flight
         self.wanted = None
         self.broken = None  # why the movie did not open, unless another try may work
 
@@ -144,6 +145,7 @@ class Decoder:
                 self.broken = exc
                 raise
         self.inflight = index, self.reader[index]
+        self.overdue = monotonic() + 30
 
     def _open(self):
         self.reader = _open_reader(self.video.path)
@@ -161,8 +163,8 @@ class Decoder:
             self.inflight = None
             if index != self.wanted:
                 self._start(self.wanted)
-                # Playback waits for the requested frame. Scrubbing can use
-                # the older one while the new one decodes, unless it failed.
+                # Playback waits for the requested frame. A drag shows the
+                # older one while the new one decodes, unless it failed.
                 if wait and not cancelled.is_set():
                     continue
                 if future.cancelled() or future.exception() is not None:
@@ -175,17 +177,16 @@ class Decoder:
 
     def _ready(self, future, cancelled, wait):
         # Never cancel the Future directly or wait indefinitely for a dead worker.
-        deadline = monotonic() + 30
         process = getattr(self.reader, "_worker", None)
         while not future.done():
             if process is not None and not process.is_alive():
                 self.close()  # asyncvideo would never answer
                 raise RuntimeError(f"The process that reads {self.video.path.name} has ended")
+            if monotonic() > self.overdue:
+                self.close(wait=False)  # the process may hang for much longer
+                raise TimeoutError(f"Timed out decoding {self.video.path.name}")
             if not wait or cancelled.is_set():
                 return False
-            if monotonic() > deadline:
-                self.close()
-                raise TimeoutError(f"Timed out decoding {self.video.path.name}")
             wait_for([future], timeout=0.02)
         return True
 
@@ -202,8 +203,8 @@ class Decoder:
             return self.reader.to_rgb(packed.reshape(-1, frames[0].shape[-1]))
         return tuple(plane[0] for plane in frames)
 
-    def close(self):
+    def close(self, wait=True):
         self.inflight = None
         if self.reader is not None:
-            self.reader.shutdown(wait=True)
+            self.reader.shutdown(wait=wait)
             self.reader = None
