@@ -284,7 +284,7 @@ def _recordings(subject, ses, problems):
                 raise ValueError(f"Another recording of {name} also has session {ses}")
             probe, contacts = read_probe(path / "probe.json", name)
             lfp = _cut(path, part, contacts)
-        except (OSError, KeyError, TypeError, ValueError) as exc:
+        except Exception as exc:  # a damaged file can fail in any way
             problems[place] = _reason(exc)
         else:
             names.add(name)

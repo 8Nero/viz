@@ -341,6 +341,16 @@ def test_an_lfp_says_what_it_needs(project):
     assert "needs probe.json and sessions.csv" in load_part(project)[1]
 
 
+@pytest.mark.parametrize("name", ["probe.json", "sessions.csv", "sync_map.npy"])
+@pytest.mark.parametrize("content", [b"", b"[]", b"\x93NUMPY"])
+def test_a_damaged_recording_leaves_out_only_its_lfp(project, name, content):
+    path, _ = join(project)
+    (path / name).write_bytes(content)
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    session, told = load_part(project)
+    assert set(session) == {"speed"} and "joined/ProbeA/eeg.dat: " in told
+
+
 def test_two_recordings_of_a_probe_with_the_same_session_are_told(project):
     join(project)
     join(project, "again/ProbeA")
