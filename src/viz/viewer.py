@@ -649,7 +649,9 @@ class Viewer:
         other = None if by in (ONE, TIME) else self.views[by]
         panel.shade_kind = other.value_kind if other else (None, None)
         shade = other and other.track.source
-        return reader if reader.shade is shade else reader.with_shade(shade)
+        stepped = other is not None and other.marks.shape == "steps"
+        same = reader.shade is shade and reader.stepped == stepped
+        return reader if same else reader.with_shade(shade, stepped)
 
     def set_marks(
         self,
@@ -689,10 +691,14 @@ class Viewer:
     def _set_marks(self, view, **changes):
         shape, view.marks = view.marks.shape, replace(view.marks, **changes)
         view.resize()
+        reshaped = view.marks.shape != shape
         for layer in self._layers(view):
             layer.resize()
-            if view.marks.shape != shape and layer.data is not None:
+            if reshaped and layer.data is not None:
                 layer.panel._plot_traces()  # steps can lie outside the range of the line
+        for path in self.panels if reshaped else ():
+            if path.state is not None and path.follows("path") == view.name:
+                self._repaint(path)  # with the values that the steps hold
 
     def show_fields(self, name, *fields):
         """Choose the fields that the inspector tells about each row, in this order.
