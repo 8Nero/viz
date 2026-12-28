@@ -790,7 +790,7 @@ class BandLayer(Layer):
             return
         left, top, width, height = self.panel.subplot.viewport.rect
         active = self.active(window.time) if window.in_view else None
-        candidates = bands.labels
+        candidates = bands.wide
         if active is not None and active not in candidates:
             candidates = (*candidates, active)
         colors, picked = self.panel.colors, self.owner.picked

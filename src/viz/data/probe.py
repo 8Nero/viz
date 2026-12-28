@@ -73,14 +73,15 @@ class ProbeSelection:
         self.shanks = {
             key: np.flatnonzero(shanks == key) for key in probe.shanks if key in probe.shank_ids
         }
+        # The row of each contact on its shank, from the lowest up. One height is one row.
         self.rows = np.empty(len(self.lookup), dtype=np.intp)
         for indices in self.shanks.values():
             self.rows[indices] = np.unique(self.xy[indices, 1], return_inverse=True)[1]
         self.contacts = {}  # panel name -> original row to probe index
-        self.frames = set()
-        self.targets = set()
+        self.frames = set()  # names of the panels with a TsdFrame, which the step thins out
+        self.targets = set()  # names of the panels that follow the selection
         self.selected = np.ones(len(self.lookup), dtype=bool)
-        self.sampled = self.selected
+        self.sampled = self.selected  # what the step leaves of it, for the frames
         self.step = 1
 
     def indices(self, ids):
@@ -176,7 +177,9 @@ class ProbeSelection:
         if more:
             on = (self.selected & alone).any()
             return self.selected & ~alone if on else self.selected | alone
-        return alone & (not np.array_equal(self.selected, alone))
+        if np.array_equal(self.selected, alone):
+            return np.zeros_like(alone)
+        return alone
 
     def select(self, selected, step, targets):
         if not isinstance(step, Integral) or isinstance(step, bool) or step < 1:

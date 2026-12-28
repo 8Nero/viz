@@ -345,7 +345,7 @@ def _number_first(value):
 def _link_units(found, probes, problems):
     """Put units on the probe in their name, or on the only one, by the channel of each unit."""
     for name, units in found.items():
-        if not probes or not isinstance(units, nap.TsGroup):
+        if not isinstance(units, nap.TsGroup):
             continue
         pairs = name.rpartition("/")[2].split("_")
         own = [pair for pair in pairs if pair.startswith("probe-")] or list(probes)

@@ -379,27 +379,29 @@ def _crossing(t, values, i, edge, support, window, turn, ends):
 
 
 def read_trace(frame, window, indices=None, turn=None):
+    """Every sample in the window, or the lowest and the highest of each pixel if they crowd."""
     lo, hi = window.bounds
-    sl = frame.get_slice(lo, hi)
+    rows = frame.get_slice(lo, hi)
     # One more sample on each side shows where the line enters and leaves the window.
-    start, stop = max(0, sl.start - 1), min(len(frame), sl.stop + 1)
+    start, stop = max(0, rows.start - 1), min(len(frame), rows.stop + 1)
     t = frame.t[start:stop]
     values = values_for(frame, slice(start, stop), indices)
     if values.ndim == 1:
         values = values[:, None]
     support = frame.time_support
-    first, last = sl.start - start, sl.stop - start
+    inside = slice(rows.start - start, rows.stop - start)
     ends = _ends(values, turn) if turn else None
-    before = _crossing(t, values, first, lo, support, window, turn, ends)
-    after = _crossing(t, values, last, hi, support, window, turn, ends)
+    before = _crossing(t, values, inside.start, lo, support, window, turn, ends)
+    after = _crossing(t, values, inside.stop, hi, support, window, turn, ends)
     near = t, values
-    t, values = t[first:last], values[first:last]
+    t, values = t[inside], values[inside]
     reduced = len(t) > 2 * window.pixels  # one choice for the window, however short its epochs
     xy, course = _vertices(t, values, support, window, reduced, turn)
     dots = slice(bool(before), bool(before) + xy.shape[1])
     held = tuple((i, edge[1]) for i, edge in ((0, before), (-1, after)) if edge)
     if held:
-        xy = np.concatenate([*(before or ())[:1], xy, *(after or ())[:1]], axis=1)
+        parts = [before and before[0], xy, after and after[0]]
+        xy = np.concatenate([part for part in parts if part is not None], axis=1)
         if course is not None:
             sides = (0, 0), (bool(before), bool(after))
             course = np.pad(course, sides, constant_values=np.nan)
@@ -423,6 +425,7 @@ class HeatmapData:
 
     def index_at(self, t):
         """The cell that covers a session time, or None."""
+        # As in bin_starts, 0.3 belongs to the cell that starts at 3 * 0.1.
         i = self.bounds[:, 0].searchsorted(np.nextafter(t, np.inf), side="right") - 1
         return i if i >= 0 and t <= self.bounds[i, 1] else None
 
@@ -437,7 +440,10 @@ def bin_starts(times, edges):
 
 
 def _native_cells(frame, window, first, stop):
-    """Use centered cells only when most time steps within epochs are regular and resolved."""
+    """Use centered cells only when most time steps within epochs are regular and resolved.
+
+    Return their samples, their bounds and how many more samples to read on each side, or None.
+    """
     if stop - first > window.pixels + 1:
         return None
     # Look beyond both edges. A cell can fill a zoomed-in window even when its timestamp is
@@ -449,6 +455,7 @@ def _native_cells(frame, window, first, stop):
     if len(support) > 1:
         # Never infer a period across support gaps.
         steps[np.asarray(support_breaks(times, support), dtype=int) - 1] = np.inf
+    # The steps between the samples in the window, and two more on each side.
     near = steps[max(0, first - start - 2) : stop - start + 1]
     # Samples with one timestamp share the cell of a single one.
     near = near[np.isfinite(near) & (near > 0)]
@@ -472,12 +479,13 @@ def _native_cells(frame, window, first, stop):
         epochs = support.start.searchsorted(times, side="right") - 1
         left = np.maximum(left, support.start[epochs])
         right = np.minimum(right, support.end[epochs])
+    # The cells from a up to b reach into the window.
     a = right.searchsorted(lo, side="right")
     b = left.searchsorted(hi)
     # A cell narrower than a pixel can fall between two pixels and disappear. Of three samples
     # with one timestamp the second has no width at all.
-    narrow = width[a:b][width[a:b] > 0]
-    if a >= b or narrow.min(initial=np.inf) + tolerance < window.pixel:
+    width = width[a:b]
+    if a >= b or width[width > 0].min(initial=np.inf) + tolerance < window.pixel:
         return None
     bounds = np.column_stack((left[a:b].clip(min=lo), right[a:b].clip(max=hi)))
     # One more sample where an edge of the window lies between two that belong together.
@@ -493,7 +501,8 @@ def _bin_values(frame, indices, edges, first, stop, statistic, window, turn):
     cuts[0], cuts[-1] = first, stop
     # The mean of angles has the direction of the sum of their vectors.
     circular = turn and statistic == "mean"
-    kind, lowest = np.complex128 if circular else np.float64, 0.0
+    kind = np.complex128 if circular else np.float64
+    lowest = 0.0  # angle of each column, or zero if none is negative
     sums = np.zeros((len(edges) - 1, channels), dtype=kind)
     counts = np.broadcast_to(np.diff(cuts)[:, None], sums.shape).copy()
     step = max(1, BLOCK_VALUES // channels)
@@ -537,7 +546,15 @@ def read_now(frame, window, indices):
     return window.time, values_for(frame, slice(here, here + 1), indices)[0].astype(float)
 
 
+def _between(times, values, t):
+    """The values at a time on the line from one sample to the next."""
+    share = (t - times[0]) / (times[1] - times[0])
+    with np.errstate(invalid="ignore"):  # between two infinite samples
+        return values[0] + share * (values[1] - values[0])
+
+
 def read_heatmap(frame, window, indices, statistic, turn=None):
+    """A cell for each sample where they are regular and resolved, else one for each pixel."""
     lo, hi = window.bounds
     first = frame.t.searchsorted(lo)
     stop = frame.t.searchsorted(hi, side="right")
@@ -550,11 +567,10 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
         if statistic == "rms":
             values = np.abs(values)
         edges = np.full((2, values.shape[1]), np.nan)
-        for edge, more, bound, i in (0, before, lo, 0), (1, after, hi, len(times) - 2):
-            if more:
-                share = (bound - times[i]) / (times[i + 1] - times[i])
-                with np.errstate(invalid="ignore"):  # between two infinite samples
-                    edges[edge] = values[i] + share * (values[i + 1] - values[i])
+        if before:
+            edges[0] = _between(times[:2], values[:2], lo)
+        if after:
+            edges[1] = _between(times[-2:], values[-2:], hi)
         times, values = (a[before : len(a) - after] for a in (times, values))
         # Rasterize clipped cell edges at logical pixel centers. This keeps a
         # single fixed-size texture even across disjoint epochs and zoom levels.
@@ -593,8 +609,7 @@ class Areas:
         x = np.float32(x)  # rounded like the points, so that both ends of a run belong to it
         i = self.x.searchsorted(x, side="right") - 1
         if i in self.starts:
-            share = (x - self.x[i]) / (self.x[i + 1] - self.x[i])
-            return self.heights[i] + share * (self.heights[i + 1] - self.heights[i])
+            return _between(self.x[i : i + 2], self.heights[i : i + 2], x)
         return self.heights[i] if i >= 0 and x == self.x[i] else None
 
 

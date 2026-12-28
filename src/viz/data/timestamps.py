@@ -38,7 +38,7 @@ class Timestamps:
     def __init__(self, source, start, stop):
         self.start, self.stop = start, stop
         self._cache = {}
-        self._filter = None, None
+        self._filter = None, None  # the mask and the label codes behind the cached intervals
         self._times = self._units = None
         if isinstance(source, Video):
             self.kind, self.count = "samples", len(source.t)
@@ -133,7 +133,8 @@ class Timestamps:
     def _shown(self):
         """Positions, bounds and label codes of the intervals that are not filtered out."""
         groups = self.track.groups
-        chosen = self.track.visible, None if groups is None else groups.codes
+        codes = None if groups is None else groups.codes
+        chosen = self.track.visible, codes
         if any(a is not b for a, b in zip(chosen, self._filter)):
             self._filter = chosen
             self._cache.clear()
