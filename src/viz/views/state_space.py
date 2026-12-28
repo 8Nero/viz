@@ -15,6 +15,8 @@ class StateSpace:
 
     axis = None  # of a path in 3D, with its name under the pointer
     turning = False
+    whole = None  # the corners of what the last fit saw and what came since
+    follows = False  # whether a closer view moves along with the current point
 
     def __init__(self, panel):
         self.panel = panel
@@ -50,7 +52,7 @@ class StateSpace:
         self.graphic.thickness, self.samples.sizes = 2.2 * marks.width, 3 * marks.width
         self.graphic.alpha = self.samples.alpha = marks.opacity
 
-    def configure(self, reader, equal_aspect, angle=None):
+    def configure(self, reader, equal_aspect, angle=None, follow=False):
         # Changing the trail or its color alone should preserve the user's camera and the path.
         same = self.reader is not None and self.reader.indices == reader.indices
         self._late = same and (self._late or reader.read_key != self.reader.read_key)
@@ -62,6 +64,9 @@ class StateSpace:
             self._fit_pending = True
         self.reader = reader
         self.equal_aspect = self.subplot.camera.maintain_aspect = equal_aspect
+        starts, self.follows = follow and not self.follows, follow
+        if starts:
+            self._keep_up()
 
     def readers(self):
         reads = self.reader.readers()
@@ -89,6 +94,8 @@ class StateSpace:
         if places is not self._places:
             self._places = places
             upload(self.spikes, () if places is None else places)
+            if places is not None and len(places):
+                self._grow(places.min(axis=0), places.max(axis=0))
 
     def recolor(self, reader):
         """Follow a new choice. The path stays while the values behind its colors load."""
@@ -103,6 +110,7 @@ class StateSpace:
             "trail": self.reader.trail,
             "reference": self.reader.reference,
             "equal_aspect": self.equal_aspect,
+            "follow": self.follows,
         }
 
     def set_theme(self, colors):
@@ -177,9 +185,46 @@ class StateSpace:
     def _draw(self, xy):
         upload(self.graphic, xy)
         upload(self.samples, xy)
+        if self.data is not None and self.data.bounds:
+            self._grow(*self.data.bounds)
 
     def _mark(self):
         upload(self.marker, () if self.current is None else np.array([self.current[1:]]))
+        if self.current is not None:
+            self._grow(self.current[1:], self.current[1:])
+            if self.follows:
+                self._keep_up()
+
+    def _grow(self, low, high):
+        """Count what lies outside to the whole, as if the last fit had seen it."""
+        if not self._fit_pending:
+            first, last = self.whole
+            self.whole = np.minimum(first, low), np.maximum(last, high)
+
+    @property
+    def _frame(self):
+        """The low and the high corner of what is on show, without the margin of a fit."""
+        low, high = np.transpose((self.subplot.x_range, self.subplot.y_range))
+        half = (high - low) / 2 * self._share
+        return (low + high) / 2 - half, (low + high) / 2 + half
+
+    def _keep_up(self):
+        """Move just so far that the current point is in the middle half of what is on show.
+
+        It stops at the end of the whole. So a fitted picture stays, as does a closer one while
+        the point is around its middle.
+        """
+        if self._fit_pending or self.current is None:
+            return
+        (low, high), (first, last) = self._frame, self.whole
+        point, edge = np.array(self.current[1:], dtype=float), (high - low) / 4
+        shift = point - np.clip(point, low + edge, high - edge)
+        shift = np.clip(shift, np.minimum(0, first - low), np.maximum(0, last - high))
+        if shift.any():
+            self._shift(shift)
+
+    def _shift(self, shift):
+        self.subplot.controller.shift(shift)
 
     def refit(self, around=None):
         """Fit once, waiting for the first finite pair if the window is empty.
@@ -220,6 +265,7 @@ class StateSpace:
 
     def _around(self, low, high):
         """The camera that sees everything from the low to the high corner."""
+        self.whole = low, high
         x, y = (low + high) / 2
         width, height = (high - low) / self._share
         return {

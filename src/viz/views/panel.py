@@ -371,7 +371,7 @@ class Panel(View):
         first = zip("xy", (self.track.labels[i] for i in self.track.state_columns))
         return self.path_options or dict(first)
 
-    def set_state(self, reader, equal_aspect, angle=None):
+    def set_state(self, reader, equal_aspect, angle=None, follow=False):
         kind = StateSpace3D if len(reader.columns) == 3 else StateSpace
         if type(self.state) is not kind:
             self.set_traces()
@@ -379,7 +379,7 @@ class Panel(View):
                 layer.clear()
             self.state = kind(self)
             self.subplot.controller.enabled = self.visible
-        self.state.configure(reader, equal_aspect, angle)
+        self.state.configure(reader, equal_aspect, angle, follow)
 
     def set_traces(self):
         # Remember only settings. The inactive view releases its graphics and reads.

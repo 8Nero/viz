@@ -856,6 +856,7 @@ class Viewer:
         reference=None,
         trail=None,
         equal_aspect=True,
+        follow=False,
         angle=None,
     ):
         """Plot two or three TsdFrame column labels against each other on the shared clock.
@@ -864,6 +865,9 @@ class Viewer:
         in seconds, or zero for just the current point. An optional IntervalSet
         supplies a fixed reference cloud. For columns measured in different
         units, equal_aspect=False fits each axis independently.
+
+        A closer view holds its place. With follow=True it moves along with the
+        current point, in 2D and in 3D.
 
         With z the path lies in a box that a drag turns. Its angle is the azimuth and
         the elevation of the viewer in degrees: (-90, 90) looks straight down with x to
@@ -878,7 +882,7 @@ class Viewer:
             angle = tuple(map(float, angle))
             if len(angle) != 2 or not (math.isfinite(angle[0]) and -90 <= angle[1] <= 90):
                 raise ValueError("The angle is an azimuth and an elevation from -90 to 90")
-        dest.set_state(self._shaded(dest, reader), equal_aspect, angle)
+        dest.set_state(self._shaded(dest, reader), equal_aspect, angle, bool(follow))
         self._relayout()
 
     def set_traces(self, name):

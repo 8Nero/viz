@@ -43,6 +43,12 @@ class Turntable(PanZoomController):
                 self._still = False
         super().handle_event(event, viewport)
 
+    def shift(self, by):
+        """Move a flat picture by so much of what it shows. A drag goes on from there."""
+        position = np.add(self._get_camera_state()["position"], (*by, 0))
+        self._set_camera_state({"position": position})
+        self._cameras[0][0].set_state({"position": position})
+
     def _apply_action(self, action):
         """A press alone must not change anything."""
         if np.any(action.delta):

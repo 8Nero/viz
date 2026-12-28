@@ -508,7 +508,7 @@ class Inspector(ImguiWindow):
         return counts
 
     def _path(self, view):
-        """The columns, the angle in 3D, how much of the path to draw and what is behind it."""
+        """The columns, the angle in 3D, how much of the path to draw and how to look at it."""
         w, viewer, reader = self.w, self.viewer, view.state.reader
         apply = partial(viewer.set_state_space, view.name, **view.state.options)
         names, columns = view.track.row_names, view.track.state_columns
@@ -583,6 +583,10 @@ class Inspector(ImguiWindow):
         every = "all" if len(reader.indices) == 3 else "both"
         if self._switch(f"Equal scale on {every} axes", "equal", equal):
             apply(equal_aspect=not equal)
+        follows = view.state.options["follow"]
+        if self._switch("Follow the current point", "follow", follows):
+            apply(follow=not follows)
+        imgui.set_item_tooltip("A closer view moves along with it")
 
     def _angle(self, view, apply):
         """From where the box of a path in 3D is seen. A drag over the plot does the same."""

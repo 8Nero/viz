@@ -78,7 +78,7 @@ def styled(v, given):
 
 def arranged(v, given):
     """The default arrangement stays, with other looks, a view less and one on top."""
-    v.set_state_space("position", "x", "y", equal_aspect=False)
+    v.set_state_space("position", "x", "y", equal_aspect=False, follow=True)
     v.set_heatmap(ODD, scale=True)
     v.sort_by("units", "region", descending=True)
     v.add_layer("speed", source=3)

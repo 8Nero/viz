@@ -1,10 +1,13 @@
 """Spatial cameras, shared-clock selections and view changes."""
 
+from dataclasses import replace
+
 import numpy as np
 import pynapple as nap
 import pytest
 from imgui_bundle import imgui
 
+import viz
 from tests._offscreen import (
     corner_menu,
     double_click,
@@ -385,6 +388,158 @@ def test_the_point_of_a_short_trail_stays_in_sight(spiral, trail):
             v.seek(50)
             draw(v)
             v.refit("path")
+
+
+@pytest.fixture(params=["xy", "xyz"])
+def loop(request):
+    """A path in 2D or 3D that comes around every 20 s and has all of it behind it."""
+    t = np.arange(0, 60, 0.05)
+    turn = 2 * np.pi * t / 20
+    places = np.column_stack((3 * np.cos(turn), 2 * np.sin(turn), np.sin(turn / 3)))
+    frame = nap.TsdFrame(t=t, d=places, columns=["x", "y", "z"])
+    return viz.Path(frame, *request.param, trail=2, reference=frame.time_support)
+
+
+def scroll(v, state, notches, at=None):
+    """Zoom with the wheel at the current point, or at another place on the canvas."""
+    x, y = state.on_screen([state.current[1:]])[0] if at is None else at
+    for _ in range(notches):
+        send(v, "wheel", x=x, y=y, dx=0, dy=-300)
+    for _ in range(100):
+        if not v.views["path"].subplot.controller._actions:
+            break
+        draw(v)
+
+
+def within(state):
+    """Where the current point is in the picture, from 0 to 1 along each axis."""
+    low, high = state._frame
+    return (np.array(state.current[1:]) - low) / (high - low)
+
+
+def sees(state):
+    return (abs(within(state) - 0.5) < 0.5 + 1e-6).all()
+
+
+@pytest.mark.parametrize("follow", [False, True])
+def test_a_closer_view_moves_along_with_the_current_point(loop, follow):
+    with open_viewer({"path": replace(loop, follow=follow)}, center=30, span=60) as v:
+        state = v.views["path"].state
+        draw(v)
+        fitted = np.array(state._frame)
+        for t in np.arange(1, 59, 4):
+            v.seek(t)
+            draw(v)
+            np.testing.assert_allclose(state._frame, fitted, atol=1e-9)  # all is on show
+        v.seek(30)
+        draw(v)
+        scroll(v, state, 4)
+        low, high = state._frame
+        size, (first, last) = high - low, state.whole
+        assert (size[:2] < 0.6 * (last - first)[:2]).all()
+        lost = moved = 0
+        for t in np.arange(30, 52, 0.25):
+            v.seek(t)
+            draw(v)
+            place, before = within(state), low
+            low, high = state._frame
+            np.testing.assert_allclose(high - low, size)
+            moved += (low != before).any()
+            lost += not sees(state)
+            if follow:
+                # In the middle half, unless the picture is at an end of the whole.
+                beside = (place < 0.25 - 1e-6) & (low > first + 1e-6)
+                assert not (beside | (place > 0.75 + 1e-6) & (high < last - 1e-6)).any(), t
+                # A zoom beside a flat path can lead past an end, and following no further.
+                assert (low >= np.minimum(first, before) - 1e-6).all()
+                assert (high <= np.maximum(last, before + size) + 1e-6).all()
+        assert (lost == 0 and moved > 20) if follow else (lost > 20 and moved == 0)
+
+
+def test_a_view_that_follows_stands_still_while_the_point_is_around_its_middle(loop):
+    with open_viewer({"path": replace(loop, follow=True)}, center=30, span=60) as v:
+        state = v.views["path"].state
+        v.seek(22.5)
+        draw(v)
+        scroll(v, state, 8)
+        state._shift(np.array(state.current[1:]) - np.mean(state._frame, axis=0))
+        still = np.array(state._frame)
+        np.testing.assert_allclose(within(state)[:2], 0.5)
+        steps = moved = 0
+        for t in np.arange(22.55, 24.5, 0.05):
+            v.seek(t)
+            draw(v)
+            low, high = still
+            if (abs((np.array(state.current[1:]) - low) / (high - low) - 0.5) < 0.25).all():
+                np.testing.assert_array_equal(state._frame, still)
+                steps += 1
+            else:
+                moved += abs(np.array(state._frame) - still).max() > 1e-6
+        assert steps > 3 and moved > 3
+
+
+def test_a_drag_looks_elsewhere_until_the_point_moves_on(loop):
+    flat = loop.z is None
+    with open_viewer({"path": replace(loop, follow=True)}, center=30, span=60) as v:
+        state = v.views["path"].state
+        v.seek(33)
+        draw(v)
+        scroll(v, state, 5)
+        v.seek(33.5)
+        draw(v)
+        frame = np.array(state._frame)
+        left, top, width, height = state.subplot.viewport.rect
+        x, y = left + width / 2, top + height / 2
+        keys = {} if flat else {"modifiers": ("Shift",)}
+        send(v, "pointer_down", x=x, y=y, button=1, buttons=(1,), **keys)
+        for d in range(20, 200, 20):
+            send(v, "pointer_move", x=x + d, y=y + d, button=1, buttons=(1,), **keys)
+        for _ in range(40):
+            draw(v)
+        assert abs(np.array(state._frame) - frame).max() > 0.3
+        # The drag is not over yet, and still the point does not get lost.
+        for t in 33.55, 33.6, 33.65:
+            v.seek(t)
+            draw(v)
+            draw(v)
+            assert sees(state)
+        send(v, "pointer_up", x=x + 180, y=y + 180, button=1, buttons=(), **keys)
+
+
+def test_a_view_follows_where_the_path_leaves_the_last_fit(spiral):
+    with open_viewer({"path": viz.Path(spiral, "x", "y", follow=True)}, center=5, span=4) as v:
+        state = v.views["path"].state
+        draw(v)
+        size = np.ptp(state._frame, axis=0)
+        for t in 20, 90, 40:
+            v.center = t
+            v.seek(t)
+            draw(v)
+            assert sees(state)
+            np.testing.assert_allclose(np.ptp(state._frame, axis=0), size)
+
+
+def test_following_is_a_switch_that_brings_the_point_back_at_once(loop, widgets):
+    with open_viewer({"path": loop}, center=30, span=60) as v:
+        view = v.views["path"]
+        inspect(v, widgets, "path")
+        v.seek(30)
+        draw(v)
+        scroll(v, view.state, 5)
+        v.seek(40)
+        draw(v)
+        assert not sees(view.state)
+        assert "follow=True" not in v.code()
+        size = np.ptp(view.state._frame, axis=0)
+        menu(v, widgets, "follow")
+        assert view.state.options["follow"] and "follow=True" in v.code()
+        assert sees(view.state)
+        np.testing.assert_allclose(np.ptp(view.state._frame, axis=0), size)
+        v.set_traces("path")
+        v.set_state_space("path", **view.path_choice)
+        assert view.state.options["follow"]  # it is remembered like the trail
+        menu(v, widgets, "follow")
+        assert not view.state.options["follow"]
 
 
 def test_a_path_stays_on_screen_while_another_trail_loads(spiral):

@@ -95,8 +95,8 @@ class StateSpace3D(StateSpace):
         if self._seen:
             self._cut()  # just outside of a wall, by the width of the path
 
-    def configure(self, reader, equal_aspect, angle=None):
-        super().configure(reader, equal_aspect)
+    def configure(self, reader, equal_aspect, angle=None, follow=False):
+        super().configure(reader, equal_aspect, follow=follow)
         self.subplot.camera.maintain_aspect = True  # the box itself has the scale of each axis
         with self.subplot.controller.pause():
             self.look(*(angle or ANGLE))
@@ -321,6 +321,13 @@ class StateSpace3D(StateSpace):
             if grows.any():
                 self._hold(np.where(grows, first, self.low), np.where(grows, last, self.high))
 
+    @property
+    def _frame(self):
+        return self.low, self.high
+
+    def _shift(self, shift):
+        self._choose(self.low + shift, self.high + shift)
+
     def _hold(self, low, high):
         """Put what lies between two corners into the box."""
         size, self.low, self.high = high - low, low, high
@@ -473,20 +480,11 @@ class StateSpace3D(StateSpace):
 
     def _draw(self, xy):
         super()._draw(xy)
-        if self.data is not None and self.data.bounds:
-            self._grow(*self.data.bounds)
         self._light()
 
     def _mark(self):
         super()._mark()
-        if self.current is not None:
-            self._grow(self.current[1:], self.current[1:])
         self._drop()
-
-    def _show_spikes(self, places):
-        super()._show_spikes(places)
-        if places is not None and len(places):
-            self._grow(places.min(axis=0), places.max(axis=0))
 
     # What the pointer finds.
 

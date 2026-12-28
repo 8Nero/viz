@@ -138,6 +138,7 @@ class Path(_Colored):
     trail: float | None = None
     reference: nap.IntervalSet | None = None
     equal_aspect: bool = True
+    follow: bool = False
     angle: tuple | None = None
 
     def _draw(self, viewer, name):
@@ -145,6 +146,7 @@ class Path(_Colored):
             "trail": self.trail,
             "reference": self.reference,
             "equal_aspect": self.equal_aspect,
+            "follow": self.follow,
             "angle": self.angle,
         }
         viewer.set_state_space(name, self.x, self.y, self.z, **options)

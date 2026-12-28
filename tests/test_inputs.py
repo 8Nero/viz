@@ -51,6 +51,7 @@ def settled(plain):
             trail=1,
             reference=plain["trials"],
             equal_aspect=False,
+            follow=True,
             color_by="speed",
         ),
         "speed": viz.Traces(plain["speed"], unit="cm/s", color="gold"),
@@ -70,7 +71,13 @@ def called(v, plain):
     v.set_color("power", cmap="magma", limits=(0, 2))
     v.set_color("states", {"run": "tomato"})
     v.set_state_space(
-        "position", "y", "x", trail=1, reference=plain["trials"], equal_aspect=False
+        "position",
+        "y",
+        "x",
+        trail=1,
+        reference=plain["trials"],
+        equal_aspect=False,
+        follow=True,
     )
     v.set_color("position", by="speed")
     v.set_color("speed", "gold")
