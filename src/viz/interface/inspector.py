@@ -958,7 +958,8 @@ class Inspector(ImguiWindow):
         w, colors, viewer, owner = self.w, self.ui.colors, self.viewer, layer.owner
         x, y, width = self._row(word)
         right = x + width
-        if layer.color is not None:
+        # An input that is an image in its own view has only the colors of that to choose.
+        if layer.color is not None and owner.look == "rows":
             role = f"layer {layer.name}"
             self.ui.pickers.swatch(owner, owner.name, role, x, y, layer.color)
         else:
