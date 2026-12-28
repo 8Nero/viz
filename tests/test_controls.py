@@ -23,6 +23,7 @@ from tests._offscreen import (
     open_viewer,
     overlaid,
     point,
+    pull_to,
     refresh,
     release,
     right_click,
@@ -562,6 +563,23 @@ def test_escape_in_the_drag_of_a_divider_lets_go_of_the_drag_alone():
         strike(v, "Escape")
         assert pupil.subplot.frame.rect[1] == pytest.approx(y)
         assert v.selected is speed and v.controls.inspector.view is speed
+
+
+def test_a_border_follows_its_own_button_alone_and_notices_a_lost_release():
+    trace = nap.Tsd(t=np.arange(20), d=np.arange(20))
+    with open_viewer({"Speed": trace, "Pupil": trace}, center=10, span=4) as v:
+        draw(v)
+        speed, pupil = v.panels
+        y = pupil.subplot.frame.rect[1]
+        sweep(v, (200, y), (200, y + 40))
+        send(v, "pointer_down", x=200, y=y + 40, button=2, buttons=(1, 2))
+        send(v, "pointer_up", x=200, y=y + 40, button=2, buttons=(1,))
+        pull_to(v, 200, y + 80)
+        assert pupil.subplot.frame.rect[1] == pytest.approx(y + 80)
+        point(v, 200, y + 160)  # without a button, so another window got the release
+        assert pupil.subplot.frame.rect[1] == pytest.approx(y + 80)
+        drag(v, 14, 20)  # a click on the first name
+        assert v.controls.inspector.view is speed
 
 
 def test_hiding_a_view_while_its_name_is_held_leaves_the_others_usable():
