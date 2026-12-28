@@ -73,7 +73,7 @@ def test_switching_preserves_time_trace_settings_and_band_placement(features):
         assert a.state.current == (3, -3, 3)
         assert not a.state.reference.visible
         assert a.subplot.viewport.rect[0] < b.subplot.viewport.rect[0]
-        with pytest.raises(ValueError, match="time panel"):
+        with pytest.raises(ValueError, match="time view"):
             v.add_layer("a", source="epochs")
         with pytest.raises(ValueError, match="column"):
             v.set_state_space("a", 0, "third")
