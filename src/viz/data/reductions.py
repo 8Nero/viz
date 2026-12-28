@@ -11,6 +11,7 @@ import pynapple as nap
 
 # Bound temporary buffers for reductions on long or disk-backed recordings.
 BLOCK_VALUES = 1 << 20
+CHUNK_VALUES = 1 << 26  # the same for a file whose chunks are larger than such a block
 
 
 class Abandoned(Exception):
@@ -312,6 +313,37 @@ def values_for(frame, rows, indices):
     return between[..., np.subtract(indices, first)]  # a pose reads a single row
 
 
+def _blocks(frame, rows, indices, window):
+    """Read rows in blocks of (first row, values), for as long as somebody waits for them.
+
+    A compressed file decodes all of a chunk for any part of it, so each one is read once.
+    """
+    columns = len(indices) if indices is not None else math.prod(frame.shape[1:])
+    most = max(1, BLOCK_VALUES // columns)
+    chunks = getattr(frame.d, "chunks", None)
+    chunk = chunks[0] if chunks and isinstance(chunks[0], int) else 1  # Dask has tuples there
+    # As many whole chunks as fit in a block, or a larger one by itself.
+    step = min(max(chunk, most - most % chunk), max(most, CHUNK_VALUES // columns))
+    for start in range(rows.start - rows.start % step, rows.stop, step):
+        window.check()
+        first = max(start, rows.start)
+        values = values_for(frame, slice(first, min(start + step, rows.stop)), indices)
+        for i in range(0, len(values), most):
+            window.check()
+            yield first + i, values[i : i + most]
+
+
+def _values_of(frame, rows, indices, window):
+    """All values of some rows. A newer seek can stop a long read from a file."""
+    if indices is None and isinstance(frame.d, np.ndarray):
+        return values_for(frame, rows, None)  # a view, which reads nothing yet
+    columns = frame.shape[1:] if indices is None else (len(indices),)
+    values = np.empty((rows.stop - rows.start, *columns), dtype=frame.dtype)
+    for first, block in _blocks(frame, rows, indices, window):
+        values[first - rows.start :][: len(block)] = block
+    return values
+
+
 def adds_up(frame):
     """Whether every row holds shares of one, such as the states of a decoder.
 
@@ -390,7 +422,7 @@ def read_trace(frame, window, indices=None, turn=None):
     # One more sample on each side shows where the line enters and leaves the window.
     start, stop = max(0, rows.start - 1), min(len(frame), rows.stop + 1)
     t = frame.t[start:stop]
-    values = values_for(frame, slice(start, stop), indices)
+    values = _values_of(frame, slice(start, stop), indices, window)
     if values.ndim == 1:
         values = values[:, None]
     support = frame.time_support
@@ -515,12 +547,8 @@ def _bin_values(frame, indices, edges, first, stop, statistic, window, turn):
     lowest = 0.0  # angle of each column, or zero if none is negative
     sums = np.zeros((len(edges) - 1, channels), dtype=kind)
     counts = np.broadcast_to(np.diff(cuts)[:, None], sums.shape).copy()
-    step = max(1, BLOCK_VALUES // channels)
-    for start in range(first, stop, step):
-        window.check()
-        end = min(start + step, stop)
-        values = values_for(frame, slice(start, end), indices)
-        local = cuts.clip(start, end)
+    for start, values in _blocks(frame, slice(first, stop), indices, window):
+        local = cuts.clip(start, start + len(values))
         bins = np.flatnonzero(np.diff(local))
         starts = local[bins] - start
         finite = _finite_mask(values)

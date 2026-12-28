@@ -1,5 +1,7 @@
 """Numerical checks that require neither graphics nor the gallery files."""
 
+from threading import Event
+
 import h5py
 import numpy as np
 import pynapple as nap
@@ -15,7 +17,7 @@ from viz.data.adapters import (
     spike_window,
     values_at,
 )
-from viz.data.reductions import Window, read_heatmap, read_trace
+from viz.data.reductions import Abandoned, Window, read_heatmap, read_trace
 from viz.style.scales import TraceScale
 
 
@@ -571,6 +573,32 @@ def filed(tmp_path, monkeypatch):
         data = file.create_dataset("lfp", data=values, chunks=(400, 2), compression="gzip")
         frame = nap.TsdFrame(times, data, columns=names, load_array=False)
         yield frame, nap.TsdFrame(times, values, columns=names), reads
+
+
+@pytest.mark.parametrize("statistic", ["mean", "rms"])
+def test_an_image_decodes_each_chunk_of_a_file_once(filed, monkeypatch, statistic):
+    monkeypatch.setattr("viz.data.reductions.BLOCK_VALUES", 100)
+    frame, loaded, reads = filed
+    readers = [Track("LFP", f).frame_reader(None, statistic) for f in (frame, loaded)]
+    reads.clear()
+    image, want = (reader.read(Window(5, 9, 20)) for reader in readers)
+    np.testing.assert_allclose(image.values, want.values)
+    assert [(rows.start, rows.stop) for rows in reads] == [(50, 400), (400, 800), (800, 951)]
+
+
+def test_a_newer_seek_stops_a_long_read_of_traces_from_a_file(filed, monkeypatch):
+    monkeypatch.setattr("viz.data.reductions.BLOCK_VALUES", 100)
+    frame, loaded, reads = filed
+    traces, want = (Track("LFP", f).read(Window(5, 9, 20)) for f in (frame, loaded))
+    np.testing.assert_array_equal(traces.xy, want.xy)
+    reads.clear()
+    abandoned, read = Event(), h5py.Dataset.__getitem__
+    monkeypatch.setattr(
+        h5py.Dataset, "__getitem__", lambda d, key: abandoned.set() or read(d, key)
+    )
+    with pytest.raises(Abandoned):
+        Track("LFP", frame).read(Window(5, 9, 20, abandoned))
+    assert len(reads) == 1 and reads[0].stop <= 400
 
 
 def test_a_file_hands_over_all_columns_up_to_the_last_one(filed):
