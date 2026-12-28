@@ -622,7 +622,7 @@ class Inspector(ImguiWindow):
             return
         counts, ends, log = bars
         everything = 0.0, math.inf
-        now = shortest, longest = track.lengths or everything
+        now = track.lengths or everything
         limits = tuple(
             _clip(math.log10(max(value, 1e-9)) if log else value, *ends) for value in now
         )
@@ -651,7 +651,8 @@ class Inspector(ImguiWindow):
         if track.lengths is None:
             text, ink = "any length", self.ui.colors.text
         else:
-            low, high = (grouped(float(f"{length:.6g}")) for length in now)
+            shortest, longest = track.lengths  # a drag may just have changed them
+            low, high = (grouped(float(f"{length:.6g}")) for length in track.lengths)
             if not shortest:
                 text = f"up to {high} s"
             elif longest == math.inf:

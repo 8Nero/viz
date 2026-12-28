@@ -1,5 +1,7 @@
 """Exercise the rows, labels, colors and lengths of interval sets on synthetic epochs."""
 
+from unittest.mock import patch
+
 import numpy as np
 import pynapple as nap
 import pytest
@@ -741,6 +743,17 @@ def test_a_length_handle_leaves_the_other_bound_as_it_is(laps, widgets):
     draw(v)
     drag(v, y, left, left + 12, left + 20)
     assert drawn(v, "laps") == [0, 6, 10]
+
+
+def test_a_length_handle_tells_the_new_length_from_its_first_move_on(laps, widgets):
+    v, _ = laps
+    left, right, y = handles(widgets)
+    sweep(v, (right, y))
+    with patch.object(v.controls.widgets, "middle") as said:
+        pull_to(v, (left + right) / 2, y)
+    texts = {call.args[3] for call in said.call_args_list}
+    _, longest = v.views["laps"].track.lengths
+    assert {text for text in texts if text.endswith(" s")} == {f"up to {longest:g} s"}
 
 
 def test_a_band_shorter_than_a_pixel_shows_where_its_neighbors_are_filtered_out():
