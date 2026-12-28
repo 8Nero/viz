@@ -3,6 +3,7 @@
 import numpy as np
 import pynapple as nap
 import pytest
+from cmap import Colormap
 from imgui_bundle import imgui
 
 import viz
@@ -276,6 +277,33 @@ def test_a_line_goes_through_its_map_between_two_samples():
                 y = top + view.scale.row(0).screen_y(value, height / 2, height)
                 color = view.paint.map.at(share)[:3]
                 np.testing.assert_allclose(picture[round(y), round(x)], color, atol=0.06)
+
+
+THREE = Colormap((["tomato", "gold", "teal"] * 8)[:23], interpolation="nearest")
+
+
+@pytest.mark.parametrize("cmap, count", [("tab10", 10), ("set2", 8), (THREE, 23)])
+def test_whole_numbers_keep_their_own_color_in_an_image_and_along_a_line(cmap, count):
+    codes = np.repeat(np.arange(count), 10)  # a second each
+    t = np.arange(len(codes)) / 10
+    objects = {
+        "cells": nap.TsdFrame(t=t, d=np.column_stack((codes, codes))),
+        "line": nap.Tsd(t=t, d=codes),
+    }
+    with open_viewer(objects, center=count / 2, span=count) as v:
+        v.set_heatmap("cells")
+        v.set_marks("line", width=3)
+        for name in objects:  # every number lies on the border between two colors
+            v.set_color(name, by="value", cmap=cmap, limits=(0, count))
+        draw(v)
+        picture = v.figure.export_numpy()[:, :, :3] / 255
+        view = v.views["line"]
+        top, height = view.lane
+        for code, color in enumerate(view.paint.map.colors[:, :3]):
+            x, y = place(v, "cells", code + 0.45, 0.75)
+            np.testing.assert_allclose(picture[int(y), int(x)], color, atol=0.01)
+            y = top + view.scale.row(0).screen_y(code, height / 2, height)
+            np.testing.assert_allclose(picture[round(y), int(x)], color, atol=0.01)
 
 
 def test_a_line_takes_the_short_way_over_the_seam_of_a_full_turn():

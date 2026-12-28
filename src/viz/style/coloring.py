@@ -7,7 +7,7 @@ from functools import cached_property
 
 import numpy as np
 
-from .colormaps import EVEN, automatic, colormap, spread
+from .colormaps import EVEN, HAIR, automatic, colormap, spread
 from .theme import rgba
 
 # What colors can follow besides a metadata field or, along a path, another trace. Those of
@@ -279,7 +279,7 @@ class ValueColors:
         line passes a limit.
         """
         low, high = self.limits
-        places = (values - low) / (high - low)
+        places = (values - low) / (high - low) + HAIR
         if self.endless:
             places -= np.floor(np.fmin.reduce(places))  # small numbers for the graphics
         return places
@@ -287,14 +287,13 @@ class ValueColors:
     def image(self, data, loaded):
         """RGBA pixels of the loaded cells. Alpha zero is reserved for missing data."""
         if self._ramp is None:
-            self._ramp = np.zeros((257, 4), dtype=np.uint8)
-            self._ramp[:256] = np.rint(255 * self.map.at(np.linspace(0, 1, 256)))
+            # The extra last row, for -1, is transparent, independently of the color for zero.
+            table = np.pad(self.map.table, ((0, 1), (0, 0)))
+            self._ramp = np.rint(255 * table).astype(np.uint8)
         # Resample palette indices before expanding them to four color channels.
-        # The extra entry is transparent, independently of the color for zero.
-        fraction = self.fraction(np.where(data.valid, data.values, 0))
-        indices = np.rint(255 * fraction).astype(np.uint16)
-        indices[~data.valid] = 256
+        indices = self.map.rows(self.fraction(np.where(data.valid, data.values, 0)))
+        indices[~data.valid] = -1
         if data.pixels is not None:
             indices = indices[data.pixels]
-            indices[data.pixels < 0] = 256
+            indices[data.pixels < 0] = -1
         return np.take(self._ramp, indices.T[loaded], axis=0)
