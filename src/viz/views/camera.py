@@ -224,9 +224,13 @@ class Camera(View):
         colors, name = PALETTES["dark"], self.video.parts[part]
         draw.add_circle_filled((x, y), 6.5, u32(self.paint.table[part]))
         draw.add_circle((x, y), 8, u32(colors.bright), 0, 2)
+        left, _, width, _ = self.subplot.viewport.rect
         size = imgui.calc_text_size(name)
-        overlays.plate(draw, x + 16, y - size.y / 2, size, colors)
-        draw.add_text((x + 16, y - size.y / 2), u32(colors.bright), name)
+        # A name that would pass the right edge goes to the other side, if that has more room.
+        turned = x + 21 + size.x > left + width and x > left + width / 2
+        x, y = x - 16 - size.x if turned else x + 16, y - size.y / 2
+        overlays.plate(draw, x, y, size, colors)
+        draw.add_text((x, y), u32(colors.bright), name)
 
     def overlay(self, hover, waiting, problem):
         area = self.subplot.viewport
