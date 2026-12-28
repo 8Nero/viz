@@ -186,7 +186,7 @@ class Controls(ImguiWindow):
         # Pixels of a swipe in one unit of the wheel. GLFW alone counts tenths of them, and
         # against the way of a browser.
         self._swipe = -10 if "glfw" in type(viewer.figure.canvas).__module__ else 100
-        self._blocked = False
+        self._blocked = False  # whether a menu or a widget has the pointer
         self.pointer = None  # the time under the pointer, in a time plot or on a path
         self._item = None  # source position of the row under the pointer
         self._told = "", 0.0  # what happened last, in words, and when they go
@@ -338,26 +338,29 @@ class Controls(ImguiWindow):
 
         Return whether there was a drag over the plots.
         """
-        grab, box, self._grab, self._box = self._grab, self._box, None, None
-        picture, self._pressed_view = self._pressed_view, None
+        grab, box, picture = self._grab, self._box, self._pressed_view
+        self._grab = self._box = self._pressed_view = None
         if box is not None:
-            boxed, box[0].trial = box[0].trial is not None, None
+            probe, _, _ = box
+            boxed, probe.trial = probe.trial is not None, None
             return boxed
         if not imgui.is_mouse_dragging(0):
             return False
-        if grab is None:
-            if picture not in self.viewer.tiles:
-                return False
+        if grab is not None:
+            _, since = grab
+            if since is not None:
+                self.viewer.range = None
+        elif picture in self.viewer.tiles:
             picture.subplot.controller.enabled = False  # until the next draw
-        elif grab[1] is not None:
-            self.viewer.range = None
+        else:
+            return False
         return True
 
     def _leave(self):
         viewer = self.viewer
-        selected = viewer.selected is not None and viewer._in_sight(viewer.selected)
         if self.drop_drag():
             return
+        selected = viewer.selected is not None and viewer._in_sight(viewer.selected)
         if selected or viewer.range is not None:
             viewer._select()
         elif viewer.maximized:
@@ -424,9 +427,9 @@ class Controls(ImguiWindow):
 
     def tell_hidden(self):
         """Say why a key does nothing for the view clicked last, which can be a row below."""
-        view, rows = self.viewer.focused, self.shortcuts["session"].label
+        view, key = self.viewer.focused, self.shortcuts["session"].label
         if view is not None:
-            self.tell(f"{view.name} is hidden. Click its name in the session ({rows})")
+            self.tell(f"{view.name} is hidden. Click its name in the session ({key})")
 
     def note(self, view):
         """What a gesture over this view has just changed, or None."""
@@ -451,20 +454,20 @@ class Controls(ImguiWindow):
         """Act on a named key. A printable one waits for the character that it types."""
         key = event["key"]
         # Cmd on a Mac and Ctrl elsewhere are the same.
-        held = {"Control" if name == "Meta" else name for name in event["modifiers"]}
+        modifiers = {"Control" if name == "Meta" else name for name in event["modifiers"]}
         self._late_key()
         self._turn, self._held, self._down = "first", None, False
         # ImGui stops letters and arrows while a field has the keyboard, but not punctuation.
-        if self._typing or held - {"Shift", "Control"}:
+        if self._typing or modifiers - {"Shift", "Control"}:
             if key == KEYPAD_ENTER:
                 self._pressed = key
         elif len(key) > 1:
             # Esc also ends a drag that needs Shift.
-            shortcut = key if key == "Escape" else "+".join([*sorted(held), key])
+            shortcut = key if key == "Escape" else "+".join([*sorted(modifiers), key])
             self._act(shortcut)
             if key in ARROWS:
                 self._held = ARROWS[key], shortcut
-        elif "Control" in held:
+        elif "Control" in modifiers:
             self._act(f"Control+{key.lower()}")  # it types no character
         else:
             self._pressed = key
@@ -624,22 +627,17 @@ class Controls(ImguiWindow):
             front.pop_clip_rect()
         self._item = None
         self.moving.draw_borders()
-        # An open menu keeps the view it belongs to, wherever the pointer goes.
         self._in_menu = popup = imgui.is_popup_open("", imgui.PopupFlags_.any_popup)
         if popup and not self._typing and imgui.is_key_pressed(imgui.Key.escape):
             # ImGui leaves one level at a time, and a submenu under the pointer opens again.
             imgui.internal.close_popup_to_level(0, True)
-        if self._outside and not popup:
-            self.hovered = None
-        elif not popup:
-            self.hovered = next(
-                (
-                    view
-                    for view in viewer.views.values()
-                    if view.visible and view.subplot.viewport.is_inside(*io.mouse_pos)
-                ),
-                None,
+        if not popup:  # an open menu keeps the view it belongs to, wherever the pointer goes
+            inside = (
+                view
+                for view in viewer.views.values()
+                if view.visible and view.subplot.viewport.is_inside(*io.mouse_pos)
             )
+            self.hovered = None if self._outside else next(inside, None)
         self._blocked = popup or io.want_capture_mouse
         capture = self._blocked or self.moving.busy or self._outside
         hovered = None if capture else self.hovered
@@ -657,16 +655,17 @@ class Controls(ImguiWindow):
                 view.state.overlay(here, waiting, problem, viewer.guides == "axes")
             else:
                 view.overlay(here, waiting, problem)
-            over_title = self.legends.draw(view, here)
-            if over_title and imgui.is_mouse_clicked(0):
+            over_name = self.legends.draw(view, here)
+            if over_name and imgui.is_mouse_clicked(0):
                 self._pressed_view = None
             if view not in viewer.probe_views:  # which has no camera to move
                 controller = view.subplot.controller
                 controller.enabled = not capture
                 # A drag of the name moves the view and not the picture. The wheel still zooms.
-                controller.controls["mouse1"] = "pan", "drag", (int(not over_title),) * 2
-        over_key = self._time_plots(hovered, hover)
-        self._gestures(hovered, hover, twice, over_key)
+                factor = 0 if over_name else 1
+                controller.controls["mouse1"] = "pan", "drag", (factor, factor)
+        over_name = self._time_plots(hovered, hover)
+        self._gestures(hovered, hover, twice, over_name)
 
     def _aim(self, view):
         """What is under the pointer in this view."""
@@ -724,10 +723,10 @@ class Controls(ImguiWindow):
                     draw, panel, window, hover.time, hover.row, colors.bright, colors.surface
                 )
         # The cursor must not cover the readings in a corner, so they come after it.
-        keys = [self.legends.draw(p, hover if p is hovered else None) for p in panels]
-        return any(keys)
+        over = [self.legends.draw(p, hover if p is hovered else None) for p in panels]
+        return any(over)
 
-    def _gestures(self, hovered, hover, twice, over_key):
+    def _gestures(self, hovered, hover, twice, over_name):
         """Drag, scroll and click over the plots."""
         viewer, io = self.viewer, imgui.get_io()
         timed = hovered in viewer.time_panels
@@ -735,14 +734,14 @@ class Controls(ImguiWindow):
         # began in a spatial view must not move time.
         if imgui.is_mouse_clicked(0):
             since = hover.time if timed and io.key_shift else None
-            self._grab = (hovered, since) if timed and not over_key else None
+            self._grab = (hovered, since) if timed and not over_name else None
             self._panned = 0.0, 0.0
-            if over_key:
+            if over_name:
                 self._pressed_view = None
+            self._box = None
             # The name of a view has taken its press already.
-            boxes = hovered in viewer.probe_views and self._pressed_view is hovered
-            place = boxes and hovered.subplot.viewport.rect
-            self._box = (hovered, tuple(io.mouse_pos), place) if boxes else None
+            if hovered in viewer.probe_views and self._pressed_view is hovered:
+                self._box = hovered, tuple(io.mouse_pos), hovered.subplot.viewport.rect
         total = drag_total()
         if self._box is not None:
             self._drag_box(*self._box)
@@ -752,15 +751,15 @@ class Controls(ImguiWindow):
                 self._measure(panel, since)
             elif total.x != self._panned[0]:
                 # Beyond an end of the session the window waits for the pointer to come back.
-                second = max(1, panel.subplot.viewport.rect[2]) / viewer.span
+                per_second = max(1, panel.subplot.viewport.rect[2]) / viewer.span  # pixels
                 before, applied = viewer.center, self._panned[1]
-                viewer._pan(before - (total.x - applied) / second)
-                self._panned = total.x, applied + (before - viewer.center) * second
+                viewer._pan(before - (total.x - applied) / per_second)
+                self._panned = total.x, applied + (before - viewer.center) * per_second
         if hover is None:
             return
         if timed:
             self.scroll(hovered, hover.time)
-        if over_key:
+        if over_name:
             return
         if hovered in viewer.probe_views:
             self._item = hover.item
@@ -792,7 +791,7 @@ class Controls(ImguiWindow):
                 self._keep(probe, kept)
 
     def scroll(self, panel, t):
-        """Zoom, move the window or size the marks. A gesture goes the way of all of it.
+        """Zoom, move the window or size the marks. The sum of a gesture tells if it goes sideways.
 
         On the timeline there is no panel with marks to size.
         """
@@ -801,8 +800,9 @@ class Controls(ImguiWindow):
         if not (sideways or up):
             return
         across, along, until = self._scrolled
-        going = now < until
-        across, along = across * going + sideways, along * going + up
+        if now >= until:  # another gesture begins
+            across = along = 0.0
+        across, along = across + sideways, along + up
         self._scrolled = across, along, now + 0.2
         if io.key_alt and panel is not None:
             # macOS turns the wheel sideways while Shift is held.
@@ -868,19 +868,20 @@ class Controls(ImguiWindow):
         if self.inspector.view is not None and self.viewer._has_plot(view):
             self.inspector.open(view)
 
-    def _resize_marks(self, panel, wheel, sideways):
+    def _resize_marks(self, panel, wheel, shift):
         """Size what this plot draws, by the wheel, without opening the inspector."""
         viewer = self.viewer
         factor = math.exp(0.4 * wheel)
-        if not sideways and panel.can_adjust_gain:
+        if not shift and panel.can_adjust_gain:
             panel.set_gain(panel.scale.gain * factor)
             text = f"Gain {panel.scale.gain:.2g}×"
-        elif not sideways and panel.heatmap:
+        elif not shift and panel.heatmap:
             paint = panel.heatmap.paint
             if paint.fitted is None or full_turn(paint):
                 return  # nothing is loaded yet, or an angle has its whole turn
             low, high = paint.limits
-            fixed, now = low if low >= 0 else (low + high) / 2, high - low
+            fixed = low if low >= 0 else (low + high) / 2
+            now = high - low
             # Stay where the two ends still differ.
             usual = paint.fitted[1] - paint.fitted[0]
             share = bounded(now / factor, now, 1e-4 * usual, 1e4 * usual) / now
@@ -888,7 +889,7 @@ class Controls(ImguiWindow):
             viewer._set_rule(panel, panel.chosen.with_limits(VALUE, limits))
             text = f"{limits[0]:.3g} to {limits[1]:.3g} {panel.value_unit}".rstrip()
         else:
-            name = "width" if sideways else "height"
+            name = "width" if shift else "height"
             if name not in panel.sizes:
                 return
             now = getattr(panel.marks, name)
@@ -897,11 +898,9 @@ class Controls(ImguiWindow):
             text = f"{name.capitalize()} {size:.2g}×"
         self._note = panel, text, perf_counter() + 1.4
 
-    def icon(self, label, tip, color=None, width=ICON[0]):
-        """A bare glyph with a tooltip. A width of zero fits the label."""
-        imgui.push_style_color(imgui.Col_.text, u32(color or self.colors.text))
-        pressed = imgui.button(label, (width, ICON[1]))
-        imgui.pop_style_color()
+    def icon(self, label, tip):
+        """A bare glyph with a tooltip."""
+        pressed = imgui.button(label, ICON)
         imgui.set_item_tooltip(tip)
         return pressed
 
@@ -952,8 +951,8 @@ class Controls(ImguiWindow):
                 v.maximize(None if v.maximized else view.name)
                 self.hovered = None
             imgui.same_line()
-        rows = self.shortcuts["session"].label
-        tip = f"Close {view.name}. The rows of the session bring it back ({rows})"
+        key = self.shortcuts["session"].label
+        tip = f"Close {view.name}. The rows of the session bring it back ({key})"
         if self.icon(icons.ICON_FA_XMARK, tip) and self.widgets.once:
             v.hide(view.name)
             self.hovered = None

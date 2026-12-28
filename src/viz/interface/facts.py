@@ -1,6 +1,5 @@
 """What the inspector tells about the rows of a view: a table, then the fields of one row."""
 
-import math
 from functools import partial
 
 import numpy as np
@@ -14,6 +13,7 @@ from .pickers import Item, search, used_colors, with_numbers
 
 LINE = 21  # height of a field
 TITLE = 43  # and of the name of the row above its fields
+HEAD = 27  # and of the names of the columns above the table
 ROW = 23  # and of a row of the table
 FEWEST = 6  # rows that the table shows even if the inspector has to scroll for them
 
@@ -25,8 +25,9 @@ class Facts:
         self.ui = controls
         self.viewer = controls.viewer
         self._sorted = {}  # field and direction of the tables that a plot has no order for
-        self._orders = {}  # the last order of each long table and what it was made from
-        # The order and the rows in the plot before a click on an eye, until the pointer leaves.
+        self._orders = {}  # what the last order of each of them was made from, and the order
+        # Before a click on an eye, until the pointer leaves: what the order of the table
+        # belongs to, that order and the rows in the plot.
         self._kept = None
         self._widths = {}  # room that the values of a field need
         self._typed = {}  # what was searched for in a table
@@ -53,11 +54,11 @@ class Facts:
         if not view.tabled:
             return self._fields(self._title(y - 8, view.picked, chooser=True) + 9)
         y = self._title(y - 8, None, chooser=True)
-        # They lie below the table, so that a click on a row leaves it under the pointer.
+        # The fields of a picked row come below the table, so that the row stays under the pointer.
         picked = view.picked is not None
-        told = picked * (TITLE + LINE * len(view.shown_fields) + 8)
-        y = self._table(y, max(bottom - y - told, 27 + FEWEST * ROW), fill=not picked)
-        if picked and view.picked is not None:
+        below = TITLE + LINE * len(view.shown_fields) + 8 if picked else 0
+        y = self._table(y, max(bottom - y - below, HEAD + FEWEST * ROW), fill=not picked)
+        if picked and view.picked is not None:  # a click in the table can let go of it
             y = self._fields(self._title(y, view.picked) + 9)
         return y
 
@@ -95,17 +96,17 @@ class Facts:
         known, shown = self._known(), view.shown_fields
         w.line(self.x + 1, y, self.width - 1)
         y += 20
+        some = i is None and view.shown_count < view.count
         indent = 0
         if i is not None and self._tinted():
             indent = 18
             self._swatch(i, y, self._place(i))
         if i is None:
             title = counted(view.count, view.noun)
-            if view.shown_count < view.count:
+            if some:
                 title = f"{grouped(view.shown_count)} of {title}"
-            elif (
-                view.count > 1
-            ):  # the head has their number, and a video has them all in its list
+            elif view.count > 1:
+                # The head has their number, and a video has them all in its list.
                 title = f"All {view.noun}s"
         else:
             title = view.row_name(i)
@@ -118,7 +119,6 @@ class Facts:
                 label = f"{len(shown)} of {len(known)}"
             right = self._chooser(label, y)
         ink = colors.hint if i is None else colors.bright
-        some = i is None and view.shown_count < view.count
         with w.font(bold=True, size=NAME):
             title = fit(title, right - self.left - indent - (30 if some else 8))
             w.text(self.left + indent, y, title, ink)
@@ -184,11 +184,11 @@ class Facts:
         w.text(x + width - 12, y + 18, text, self.ui.colors.hint, right=True)
 
     def _field(self, name, y, i):
-        """One field with its value. A click sorts the rows by it."""
+        """One field of a row with its value. A click sorts the rows by it."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
         left, right = self.left, self.right
         field = None if name in self.live else view.fields[name]
-        array = field.array(i) if field is not None and i is not None else None
+        array = None if field is None else field.array(i)
         sorts = view.tabled and field is not None and field.plain and view.count > 1
         width = right - left + 12
         clicked, hot = w.target(name, f"field {name}", left - 6, y, width, LINE)
@@ -218,9 +218,9 @@ class Facts:
             w.curve(array, right - 72, y, 72, 12, colors.bright)
             return
         cut = fit(value, room - named)
-        w.text(right, y, cut, colors.text if i is None else colors.bright, right=True)
-        if cut != value or i is not None and field is not None and field.full(i) != value:
-            whole = value if i is None or field is None else field.full(i)
+        w.text(right, y, cut, colors.bright, right=True)
+        whole = value if field is None else field.full(i)
+        if cut != value or whole != value:
             w.tip(f"{whole} {unit}".rstrip())
         elif sorts:
             imgui.set_item_tooltip("Sort by it")
@@ -246,12 +246,12 @@ class Facts:
         """The first click sorts, the second turns the order around and the third lets go."""
         view, (by, down) = self.view, self._sorting()
         usual = self._shared() and view.axis is not None  # a scale begins with the highest
-        if name is None:
-            new = None, (by is None and not down) or None
-        elif by == name and bool(down) == usual:
+        if by != name:
+            new = name, None
+        elif bool(down) == usual:
             new = name, not usual
         else:
-            new = None if by == name else name, None
+            new = None, None
         if self._shared():
             view.sort_by(*new, view.scaled)
         else:
@@ -262,29 +262,29 @@ class Facts:
         return self.view.name, *self._sorting(), self.view.columns
 
     def _order(self):
-        """Source positions from top to bottom, hidden rows last."""
+        """Source positions from top to bottom, hidden rows last and without hidden intervals."""
         view = self.view
         if self._shared():
             hidden = [i for i in range(view.count) if not view.shows(i)]
             return np.concatenate((view.order, hidden)).astype(np.intp)
         by, down = self._sorting()
-        left = None
+        shown = None  # the columns in the plot or a mask of its intervals. None for all
         if view in self.viewer.panels:
-            left = view.columns if view.has_rows else view.track.visible
+            shown = view.columns if view.has_rows else view.track.visible
         key = by, down
-        last = self._orders.get(view.name)
-        if last is None or last[0] != key or last[1] is not left:
+        last_key, last_shown, order = self._orders.get(view.name, (None, None, None))
+        if last_key != key or last_shown is not shown:
             if by is None:
                 order = np.arange(view.count)[:: -1 if down else 1]
             else:
                 order = view.fields[by].order(down)
-            if left is not None and view.has_rows:
-                here = np.isin(order, left)
+            if shown is not None and view.has_rows:
+                here = np.isin(order, shown)
                 order = np.concatenate((order[here], order[~here]))
-            elif left is not None:
-                order = order[left[order]]
-            self._orders[view.name] = key, left, order
-        return self._orders[view.name][2]
+            elif shown is not None:
+                order = order[shown[order]]
+            self._orders[view.name] = key, shown, order
+        return order
 
     # Every row with the first fields that fit.
 
@@ -296,13 +296,14 @@ class Facts:
         inside = mouse.x >= self.x and y <= mouse.y < low and not self.ui._outside
         if not inside or self._kept and self._kept[0] != self._table_key():
             self._kept = None
-        order, reveal = self._kept[1] if self._kept else self._order(), None
+        order = self._kept[1] if self._kept else self._order()
+        reveal = None
         if view.has_rows and view.count > SHORT_LIST:
             typed = self._typed.get(view.name, "")
             order = self._search(order, y + 14)
             if self._typed[view.name] != typed:
                 reveal = 0
-            y, height = y + 28, max(height - 28, 27 + FEWEST * ROW)
+            y, height = y + 28, max(height - 28, HEAD + FEWEST * ROW)
         columns = self._columns()
         self._header(columns, y + 12)
         w.line(self.x + 1, y + 26, self.width - 1)
@@ -311,7 +312,7 @@ class Facts:
             self._seen[view.name] = view.picked
             places = np.flatnonzero(order == view.picked)
             reveal = int(places[0]) if len(places) else reveal
-        top, room = y + 27, height - 27
+        top, room = y + HEAD, height - HEAD
         if not fill:
             room = min(room, max(1, len(order)) * ROW)
         for k, middle in w.rows(
@@ -373,25 +374,27 @@ class Facts:
         Only long texts are cut.
         """
         texts, field = (), self.view.fields.get(name)
+        key = (self.view.name, name) if field is None else field
         if field is None:
-            values, key = self.live[name][np.isfinite(self.live[name])], (self.view.name, name)
+            values = self.live[name]
+            values = values[np.isfinite(values)]
             if len(values):
                 texts = map(self.view.write_live, (values.min(), values.max()))
-        elif (key := field) not in self._widths:
+        elif key not in self._widths:
             texts = field.samples
         # It never shrinks, so that the columns stay in place during playback.
-        self._widths[key] = max(self._widths.get(key, 0), *map(text_width, texts), 0)
-        most = 110 if field is not None and not field.numeric else math.inf
-        values, title = (
-            min(most, self._widths[key]),
-            min(110, self.ui.widgets.width(name, True)),
-        )
-        return max(values, title) + 16, max(values, min(48, title)) + 16
+        width = max([self._widths.get(key, 0), *map(text_width, texts)])
+        self._widths[key] = width
+        if field is not None and not field.numeric:
+            width = min(110, width)
+        title = min(110, self.ui.widgets.width(name, True))
+        return max(width, title) + 16, max(width, min(48, title)) + 16
 
     def _columns(self):
         """The name, left edge and width of each column, the label of the row first."""
         view, inner = self.view, self.width - 30 - 16
-        names = [view.row_name(view.count - 1 - i) for i in range(min(60, view.count))]
+        # Those of the last rows, because numbers grow longer.
+        names = [view.row_name(i) for i in range(max(0, view.count - 60), view.count)]
         square = 18 if self._squares() is not None else 0
         with self.ui.widgets.font(bold=True):
             widest = max(map(text_width, names), default=0)
@@ -400,8 +403,9 @@ class Facts:
         columns, room = self._fitting(inner - first)
         edges, left = [(None, self.left, first)], self.left + first
         for name, need in columns:
-            edges.append((name, left, need + room / len(columns)))
-            left += edges[-1][2]
+            width = need + room / len(columns)
+            edges.append((name, left, width))
+            left += width
         return edges
 
     def _fitting(self, room):
@@ -528,7 +532,7 @@ class Facts:
 
     def _pick(self, i):
         viewer, view = self.viewer, self.view
-        covered = view.picked is None  # maybe, by the fields that now appear
+        first = view.picked is None
         if view.has_rows:
             viewer._select(view, None if view.picked == i else i)
         else:
@@ -536,7 +540,8 @@ class Facts:
             source = view.track.source
             times = source.start if view.track.kind == "intervals" else source.t
             viewer.jump(float(times[i]))
-        self._seen[view.name] = None if covered else view.picked
+        # Fields that appear with the first selection can cover its row, so let the table scroll.
+        self._seen[view.name] = None if first else view.picked
 
     def _show_all(self):
         viewer, view, track = self.viewer, self.view, self.view.track
@@ -564,6 +569,7 @@ class Facts:
     def _keep(self, rows):
         """Show these columns or units, in the order that they were given in or the table's."""
         given = self._kept[2] if self._kept else self.view.columns or ()
+        # Hidden rows stay known until all are back, so that each returns to its place.
         known = rows if len(rows) == self.view.count else dict.fromkeys([*given, *rows])
         if list(given) == sorted(given):
             rows, known = sorted(rows), sorted(known)
