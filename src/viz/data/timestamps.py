@@ -207,7 +207,8 @@ def _share(bounds, codes, pixel, n, own):
     if not held[labels].all():
         # Reserve a pixel for as many labels as possible. A greedy choice would miss some.
         homeless = own[labels] == 0
-        pairs = labels[homeless], places[homeless]
+        # Before version 1.15, SciPy matches only graphs with 32-bit positions.
+        pairs = [q[homeless].astype(np.int32) for q in (labels, places)]
         graph = csr_array((np.ones(len(pairs[0])), pairs), shape=(len(own), len(winners)))
         seats = maximum_bipartite_matching(graph, perm_type="column")
         seated = np.flatnonzero(homeless & (seats[labels] == places))
