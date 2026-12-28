@@ -185,14 +185,16 @@ class Panel(View):
             facts[np.sort(self.order)] = np.where(count, total, np.nan) / np.maximum(count, 1)
         return facts
 
-    def write_live(self, value):
-        """A value with as many decimals as matter for the range of those in view."""
-        data, ends = self.primary.data, None
-        if data is not None and not self.areas:
-            ends = data.limits if self.heatmap else (data.low, data.high)
+    def write_live(self, value, i):
+        """A value of this row with as many decimals as matter for its range in view."""
+        data = self.primary.data
         if self.track.shares:  # two decimals, or more if even the highest share is small
-            return within(value, min(1.0, 10 * ends[1]) if ends else 1.0)
-        return within(value, ends[1] - ends[0]) if ends else f"{value:.3g}"
+            known = data is not None and not self.areas
+            return within(value, min(1.0, 10 * data.high) if known else 1.0)
+        row = self.rows.find(i)
+        if data is None or row is None:  # hidden just now
+            return f"{value:.3g}"
+        return within(value, data.spans[self.rows.loaded[row]])
 
     @property
     def noun(self):

@@ -230,8 +230,34 @@ def _vertices(t, values, support, window, reduced, turn):
     return xy, course, paths
 
 
+class Ranges:
+    """What each row of a window spans, from the lowest and the highest value in `extent`."""
+
+    @property
+    def low(self):
+        return float(self.extent[0].min())
+
+    @property
+    def high(self):
+        return float(self.extent[1].max())
+
+    @cached_property
+    def spans(self):
+        """For each row the range that tells how many decimals its values need.
+
+        Rows that are much alike share that of the middle one, so that their numbers look alike
+        too. A row far from it, such as a likelihood beside pixels, has its own.
+        """
+        low, high = self.extent
+        own = high - low
+        usual = np.median(own[own > 0]) if (own > 0).any() else 0.0
+        size = np.where(own == 0, abs(low), own)  # one that stays the same goes by its value
+        far = (size != 0) & ((5 * size < usual) | (size > 5 * usual))
+        return np.where(far, own, usual)
+
+
 @dataclass(frozen=True)
-class Trace:
+class Trace(Ranges):
     """Graphics and the original window slice for inspection without another read."""
 
     xy: np.ndarray
@@ -245,14 +271,6 @@ class Trace:
     ends: np.ndarray | None  # where the angles of each row start over
     course: np.ndarray | None  # reduced angles on their way through the turns, per vertex
     extent: tuple = ()  # the lowest and the highest value on the line of each row
-
-    @property
-    def low(self):
-        return float(self.extent[0].min())
-
-    @property
-    def high(self):
-        return float(self.extent[1].max())
 
     @cached_property
     def steps(self):
@@ -456,18 +474,24 @@ def read_trace(frame, window, indices=None, turn=None):
 
 
 @dataclass(frozen=True)
-class HeatmapData:
+class HeatmapData(Ranges):
     """Cells in session seconds. Only the texture coordinates are relative to the clock."""
 
     window: Window
     bounds: np.ndarray
     values: np.ndarray
     valid: np.ndarray
-    limits: tuple | None
+    extent: tuple  # the lowest and the highest value of each row, infinite ones for none
     origin: float  # center of texture column zero relative to the window center
     times: np.ndarray | None = None  # native sample times, absent for aggregates
     pixels: np.ndarray | None = None  # texture column to native cell, -1 in gaps
     edges: np.ndarray | None = None  # native values at both ends of the window, NaN if unknown
+
+    @property
+    def limits(self):
+        """The lowest and the highest value of all cells, or None if there is none."""
+        low, high = self.low, self.high
+        return (low, high) if low <= high else None
 
     def index_at(self, t):
         """The cell that covers a session time, or None."""
@@ -629,13 +653,11 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
         origin = bins[0] - window.center + window.pixel / 2
         times = pixels = edges = None
     valid = np.isfinite(values)
-    limits = None
-    if valid.any():
-        limits = (
-            values.min(where=valid, initial=np.inf),
-            values.max(where=valid, initial=-np.inf),
-        )
-    return HeatmapData(window, bounds, values, valid, limits, origin, times, pixels, edges)
+    extent = (
+        values.min(axis=0, where=valid, initial=np.inf),
+        values.max(axis=0, where=valid, initial=-np.inf),
+    )
+    return HeatmapData(window, bounds, values, valid, extent, origin, times, pixels, edges)
 
 
 @dataclass(frozen=True)

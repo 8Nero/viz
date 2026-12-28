@@ -256,7 +256,7 @@ def test_live_facts_can_be_chosen_from_the_list_like_metadata(widgets):
         assert lines(v, "##Popup") == [
             "✓ | depth | 1 to 3",
             "✓ | region | CA1, CA3",
-            "✓ | now | 0.00 to 2.00 a.u.",
+            "✓ | now | 0 to 2 a.u.",
             "Auto | 3 of 3 shown",
         ]
         menu(v, widgets, "now")
@@ -472,6 +472,18 @@ def test_the_table_never_cuts_a_number(widgets):
             v.show_fields("raw", *names)
             refresh(v, widgets)
             assert lines(v)[-1].startswith("32 | a | ") and "…" not in lines(v)[-1]
+
+
+def test_a_row_of_small_values_makes_room_for_its_decimals(widgets):
+    t = np.arange(0, 10, 0.1)
+    columns = {"x": 100 * t, "sure": 0.99 + t / 1000, "y": -90 * t}
+    d = np.column_stack([*columns.values()])
+    fields = {"distance_to_the_camera": [1, 2, 3]}  # its name takes all the room that is left
+    pose = nap.TsdFrame(t=t, d=d, columns=[*columns], metadata=fields)
+    with open_viewer({"pose": pose}, center=5, span=10) as v:
+        v.show_fields("pose", "now", *fields)
+        inspect(v, widgets, "pose")
+        assert lines(v)[-3:] == ["x | 500 | 1", "sure | 0.99500 | 2", "y | -450 | 3"]
 
 
 def test_more_than_twelve_rows_can_be_searched_by_label(widgets):
@@ -953,12 +965,12 @@ def test_values_now_wait_for_the_samples_of_another_window():
         v.inspect("signal")
         assert lines(v)[-2:] == ["a | ", "b | "]  # nothing has been read so far
         draw(v)
-        for center, told in ((4, "a | 4.0"), (40, "a | ")):
+        for center, told in ((4, "a | 4.00"), (40, "a | ")):
             v.center = center
             with pending_read(v, v.panels[0].track):
                 assert lines(v)[-2] == told
             draw(v)
-        assert lines(v)[-2:] == ["a | 40.0", "b | -40.0"]
+        assert lines(v)[-2:] == ["a | 40.00", "b | -40.00"]
 
 
 def test_only_the_rows_in_sight_cost_anything(widgets, monkeypatch):

@@ -479,6 +479,15 @@ def test_irregular_heatmap_leaves_unobserved_bins_empty():
     assert not empty.valid.any() and empty.limits is None
 
 
+def test_rows_that_are_alike_share_the_range_that_decides_their_decimals():
+    slopes = np.array([80, 100, 120, 1, 2000, 0, 0, 0, np.nan])
+    steady = np.array([0, 0, 0, 0, 0, 0, 300, 2, 0])  # the first of them is alike, not the last
+    track = Track("a", nap.TsdFrame(t=np.arange(5), d=np.arange(5)[:, None] * slopes + steady))
+    for reader in (track, track.frame_reader(None, "mean")):
+        spans = reader.read(Window(2, 4, 100)).spans
+        assert spans.tolist() == [400, 400, 400, 4, 8000, 400, 400, 0, -np.inf]
+
+
 def test_cells_of_a_jittered_clock_meet_and_a_dropped_frame_leaves_a_gap():
     jitter = np.random.default_rng(0).uniform(-1e-4, 1e-4, 300)
     t = np.delete(np.arange(300) / 30 + jitter, 150)

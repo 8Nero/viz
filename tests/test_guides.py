@@ -146,8 +146,8 @@ def test_the_pointed_row_has_its_name_value_scale_and_dot(labels):
         v.figure.canvas.draw()
         assert told(v, "raw") == "raw" and not labels
         for row, column, line in (
-            (0, "c", "raw  c  105 a.u."),
-            (1, "a", "raw  a  2 a.u."),
+            (0, "c", "raw  c  105.00 a.u."),
+            (1, "a", "raw  a  2.00 a.u."),
         ):
             labels.clear()
             assert told(v, "raw", 1, row) == line
@@ -162,6 +162,21 @@ def test_the_pointed_row_has_its_name_value_scale_and_dot(labels):
         point(v, 640, 796)
         np.testing.assert_array_equal(before, v.figure.canvas.draw())
         assert v.panels[0].subplot.viewport.rect == rect and not reads
+
+
+def test_a_column_of_small_values_beside_large_ones_keeps_its_decimals():
+    t = np.arange(0, 10, 0.1)
+    columns = {"x": 100 * t, "y": 90 * t, "likelihood": t / 10}
+    pose = nap.TsdFrame(t=t, d=np.column_stack([*columns.values()]), columns=[*columns])
+    with open_viewer({"pose": pose}, center=5, span=10) as v:
+        for look in ("shared", "independent", "image"):
+            if look == "image":
+                v.set_heatmap("pose")
+            else:
+                v.set_scale("pose", look)
+            draw(v)
+            for row, text in enumerate(("x  500 a.u.", "y  450 a.u.", "likelihood  0.500 a.u.")):
+                assert told(v, "pose", 5, row).endswith(text)
 
 
 def test_row_names_leave_room_for_each_other_and_for_the_name_of_the_view(labels):

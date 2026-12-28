@@ -67,7 +67,7 @@ class Camera(View):
 
     value_unit = "px"
 
-    def write_live(self, value):
+    def write_live(self, value, i):
         return f"{value:.0f}"
 
     @property
