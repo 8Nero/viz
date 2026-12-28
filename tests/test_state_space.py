@@ -17,6 +17,7 @@ from tests._offscreen import (
     open_viewer,
     pending_read,
     place,
+    point,
     refresh,
     rgb,
     send,
@@ -441,6 +442,27 @@ def test_a_path_takes_its_colors_from_the_time_or_from_a_slower_trace(spiral, wi
 
         menu(v, widgets, "source", "One color")
         assert state.graphic.visible and (colors(state) == rgba([v.palette.trace])).all()
+
+
+@pytest.mark.parametrize("pick", ["One color", None])
+def test_a_path_that_had_many_colors_is_whole_in_a_wider_window(spiral, widgets, pick):
+    with open_viewer({"path": spiral}, center=50, span=2) as v:
+        v.set_state_space("path", "x", "y")
+        inspect(v, widgets, "path")
+        state = v.views["path"].state
+        if pick:
+            menu(v, widgets, "source", "Time")
+            menu(v, widgets, "source", pick)
+        else:  # only look at the colors of the time
+            menu(v, widgets, "source")
+            point(v, *np.mean(widgets["Time"], axis=0))
+            draw(v)
+            assert np.ptp(colors(state), axis=0).any()
+            strike(v, "Escape")
+        v.seek(50, span=90)
+        draw(v)
+        assert len(colors(state)) == len(state.data.xy) > 800
+        assert (colors(state) == rgba([v.palette.trace])).all()
 
 
 def test_a_path_is_drawn_where_the_trace_behind_its_colors_has_no_values(spiral):

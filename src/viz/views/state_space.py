@@ -160,7 +160,7 @@ class StateSpace:
             upload(self.graphic, xy)
             upload(self.samples, xy)
             changed = True
-        if changed and self.paint.color is None:
+        if changed:  # also one color, since a longer path has a longer buffer to fill
             self._recolor()
         self._show_spikes(self.unit and results.get(self.unit.read_key))
         # The point depends on the cursor alone. It moves without another upload of the path.
