@@ -1375,7 +1375,10 @@ class Viewer:
         self._after_seek()
 
     def pause(self):
-        """Stop playback at the present time, and give sources that failed another try."""
+        """Stop playback at the present time, and give sources that failed another try.
+
+        At rest it does nothing. There `viewer.seek(viewer.time)` tries them again.
+        """
         if self.playing:
             self.loader.retry()
         self._clock.pause()
