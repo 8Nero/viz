@@ -202,6 +202,8 @@ def test_interval_labels_and_legend_follow_available_space(annotations, widgets)
     assert sleep.subplot.viewport.rect[3] <= 100
     assert read_text()[0] == {"Sleep"}
     v.reset_layout()
+    assert "152.00 s" in told(v, "Sleep")  # the length of what is under the pointer now
+    send(v, "pointer_leave")
     draw(v)
     assert read_text() == (header, set())
     v.inspect()
