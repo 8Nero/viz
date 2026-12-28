@@ -36,11 +36,12 @@ def load_session(project, sub, ses, *, allow_pickle=False):
     problems, files = {}, {}
     for folder in session:
         files |= _read(folder, allow_pickle, problems)
-    names = _names(files)
+    recordings = list(_recordings(subject, _value(session[0]), problems))
+    names = _names(files, {name for name, *_ in recordings})
     _pair_movies(files, problems)
     found = {name: files[key] for key, name in names.items() if key in files}
     probes = {}
-    for name, probe, contacts, lfp in _recordings(subject, _value(session[0]), problems):
+    for name, probe, contacts, lfp in recordings:
         probes[name] = probe, contacts
         # So many channels are a solid block as traces, so they open as an image.
         look = {"unit": "counts", "probe": probe, "sort_by": "contact_id"}
@@ -180,15 +181,19 @@ def _read(session, allow_pickle, problems):
     return found
 
 
-def _names(files):
-    """What each thing from all trees is called, with the folder in front if several share it."""
+def _names(files, probes):
+    """What each thing from all trees is called, with the folder in front if several share it.
+
+    One of them can be a probe, which is a view with a name of its own.
+    """
     named = defaultdict(list)
     for folder, name in files:
         named[name].append(folder)
     names = {}
     for name, folders in named.items():
+        alone = len(folders) == 1 and name not in probes
         for folder in folders:
-            full = name if len(folders) == 1 else f"{folder}/{name}"
+            full = name if alone else f"{folder}/{name}"
             if full in names.values():
                 raise ValueError(f"Two things in the session are called {full}")
             names[folder, name] = full
