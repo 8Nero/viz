@@ -175,6 +175,18 @@ def test_a_loop_across_the_window_takes_it_back(wall):
     assert advance(clock, wall, 5) == (75, 75)
 
 
+def test_a_loop_behind_the_cursor_does_not_take_playback_back(wall):
+    clock = Clock(0, 100, 5, 10)
+    clock.play()
+    advance(clock, wall, 45)
+    clock.loop = 10, 20
+    assert advance(clock, wall, 1)[0] == 51
+    clock.loop = 40, 60
+    assert advance(clock, wall, 10)[0] == 41
+    clock.loop = None
+    assert advance(clock, wall, 30)[0] == 71
+
+
 def test_a_loop_is_checked_and_playback_from_the_end_starts_over_with_it(wall):
     clock = Clock(0, 10, 5, 2)
     for wrong in (6, 4), (np.nan, 5), (3, np.nan), (11, 12):

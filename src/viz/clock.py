@@ -45,9 +45,7 @@ class Clock:
     def speed(self, speed):
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError("Playback speed must be positive and finite")
-        if self.playing:
-            now = perf_counter()
-            self._anchor = now, self.sample(now)[0]
+        self._start_over()
         self._speed = float(speed)
 
     @property
@@ -56,7 +54,15 @@ class Clock:
 
     @loop.setter
     def loop(self, bounds):
-        self._loop = None if bounds is None else self.checked(bounds, "loop")
+        bounds = None if bounds is None else self.checked(bounds, "loop")
+        self._start_over()  # else a loop that ends behind the cursor could take it back
+        self._loop = bounds
+
+    def _start_over(self):
+        """Let playback go on from where the cursor is now."""
+        if self.playing:
+            now = perf_counter()
+            self._anchor = now, self.sample(now)[0]
 
     @property
     def bounds(self):
