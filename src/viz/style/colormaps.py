@@ -34,6 +34,9 @@ CHOICES = {
     ),
 }
 EVEN = np.linspace(0, 1, 256)  # the positions of the steps of a gradient
+# Whole numbers often lie on the border between two single colors, and rounding could put them
+# below it. So fractions go up by this much, which nobody can see.
+HAIR = 1e-5
 
 
 @dataclass(eq=False)
@@ -62,6 +65,11 @@ class ColorMap:
         """The rows to take one by one, None for a smooth map."""
         return self._parts[1]
 
+    @property
+    def single(self):
+        """Whether values also take these colors one by one, without a gradient between them."""
+        return self._parts[0] is None
+
     def each(self, count):
         """The colors of `count` things in order."""
         i = np.arange(count)
@@ -69,7 +77,7 @@ class ColorMap:
             return self.colors[i % len(self.colors)]
         if self.kind == "cyclic":
             return self.at(i / count)
-        return self.at(i / (count - 1) if count > 1 else i + 0.5)
+        return self.at(i / (count - 1) if count > 1 else i + 0.5)  # one has the middle
 
     def at(self, fraction):
         """The colors at fractions from 0 to 1. Outside, a cyclic map repeats and others end.
@@ -78,10 +86,14 @@ class ColorMap:
         """
         cyclic = self.kind == "cyclic"
         fraction = np.asarray(fraction) % 1 if cyclic else np.clip(fraction, 0, 1)
-        steps, colors = self._parts
-        if steps is None:
-            return colors[np.minimum((len(colors) * fraction).astype(int), len(colors) - 1)]
-        return steps[np.rint((len(steps) - 1) * fraction).astype(int)]
+        return self.table[self.rows(fraction)]
+
+    def rows(self, fraction):
+        """The rows of the table for fractions that lie from 0 to 1."""
+        count = len(self.table)
+        if self.single:  # which have equal shares
+            return np.minimum((count * (fraction + HAIR)).astype(np.int16), count - 1)
+        return np.rint((count - 1) * fraction).astype(np.int16)
 
     def strip(self, count):
         """At most `count` colors for a preview: the first labels, or all of another map."""
@@ -93,7 +105,7 @@ class ColorMap:
     @cached_property
     def smooth(self):
         """For lines, which go through this map between two values."""
-        steps = "nearest" if self._parts[0] is None else "linear"
+        steps = "nearest" if self.single else "linear"
         return cmap.Colormap(self.table, interpolation=steps)
 
     @cached_property
@@ -103,7 +115,7 @@ class ColorMap:
             self,
             key=self.key and _turned(self.key),
             name=_turned(self.name),
-            _load=lambda: [part if part is None else part[::-1].copy() for part in self._parts],
+            _load=lambda: [None if part is None else part[::-1].copy() for part in self._parts],
         )
         turned.reversed = self
         return turned
@@ -176,8 +188,7 @@ def automatic(kind, palette, count=0, own=None):
     Labels that have a map of their `own` get more shades of it if there are more of them.
     """
     if own:
-        found = colormap(own, palette)
-        return found if count <= len(found.colors) else _shades(found, count)
+        return spread(colormap(own, palette), count)
     if kind not in ("label", "row"):
         return colormap(USUAL[kind], palette)
     if count <= len(palette.labels):
@@ -212,7 +223,7 @@ def choices(kind, palette, text):
     groups = [(heading, [colormap(name, palette) for name in names])]
     for k in sorted(KINDS.values(), key=lambda k: order.index(k[0])):
         groups.append((k.capitalize(), [m for m in catalog() if m.kind == k]))
-    words = text.lower().replace(":", " ").split()
+    words = [_plain(word) for word in text.replace(":", " ").split()]
     if not words:
         return groups
     maps = dict.fromkeys(m for _, group in groups for m in group)
@@ -249,9 +260,9 @@ def _find(name, palette):
     if name.endswith("_r"):
         found = _find(name[:-2], palette)
         return found and found.reversed
-    own = _own_maps(palette.labels, palette.shanks)
-    if name in own:
-        return own[name]
+    ours = _theme_maps(palette.labels, palette.shanks)
+    if name in ours:
+        return ours[name]
     try:
         return _maps()[_plain(cmap.Colormap.catalog().resolve(name))]
     except KeyError:
@@ -259,7 +270,7 @@ def _find(name, palette):
 
 
 @cache
-def _own_maps(labels, shanks):
+def _theme_maps(labels, shanks):
     """The maps of a theme by name."""
     maps = {"viz": labels} | {f"probe{i}": shades for i, shades in enumerate(shanks, 1)}
     return {

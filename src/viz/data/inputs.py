@@ -94,7 +94,11 @@ class Traces(_Colored):
 
 @dataclass(frozen=True, eq=False)
 class Image(Input):
-    """A TsdFrame as an image of time by column, with the options of `Viewer.set_heatmap`."""
+    """A TsdFrame as an image of time by column.
+
+    `statistic` and `scale` are those of `Viewer.set_heatmap`. A `probe` links the columns to
+    its contacts. To see only some columns, call `Viewer.set_columns`.
+    """
 
     takes = (nap.TsdFrame,)
 
@@ -175,7 +179,8 @@ class Raster(_Colored):
 class Intervals(_Colored):
     """An IntervalSet with its labels, as in `Viewer.group_intervals`.
 
-    Without `label_by` viz chooses the field of the labels.
+    Without `label_by` viz chooses the field of the labels. To have none, call
+    `Viewer.group_intervals` with only the name of the view.
     """
 
     takes = (nap.IntervalSet,)

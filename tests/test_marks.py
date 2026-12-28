@@ -192,6 +192,18 @@ def test_thousands_of_ticks_get_shorter_and_keep_the_sizes_of_the_user():
         assert (ticks.sizes, ticks.edge_width, ticks.alpha) == (27, 1.5, 1)
 
 
+def test_ticks_of_very_low_rows_are_as_high_after_a_resize_as_before():
+    session = nap.IntervalSet(0, 3)
+    units = nap.TsGroup({i: nap.Ts([i / 100], time_support=session) for i in range(300)})
+    with open_viewer({"units": units}, center=1.5, span=3) as v:
+        sizes = []
+        for height in 800, 1600, 800:
+            v.figure.canvas.set_logical_size(1280, height)
+            draw(v)
+            sizes.append(v.panels[0].primary.graphic.sizes)
+        assert sizes[0] == sizes[-1]
+
+
 def test_sizes_hold_wherever_an_input_is_drawn():
     t = np.arange(50) / 10
     objects = {"raw": nap.Tsd(t=t, d=np.sin(t)), "speed": nap.Tsd(t=t, d=np.cos(t))}
@@ -611,6 +623,26 @@ def test_a_click_beside_the_middle_of_a_tick_finds_its_unit_in_low_rows():
                     panel.row_at(v.center + (x / 1280 - 0.5) * 3, (y + away) / height)
                 )
         assert picked == [i for i in range(10, 140, 13) for _ in range(3)]
+
+
+def test_the_ends_of_a_tick_belong_to_its_unit_and_not_to_the_tick_beside_it():
+    spikes = [0.2, 1, 1.012, 3.8]  # the two in the middle lie 4 pixels apart
+    units = nap.TsGroup(
+        {i: nap.Ts([t]) for i, t in enumerate(spikes)},
+        time_support=nap.IntervalSet(0, 4),
+        metadata={"depth": [0, 100, 101, 200]},
+    )
+    with open_viewer({"units": units}, center=2, span=4) as v:
+        v.sort_by("units", "depth", scale=True)
+        draw(v)
+        panel, picked = v.panels[0], []
+        size = panel.primary.tick / panel.subplot.viewport.rect[3]
+        for i in (1, 2):
+            middle = panel.row_center(panel.rows.find(i))
+            for part in (-0.45, 0, 0.45):
+                press(v, *place(v, "units", spikes[i], middle + part * size))
+                picked.append((panel.picked, v.time))
+        assert picked == [(1, spikes[1])] * 3 + [(2, spikes[2])] * 3
 
 
 def test_units_with_one_value_are_told_apart_by_their_spikes():

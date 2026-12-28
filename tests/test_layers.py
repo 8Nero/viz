@@ -15,6 +15,7 @@ from tests._offscreen import (
     corner_menu,
     drag,
     draw,
+    hover,
     inspect,
     log_reads,
     menu,
@@ -175,7 +176,7 @@ def test_bands_replace_the_tint_and_removal_detaches(comparison):
     v.remove_layer("raw", "filtered")
     draw(v)
     assert line not in raw.subplot.graphics and filtered.graphic.visible and not reads
-    with pytest.raises(ValueError, match="primary"):
+    with pytest.raises(ValueError, match="own layer"):
         v.remove_layer("raw", "raw")
 
 
@@ -197,6 +198,43 @@ def test_the_inspector_adds_a_layer_colors_it_and_takes_it_off(comparison, widge
     assert set(raw.layers) == {"raw"} and line not in raw.subplot.graphics
     assert filtered.primary.color == v.palette.labels[0]  # it is a color of the input
     assert v._window == window and not reads
+
+
+def test_the_only_column_keeps_a_color_of_its_own_in_another_plot(widgets):
+    t = np.arange(12) / 6
+    signals = {
+        "raw": nap.Tsd(t=t, d=np.sin(t)),
+        "filtered": nap.TsdFrame(t=t, d=np.cos(t)[:, None], columns=["theta"]),
+    }
+    with open_viewer(signals, center=1, span=2) as v:
+        v.add_layer("raw", source="filtered")
+        layer = v.views["raw"].layers["filtered"]
+        usual, color = layer.color, v.palette.labels[1]
+        inspect(v, widgets, "filtered")
+        menu(v, widgets, "swatch0")
+        hover(v, widgets[color])
+        assert layer.color == color
+        strike(v, "Escape")
+        draw(v)
+        assert layer.color == usual and not v.views["filtered"].rules
+        refresh(v, widgets)
+        menu(v, widgets, "swatch0", color)
+        assert layer.color == color and "filtered" in told(v, "raw")
+
+
+def test_the_mark_of_a_line_has_no_color_that_the_line_has_not(monkeypatch):
+    t = np.arange(12) / 6
+    theta = nap.TsdFrame(t=t, d=np.cos(t)[:, None], metadata={"depth": [300]})
+    with open_viewer({"raw": nap.Tsd(t=t, d=t), "theta": theta}, center=1, span=2) as v:
+        v.add_layer("raw", source="theta")
+        legends = v.controls.legends
+        mark = Mock(wraps=legends._band_swatch)
+        monkeypatch.setattr(legends, "_band_swatch", mark)
+        for by in ("each", "depth"):
+            v.set_color("theta", by=by)
+            draw(v)
+            line = v.views["raw"].layers["theta"].graphic
+            np.testing.assert_array_equal(mark.call_args.args[1], line.colors.value[:1])
 
 
 def test_layers_answer_a_click_whatever_their_names_hold(widgets):
@@ -356,6 +394,29 @@ def test_sample_dots_keep_the_color_of_their_row_at_the_plot_edges():
             )
 
 
+def test_columns_that_change_places_in_a_gap_take_their_colors_along():
+    support = nap.IntervalSet([0, 20], [9, 29])
+    frame = nap.TsdFrame(
+        t=np.r_[0:10, 20:30],
+        d=np.ones((20, 3)),
+        time_support=support,
+        metadata={"depth": [3, 2, 1]},
+    )
+    with open_viewer({"signal": frame}, center=4.5, span=5) as v:
+        v.set_color("signal", by="each")
+        draw(v)
+        v.center = 14.5
+        draw(v)
+        v.sort_by("signal", "depth")
+        v.center = 24.5  # with as many samples as before the gap
+        draw(v)
+        layer = v.panels[0].primary
+        for graphic in layer.graphics:
+            drawn = graphic.colors.value[: graphic.data.buffer.draw_range[1]]
+            rows = drawn.reshape(3, -1, 4)[:, 0]
+            np.testing.assert_array_equal(rows, layer.paint.table[::-1])
+
+
 def test_dots_mark_samples_and_not_the_vertices_of_reduced_epochs():
     starts = np.arange(10) * 10.0
     epochs = nap.IntervalSet(starts, starts + 0.1)
@@ -442,6 +503,29 @@ def test_a_lone_row_of_events_has_taller_ticks():
         draw(v)
         # Taller than in a raster of many rows, unless there are many events.
         assert [panel.primary.tick for panel in v.panels] == [30, 24]
+
+
+def test_only_a_raster_without_a_line_or_a_spike_in_view_calls_itself_empty():
+    objects = {
+        "units": nap.TsGroup({0: nap.Ts([1.0, 59]), 1: nap.Ts([2.0])}),
+        "speed": nap.Tsd(t=np.arange(60), d=np.arange(60)),
+        "sleep": nap.IntervalSet(0, 60),
+    }
+    with open_viewer(objects, center=30, span=4) as v:
+
+        def empty():
+            draw(v)
+            return any("No data in view" in args for _, args in overlaid(v))
+
+        assert empty()
+        v.add_layer("units", source="sleep")
+        assert empty()  # intervals only lie behind the spikes
+        v.add_layer("units", source="speed")
+        assert not empty()
+        v.set_layer_visible("units", "speed", False)
+        assert empty()
+        v.seek(2)
+        assert not empty()
 
 
 def test_a_line_over_a_raster_stands_out_and_can_be_fitted_again(widgets):
@@ -680,7 +764,7 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         assert panel.scale.independent and panel.primary.paint.by == "group"
         assert v.loader.loaded is loaded and panel.graphic is graphic
         assert list(panel.labels) == ["x", "y", "z"]
-        assert told(v, "pose", 1).endswith("x  30 a.u.")
+        assert told(v, "pose", 1).endswith("x  30.00 a.u.")
         xy = graphic.data.value[:12, :2].reshape(3, 4, 2)
         np.testing.assert_allclose(xy[:, 0, 1], -np.arange(3) - 1 / 2.2)
         colors = graphic.colors.value

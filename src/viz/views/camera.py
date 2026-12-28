@@ -39,10 +39,10 @@ class Camera(View):
         self.key = name  # The decoder uses the original mapping key, even for non-text IDs.
         self.graphic = None
         self.picture_size = None  # width and height in pixels of the first frame
-        self._fit_pending = True
-        self.index = None
-        self.wanted = None
-        self.caught_up = perf_counter()
+        self._fit_pending = True  # whether the camera waits for a picture to fit
+        self.index = None  # of the frame on display
+        self.wanted = None  # index of the frame at the cursor, None outside the recording
+        self.caught_up = perf_counter()  # the last time that no frame was missing
 
     def set_theme(self, colors):
         super().set_theme(colors)
@@ -67,7 +67,7 @@ class Camera(View):
 
     value_unit = "px"
 
-    def write_live(self, value):
+    def write_live(self, value, i):
         return f"{value:.0f}"
 
     @property
@@ -175,6 +175,16 @@ class Camera(View):
                 upload(self.connections, lines)
         self.index = index
 
+    def accepts(self, index, time):
+        """Whether a frame that has arrived is closer to this time than the one on display.
+
+        A late one, as after a pause, would only flash up before the right one returns.
+        """
+        wanted = self.video.index_at(time)
+        if wanted is None or self.index is None:
+            return True
+        return abs(index - wanted) < abs(self.index - wanted)
+
     def sync(self, time):
         self.wanted = self.video.index_at(time)
         if self.wanted in (None, self.index):
@@ -224,9 +234,13 @@ class Camera(View):
         colors, name = PALETTES["dark"], self.video.parts[part]
         draw.add_circle_filled((x, y), 6.5, u32(self.paint.table[part]))
         draw.add_circle((x, y), 8, u32(colors.bright), 0, 2)
+        left, _, width, _ = self.subplot.viewport.rect
         size = imgui.calc_text_size(name)
-        overlays.plate(draw, x + 16, y - size.y / 2, size, colors)
-        draw.add_text((x + 16, y - size.y / 2), u32(colors.bright), name)
+        # A name that would pass the right edge goes to the other side, if that has more room.
+        turned = x + 21 + size.x > left + width and x > left + width / 2
+        x, y = x - 16 - size.x if turned else x + 16, y - size.y / 2
+        overlays.plate(draw, x, y, size, colors)
+        draw.add_text((x, y), u32(colors.bright), name)
 
     def overlay(self, hover, waiting, problem):
         area = self.subplot.viewport

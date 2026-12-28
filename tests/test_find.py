@@ -75,6 +75,13 @@ def test_a_search_finds_views_rows_intervals_and_times_and_enter_takes_them(widg
         assert v.time == v.stop
 
 
+def test_a_time_since_1970_is_offered_as_it_was_typed():
+    trace = nap.Tsd(t=1.7e9 + np.arange(100.0), d=np.arange(100.0))
+    with open_viewer({"speed": trace}) as v:
+        v.controls.find._search("1700000012.345")
+        assert v.controls.find._items[0].text == "Go to 1700000012.345 s"
+
+
 def test_a_row_that_was_left_out_comes_back_when_it_is_chosen():
     objects = session()
     objects["lfp"] = nap.TsdFrame(np.arange(500) / 10, np.ones((500, 20)))

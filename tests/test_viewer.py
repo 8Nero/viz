@@ -28,6 +28,7 @@ from tests._offscreen import (
     menu,
     middle,
     open_viewer,
+    overlaid,
     pending_read,
     place,
     point,
@@ -44,6 +45,7 @@ from tests._offscreen import (
 from viz.data.adapters import Track
 from viz.data.reductions import Abandoned, Window
 from viz.style.theme import palette
+from viz.style.widgets import text_width
 from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -95,15 +97,21 @@ def test_clock_attributes_are_checked_and_never_make_playback_jump(wall):
                 setattr(viewer, name, value)
 
 
-def test_a_closed_viewer_releases_its_data():
+def test_a_closed_viewer_releases_its_data_and_its_figure():
     signal = nap.Tsd(t=[0, 1], d=[0, 1])
     viewer = viz.show({"signal": signal}, center=0.5, span=1)
+    viewer.figure.add_animations(lambda figure, viewer=viewer: viewer.time)
     draw(viewer)
     viewer.close()
-    refs = weakref.ref(viewer), weakref.ref(signal)
+    figure = viewer.figure
+    refs = [weakref.ref(q) for q in (viewer, signal, figure, figure.canvas, figure.renderer)]
+    viewer.hide("signal")  # does no harm as long as somebody has the viewer
+    viewer.show("signal")
     del viewer, signal
     gc.collect()
-    assert [ref() for ref in refs] == [None, None]
+    del figure
+    gc.collect()
+    assert [ref() for ref in refs] == [None] * 5
 
 
 def test_the_figure_draws_again_after_a_frame_that_was_lost(monkeypatch):
@@ -179,6 +187,14 @@ def test_two_traces_are_fitted_together_wherever_the_second_is_on_show(loaded):
         v.remove_layer("low", "high")
         draw(v)
         assert (scale.center, scale.span) == pytest.approx((0.45, 1.1 * 0.9))
+
+
+def test_a_lock_takes_any_truth_value():
+    with open_viewer({"a": nap.Tsd([0, 1, 2], [0, 1, 2])}) as v:
+        for value in (np.True_, 1, None, 0):
+            v.set_scale("a", limits=(-3, 3))
+            v.set_scale("a", locked=value)
+            assert v.views["a"].scale.locked is bool(value)
 
 
 def test_a_lock_right_after_a_seek_and_a_fit_holds_the_new_range():
@@ -567,7 +583,7 @@ def test_a_layout_places_the_views_chooses_looks_and_puts_views_on_top(session):
         (["units + camera place"], "single trace"),
         (["speed + rate"], "units"),
         (["0 + speed + rate"], "units"),
-        (["camera place:path + laps"], "time panel"),
+        (["camera place:path + laps"], "time view"),
         (["rate", "camera place:image + speed"], "interval bands"),
     ],
 )
@@ -600,6 +616,15 @@ def test_a_figure_opens_with_a_layout_and_reset_returns_to_it():
             viz.show(objects, layout=wrong)
 
 
+def test_a_reset_knows_the_layout_even_if_its_list_has_changed():
+    layout = ["a", ("b", ["c"])]
+    with open_viewer(dict.fromkeys("abc", nap.Tsd([0, 1], [0, 1])), layout=layout) as v:
+        layout[1][1].append("nobody")
+        layout.remove("a")
+        v.reset_layout()
+        assert v.layout.shown == ["a", "b", "c"]
+
+
 def test_a_reset_also_brings_back_the_look_that_took_what_lay_on_top():
     t = np.arange(20) / 10
     objects = {
@@ -612,6 +637,54 @@ def test_a_reset_also_brings_back_the_look_that_took_what_lay_on_top():
         v.reset_layout()
         draw(v)
         assert place.state is None and place.layers["laps"].graphic.visible
+
+
+@pytest.mark.parametrize("change", ["rows", "columns", "traces"])
+def test_a_reset_works_without_the_scale_that_a_line_needs(change):
+    t, angles = np.arange(20) / 10, [0, 90, 180, 270]
+    shares = nap.TsdFrame(t, np.full((20, 4), 0.25), columns=angles)
+    objects = {
+        "decoded": viz.Image(shares, scale=True),
+        "heading": nap.Tsd(t, 100 * t),
+        "speed": nap.Tsd(t, t),
+    }
+    with open_viewer(objects, layout=["decoded + heading", "speed"]) as v:
+        decoded = v.views["decoded"]
+        if change == "rows":
+            v.set_heatmap("decoded", scale=False)
+        else:
+            v.set_columns("decoded", [0, 90, 270])  # no even steps
+        if change == "traces":
+            v.set_traces("decoded")
+        v.hide("speed")
+        v.reset_layout()
+        draw(v)
+        assert v.placed.views.keys() == {"decoded", "speed"}
+        assert list(decoded.layers) == ["decoded"]
+        # A later reset finds room for the line again.
+        v.set_heatmap("decoded", columns=angles, scale=True)
+        v.reset_layout()
+        assert list(decoded.layers) == ["decoded", "heading"]
+        with pytest.raises(ValueError, match="decoded cannot lie on top of speed"):
+            v.set_layout(["speed + decoded"])
+
+
+@pytest.mark.parametrize("layout", [None, ["speed", "place"], ["place:traces"]])
+def test_a_path_gives_up_the_layers_of_its_traces_for_another_layout(layout):
+    t = np.arange(20) / 10
+    objects = {
+        "place": nap.TsdFrame(t, np.c_[np.sin(t), np.cos(t)], columns=["x", "y"]),
+        "speed": nap.Tsd(t, t),
+        "laps": nap.IntervalSet(0.2, 0.9),
+    }
+    with open_viewer(objects) as v:
+        for arrange in (lambda: v.set_layout(layout), v.reset_layout):
+            v.set_traces("place")
+            v.add_layer("place", source="laps")
+            v.set_state_space("place", "x", "y")
+            arrange()
+            draw(v)
+            assert v.views["place"].layers.keys() == {"place"}
 
 
 def test_thin_rows_keep_their_pixels_in_any_window_and_beside_the_inspector(session):
@@ -1303,6 +1376,83 @@ def test_video_reads_only_changed_visible_frames(rgb_camera):
         assert viewer.frame_indices[0] is None and requests == [0, 1, 2]
 
 
+def read_once(viewer):
+    """Draw while a frame is missing, and wait for the read that this starts."""
+    viewer.figure.canvas.draw()
+    viewer.loader.pending.result(timeout=5)
+
+
+def test_a_drag_in_a_still_window_shows_each_frame_that_is_done(movie):
+    path, requests = movie(10)
+    video, trials = viz.Video(path, t=np.arange(10)), nap.IntervalSet(0, 9)
+    with open_viewer({"camera": video, "trials": trials}, center=4, span=20) as viewer:
+        draw(viewer)
+        camera, reader = viewer.cameras["camera"], asyncvideo.AsyncVideoReader()
+        reader.instant = False
+        viewer.seek(5)
+        read_once(viewer)
+        for frame in 5, 6, 7:
+            viewer.seek(frame + 1)  # goes on before the frame is there
+            reader.futures[frame].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+            read_once(viewer)
+            read_once(viewer)
+            assert camera.index == frame and requests[-1] == frame + 1
+        reader.futures[8].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        draw(viewer)
+        assert camera.index == 8 and requests == [4, 5, 6, 7, 8]
+
+
+def test_a_slow_movie_holds_up_neither_another_nor_a_new_look(movie):
+    path, requests = movie(20)
+    t = np.arange(0, 10, 0.1)
+    slow, quick = viz.Video(path, t=np.arange(20)), viz.Video(path, t=np.arange(20) / 2)
+    lfp = nap.TsdFrame(t=t, d=np.sin(t[:, None] + np.arange(3)))
+    with open_viewer({"slow": slow, "quick": quick, "lfp": lfp}, center=4, span=20) as viewer:
+        draw(viewer)
+        reader, panel = asyncvideo.AsyncVideoReader(), viewer.panels[0]
+        reader.instant = False
+        viewer.seek(6)
+        read_once(viewer)
+        reader.futures[12].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        read_once(viewer)
+        viewer.set_heatmap("lfp")
+        assert panel.graphic is None  # no image yet
+        read_once(viewer)
+        read_once(viewer)
+        assert viewer.frame_indices == {"slow": None, "quick": 12} and panel.graphic.visible
+        reader.futures[6].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        draw(viewer)
+        assert viewer.frame_indices == {"slow": 6, "quick": 12} and requests == [4, 8, 6, 12]
+
+
+def test_a_late_frame_never_takes_the_place_of_a_closer_one(movie, wall, monkeypatch):
+    path, requests = movie(10)
+    video, trials = viz.Video(path, t=np.arange(10)), nap.IntervalSet(0, 9)
+    with open_viewer({"camera": video, "trials": trials}, center=4, span=2) as viewer:
+        draw(viewer)
+        camera, reader = viewer.cameras["camera"], asyncvideo.AsyncVideoReader()
+        monkeypatch.setattr(camera, "update", Mock(wraps=camera.update))
+        viewer.play()
+        wall[0] += 1
+        viewer.figure.canvas.draw()
+        viewer.loader.pending.result(timeout=5)  # frame 5 is there
+        viewer.pause()  # but not on display yet
+        draw(viewer)
+        assert viewer.time == 4 and camera.index == 4 and requests == [4, 5]
+
+        reader.instant = False
+        viewer.play()
+        wall[0] += 1
+        viewer.figure.canvas.draw()
+        viewer.pause()
+        viewer.loader.pending.result(timeout=5)
+        reader.futures[5].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        reader.instant = True
+        viewer.center = 3
+        draw(viewer)
+        assert [call.args[0] for call in camera.update.call_args_list] == [3]
+
+
 def test_refit_restores_a_zoomed_video_camera(rgb_camera, widgets):
     path, _ = rgb_camera
     video = viz.Video(path, t=[1, 1.3, 2])
@@ -1614,6 +1764,23 @@ def test_a_body_part_is_selected_in_the_picture_or_in_the_table(tracked, widgets
     assert camera.picked == 0 and {"x", "y"} <= set(written(v))  # lost in this frame
     menu(v, widgets, "row0")
     assert v.selected is None and camera.picked is None
+
+
+@pytest.mark.parametrize("x", [0.5, 8, 15.5])
+def test_the_name_of_a_body_part_is_all_in_view(rgb_camera, x):
+    name = "right hind paw"
+    pose = nap.TsdFrame(t=[1, 1.5, 2], d=[[x, 6]] * 3, columns=[f"{name}_x", f"{name}_y"])
+    video = viz.Video(rgb_camera[0], pose.t, pose=pose)
+    with open_viewer({"camera": video, "trials": nap.IntervalSet(0, 4)}, center=1, span=1) as v:
+        draw(v)
+        camera = v.views["camera"]
+        x, y = dots(v, camera)[0][name]
+        point(v, x, y)
+        texts = {args[-1]: args[0] for call, args in overlaid(v) if call == "add_text"}
+        start, _ = texts[name]
+        end, (left, _, width, _) = start + text_width(name), camera.subplot.viewport.rect
+        assert left < start < end < left + width
+        assert end < x - 8 or start > x + 8  # beside the point
 
 
 def test_a_video_without_pose_offers_its_picture_alone(rgb_camera, widgets):

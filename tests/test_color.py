@@ -3,6 +3,7 @@
 import numpy as np
 import pynapple as nap
 import pytest
+from cmap import Colormap
 from imgui_bundle import imgui
 
 import viz
@@ -18,7 +19,7 @@ from tests._offscreen import (
     told,
 )
 from viz.data.adapters import StateReader
-from viz.style.theme import palette, rgba
+from viz.style.theme import pack, palette, rgba
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -192,6 +193,20 @@ def test_interval_sets_without_labels_look_like_no_label_of_another_set():
         assert laser == tuple(rgba([v.palette.labels[-1]])[0])  # blue
 
 
+def test_a_map_alone_goes_along_when_the_intervals_get_other_labels():
+    fields = {"side": ["left", "right"], "arm": ["a", "b"]}
+    with open_viewer({"laps": nap.IntervalSet([1, 5], [2, 6], metadata=fields)}) as v:
+        view = v.views["laps"]
+        v.group_intervals("laps", "side")
+        v.set_color("laps", cmap="okabeito")
+        assert view.paint.by == "side" and view.paint.map.name == "okabeito"
+        v.group_intervals("laps", "arm")
+        assert view.paint.by == "arm"
+        v.set_color("laps", by="side")
+        v.group_intervals("laps", None)
+        assert view.paint.by == "side"  # as chosen
+
+
 def test_rows_and_labels_can_keep_a_color_of_their_own():
     units = nap.TsGroup(
         {i: nap.Ts(t=[0, 1, 2]) for i in (3, 5, 8)}, metadata={"area": ["CA1", "CA3", "CA1"]}
@@ -264,6 +279,33 @@ def test_a_line_goes_through_its_map_between_two_samples():
                 np.testing.assert_allclose(picture[round(y), round(x)], color, atol=0.06)
 
 
+THREE = Colormap((["tomato", "gold", "teal"] * 8)[:23], interpolation="nearest")
+
+
+@pytest.mark.parametrize("cmap, count", [("tab10", 10), ("set2", 8), (THREE, 23)])
+def test_whole_numbers_keep_their_own_color_in_an_image_and_along_a_line(cmap, count):
+    codes = np.repeat(np.arange(count), 10)  # a second each
+    t = np.arange(len(codes)) / 10
+    objects = {
+        "cells": nap.TsdFrame(t=t, d=np.column_stack((codes, codes))),
+        "line": nap.Tsd(t=t, d=codes),
+    }
+    with open_viewer(objects, center=count / 2, span=count) as v:
+        v.set_heatmap("cells")
+        v.set_marks("line", width=3)
+        for name in objects:  # every number lies on the border between two colors
+            v.set_color(name, by="value", cmap=cmap, limits=(0, count))
+        draw(v)
+        picture = v.figure.export_numpy()[:, :, :3] / 255
+        view = v.views["line"]
+        top, height = view.lane
+        for code, color in enumerate(view.paint.map.colors[:, :3]):
+            x, y = place(v, "cells", code + 0.45, 0.75)
+            np.testing.assert_allclose(picture[int(y), int(x)], color, atol=0.01)
+            y = top + view.scale.row(0).screen_y(code, height / 2, height)
+            np.testing.assert_allclose(picture[round(y), int(x)], color, atol=0.01)
+
+
 def test_a_line_takes_the_short_way_over_the_seam_of_a_full_turn():
     t = np.arange(20) / 2
     angle = nap.Tsd(t=t, d=np.where(np.arange(20) % 2, 1.0, -1.0))
@@ -327,6 +369,27 @@ def test_a_path_with_a_trail_takes_its_colors_from_the_whole_window():
         draw(v)
         np.testing.assert_array_equal(path.data.shade, 3)
         assert path.paint.span == (3, 3)
+
+
+@pytest.mark.parametrize("dtype, top", [("int8", 100), ("int16", 20_000)])
+def test_whole_numbers_color_a_trail_like_the_same_numbers_with_a_fraction(dtype, top):
+    t = np.arange(400) / 20
+    objects = {
+        "pose": nap.TsdFrame(
+            t=t, d=np.column_stack((np.cos(t), np.sin(t))), columns=["x", "y"]
+        ),
+    }
+    wave = np.rint(top * np.sin(np.pi * t / 5))
+    objects |= {"whole": nap.Tsd(t=t, d=wave.astype(dtype)), "float": nap.Tsd(t=t, d=wave)}
+    with open_viewer(objects, center=10, span=20) as v:
+        v.set_state_space("pose", "x", "y", trail=1)  # both ends of the wave are outside
+        path, colors = v.panels[0].state, []
+        for name in ("whole", "float"):
+            v.set_color("pose", by=name)
+            draw(v)
+            colors.append(path.graphic.colors.value[: len(path.data.xy)].copy())
+    assert len(np.unique(colors[1], axis=0)) > 5
+    np.testing.assert_allclose(*colors, atol=1e-6)
 
 
 def test_a_path_follows_time_or_another_trace_without_blinking():
@@ -421,6 +484,25 @@ def test_the_key_in_the_corner_lists_the_labels(monkeypatch):
             v.figure.canvas.draw()
             assert said == [field, *names, "Click to change the colors"]
             point(v, 600, 300)
+
+
+@pytest.mark.parametrize("cmap, count", [("set2", 8), ("tab20", 20), ("glasbey", 256)])
+def test_the_key_of_an_image_has_all_single_colors_and_marks_that_of_the_cell(cmap, count):
+    codes = nap.TsdFrame(t=np.arange(count), d=np.repeat(np.arange(count)[:, None], 2, axis=1))
+    with open_viewer({"codes": codes}, center=count / 2, span=count) as v:
+        v.set_heatmap("codes")
+        v.set_color("codes", cmap=cmap, limits=(0, count))
+        draw(v)
+        colors = pack(v.views["codes"].primary.paint.map.table)
+        for code in (1, count // 2, count - 1):
+            point(v, *place(v, "codes", code, 0.75))
+            calls = overlaid(v)
+            fills = [args[:3] for name, args in calls if name == "add_rect_filled"]
+            assert set(colors) <= {color for *_, color in fills}
+            lines = [args[:2] for name, args in calls if name == "add_line"]
+            ((x, top),) = [a for a, b in lines if b[1] - a[1] == pytest.approx(12)]
+            under = [c for a, b, c in fills if a[0] < x < b[0] and a[1] < top + 6 < b[1]]
+            assert under[-1] == colors[code]
 
 
 def test_states_of_one_color_have_no_other_colors_to_offer(states, monkeypatch):

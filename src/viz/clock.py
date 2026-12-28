@@ -20,12 +20,12 @@ class Clock:
     """The cursor at `time` in a window of `span` seconds around `center`.
 
     `hold` is the share of the window at which the cursor rests while the data moves under it.
-    Both change on seeks and when a playback window arrives.
+    The time and the center change on seeks and when a playback window arrives.
     """
 
     def __init__(self, start, stop, center, span):
         self.start, self.stop = start, stop
-        self._anchor = None
+        self._anchor = None  # while playing: a time on the wall clock and where the cursor was
         self._speed = 1.0
         self._loop = None
         self._past = deque(maxlen=50)
@@ -45,9 +45,7 @@ class Clock:
     def speed(self, speed):
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError("Playback speed must be positive and finite")
-        if self.playing:
-            now = perf_counter()
-            self._anchor = now, self.sample(now)[0]
+        self._start_over()
         self._speed = float(speed)
 
     @property
@@ -56,7 +54,15 @@ class Clock:
 
     @loop.setter
     def loop(self, bounds):
-        self._loop = None if bounds is None else self.checked(bounds, "loop")
+        bounds = None if bounds is None else self.checked(bounds, "loop")
+        self._start_over()  # else a loop that ends behind the cursor could take it back
+        self._loop = bounds
+
+    def _start_over(self):
+        """Let playback go on from where the cursor is now."""
+        if self.playing:
+            now = perf_counter()
+            self._anchor = now, self.sample(now)[0]
 
     @property
     def bounds(self):
@@ -64,15 +70,14 @@ class Clock:
 
     @property
     def in_view(self):
-        """Whether the cursor is in the window."""
-        lo, hi = self.bounds
-        return lo <= self.time <= hi
+        """Whether the cursor is in the window. A zoom can round one at an edge to just outside."""
+        return abs(self.time - self.center) <= 0.501 * self.span
 
     def checked(self, bounds, noun):
         """The part of a loop or a range that lies in the session."""
         lo, hi = map(float, bounds)
         bounds = max(self.start, lo), min(self.stop, hi)
-        if not (lo < hi and bounds[0] < bounds[1]):  # nor is a missing bound
+        if not (lo < hi and bounds[0] < bounds[1]):  # NaN fails here too
             raise ValueError(f"A {noun} needs a start before its end, within the data")
         return bounds
 
@@ -128,11 +133,11 @@ class Clock:
     def move(self, center, span=None):
         """Move the window alone. The cursor may be out of view, and playback goes on."""
         center = _finite(center, "Center")
-        if span is not None:
-            span = self._positive(span)
+        span = self.span if span is None else self._positive(span)
         if self.playing:  # reads for the window before no longer bring the time
-            self.time = self.sample()[0]
-        self.center, self.span = self._clamp(center), span or self.span
+            # When a loop has just started over, the next frame takes cursor and window back.
+            self.time = max(self.time, self.sample()[0])
+        self.center, self.span = self._clamp(center), span
 
     def resize(self, span, about):
         """Another span, in which the time `about` keeps its share of the window."""
@@ -221,11 +226,13 @@ class Clock:
         """The middle of the window once the cursor has gone on to t."""
         lo, hi = self.bounds
         inside = looping and lo <= self.loop[0] and self.loop[1] <= hi
-        if inside or not self.in_view:  # the user has moved the window elsewhere
+        # A loop inside of the window keeps it still. So does a user who has moved it elsewhere.
+        if inside or not self.in_view:
             return self.center
         aside = (self.hold - 0.5) * self.span
         if t < self.time:  # a loop took the cursor back, and the window by the same amount
             return self._on_session(max(self.center - (self.time - t), t - aside))
         # It stays until the cursor gets to its place, and at the end of the session.
         travel = max(0.0, t - max(self.time, self.center + aside))
-        return max(self.center, min(self.center + travel, self._on_session(math.inf)))
+        last = self._on_session(math.inf)
+        return max(self.center, min(self.center + travel, last))

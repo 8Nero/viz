@@ -129,10 +129,10 @@ class _Popup:
         self.valid = valid  # whether what it offers still exists
         self.done = False
 
-    def beside(self, room):
-        """Whether to hang above the field, and the height that is free there."""
+    def beside(self, window_height):
+        """The height that is free next to the field, and whether that is above it."""
         _, y, _, height = self.rect
-        below, above = room - y - height - 12, y - 12
+        below, above = window_height - y - height - 12, y - 12
         return (above, True) if self.height > below and above > below else (below, False)
 
     def place(self):
@@ -179,7 +179,7 @@ class Lines:
                 self._words(item, x, middle, width)
                 continue
             clicked, hot = w.target(item.text, f"item{i}", x + 4, middle, width - 12, self.row)
-            if hot and not self._arrows:
+            if hot and not self._arrows and not w.typing:  # Enter takes the number alone
                 pointed = i
             self._line(item, x, middle, width, i == (self._at if self._arrows else pointed))
             if clicked:
@@ -189,7 +189,9 @@ class Lines:
         lit = None
         if (pointed is not None or self._arrows) and 0 <= self._at < len(items):
             lit = items[self._at] if items[self._at].choose else None
-        return lit, lit if entered and chosen is None else chosen
+        if entered and chosen is None:
+            chosen = lit
+        return lit, chosen
 
     def _step(self, items, step):
         """Go on to the next line, or to the first or last one if there is no present line."""
@@ -223,7 +225,7 @@ class _List(Lines, _Popup):
         key,
         view,
         rect,
-        items,
+        find,
         *,
         hint="Search",
         width=206,
@@ -234,12 +236,12 @@ class _List(Lines, _Popup):
         **options,
     ):
         _Popup.__init__(self, ui, key, view, rect, **options)
-        self._items = items  # gets the typed text
+        self._find = find  # returns the items for a typed text
         self._several = several  # a choice leaves the list open
         self._foot = foot  # draws below the lines
         self._hint = hint
         self._text = ""
-        items = items("")
+        items = find("")
         self._searches = len(items) > SHORT_LIST
         Lines.__init__(self, ui, next((i for i, item in enumerate(items) if item.on), -1))
         self._head = SEARCH if self._searches else 5
@@ -248,7 +250,7 @@ class _List(Lines, _Popup):
         self._rows = min(len(items), most)
         room, _ = self.beside(ui.viewer.figure.canvas.get_logical_size()[1])
         fitting = int((room - self._head - self._low) // ROW)
-        self._rows = max(min(2, self._rows), min(self._rows, fitting))
+        self._rows = min(self._rows, max(2, fitting))  # at least two, if there are so many
 
     @property
     def height(self):
@@ -261,7 +263,7 @@ class _List(Lines, _Popup):
             if text != self._text:
                 self._text = text
                 self.restart(arrows=bool(text))
-        items, top = self._items(self._text), y + self._head
+        items, top = self._find(self._text), y + self._head
         lines = self._rows * ROW
         lit, chosen = self.draw_items(f"##items {self.key}", items, x, top, self.width, lines)
         if not items:
@@ -347,7 +349,8 @@ class _Colors(_Popup):
 
     def draw(self, x, y):
         w, colors = self.ui.widgets, self.ui.colors
-        own, chosen, shown = self._own, None, ()
+        own = self._own
+        chosen = shown = ()  # nothing, or one color in a tuple, where None is the automatic one
         if w.button("Auto", "auto", x + 8, y + 20, 44, on=own is None):
             chosen = (None,)
         if imgui.is_item_hovered():
@@ -371,7 +374,7 @@ class _Colors(_Popup):
             shown = (typed,)
         if entered:
             chosen = (typed,)
-        if chosen is not None:
+        if chosen:
             self.ui.viewer._set_rule(self.view, self._rule(*chosen))
             self.done = True
         else:
@@ -381,7 +384,8 @@ class _Colors(_Popup):
         """Every hue. Return the color under the pointer and one that was clicked."""
         imgui.set_cursor_screen_pos((x, y))
         clicked = imgui.invisible_button("Any color###shades", (width, height))
-        clicked |= imgui.is_item_deactivated()  # a drag can end beside the field
+        # A drag can end beside the field, or with Esc, which keeps the old color.
+        clicked |= imgui.is_item_deactivated() and imgui.is_mouse_released(0)
         lit = imgui.is_item_hovered() or imgui.is_item_active()
         draw, shades = imgui.get_window_draw_list(), _shades()
         across, down = SHADES
@@ -433,9 +437,9 @@ class Pickers:
         """Whether this list is open, so that the field that it belongs to stays lit."""
         return self._popup is not None and self._popup.key == key
 
-    def list(self, key, view, rect, items, **options):
-        """Offer the items that a function returns for a typed text."""
-        self._asked = _List(self.ui, key, view, rect, items, **options)
+    def list(self, key, view, rect, find, **options):
+        """Offer the items that `find` returns for a typed text."""
+        self._asked = _List(self.ui, key, view, rect, find, **options)
 
     def color(self, view, rect, place=None):
         """Offer colors for all of a view, or for one row or label of its own."""
@@ -479,7 +483,7 @@ class Pickers:
         viewer, view = self.viewer, popup.view
         # A probe shows the colors of its rows even while their own view is hidden.
         places = view, *(probe for probe in viewer.probe_views if probe.host is view)
-        stale = popup.look != view.look or not any(map(viewer._on_screen, places))
+        stale = popup.look != view.look or not any(map(viewer._has_plot, places))
         stale |= not popup.valid()
         leave = imgui.is_key_pressed(imgui.Key.escape) and not self.ui.widgets.typing
         if not stale:
@@ -601,7 +605,7 @@ class Pickers:
     def open_map(self, view, rect):
         """Every map of cmap, those first that suit what the colors of this view stand for."""
         paint = view.paint
-        ends = paint.limits is not None and paint.by != TIME and not full_turn(paint)
+        has_ends = paint.limits is not None and paint.by != TIME and not full_turn(paint)
         self.list(
             ("map", view.name),
             view,
@@ -610,17 +614,17 @@ class Pickers:
             hint=f"Search {len(catalog())} color maps",
             width=268,
             most=13,
-            foot=partial(self._map_foot, view, ends),
-            foot_height=FOOT + 29 * ends,
+            foot=partial(self._map_foot, view, has_ends),
+            foot_height=FOOT + 29 * has_ends,
             valid=lambda: view.paint.map is not None,
         )
 
-    def _map_rule(self, view, rule):
-        """A rule of a view, what its colors follow and the map that they take."""
+    def _map_of(self, view, rule):
+        """What the colors of a view follow with this rule, and the map that they take."""
         by = view.follows(view.look, rule)
         chosen = rule.maps.get(by)
-        automatic = view.paint.automatic
-        return rule, by, automatic if chosen is None else colormap(chosen, self.ui.colors)
+        cmap = view.paint.automatic if chosen is None else colormap(chosen, self.ui.colors)
+        return by, cmap
 
     @staticmethod
     def _with_map(rule, by, key, cmap):
@@ -630,7 +634,8 @@ class Pickers:
 
     def _maps(self, view, suits, text):
         """The lines of the list. A map that is tried out can change what suits, not them."""
-        rule, by, now = self._map_rule(view, view.chosen)
+        rule = view.chosen
+        by, now = self._map_of(view, rule)
         items = []
         # The names of all maps can be typed with the end that turns them around.
         text = text.strip().lower()
@@ -648,19 +653,20 @@ class Pickers:
                 items.append(Item(m.name, choose, m is now, m.source, cmap=m, preview=new))
         return items
 
-    def _map_foot(self, view, ends, x, y, width):
+    def _map_foot(self, view, has_ends, x, y, width):
         w, take = self.ui.widgets, partial(self.viewer._set_rule, view)
         # The arrows leave a map on screen that the buttons then change.
-        rule, by, now = self._map_rule(view, view.rule(view.look))
+        rule = view.rule(view.look)
+        by, now = self._map_of(view, rule)
         if w.button("Auto", "auto", x + 8, y + 18, 52, on=rule.maps.get(by) is None):
             take(self._with_map(view.chosen, by, None, view.paint.automatic))
         if w.button("Reverse", "reverse", x + 65, y + 18, 68, on=now.name.endswith("_r")):
             turned = now.reversed
             take(rule.with_map(by, turned.key or turned))
         limits = view.paint.limits
-        if not ends or limits is None:
+        if not has_ends or limits is None:
             return
         names, own = ("From", "To"), by in rule.limits
-        changed, new = w.ends("limit", limits, x + 8, y + 47, width - 16, names=names, own=own)
+        changed, new = w.knobs("limit", limits, x + 8, y + 47, width - 16, names=names, own=own)
         if changed:
             take(rule.with_limits(by, new))

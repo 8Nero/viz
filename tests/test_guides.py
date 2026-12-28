@@ -146,8 +146,8 @@ def test_the_pointed_row_has_its_name_value_scale_and_dot(labels):
         v.figure.canvas.draw()
         assert told(v, "raw") == "raw" and not labels
         for row, column, line in (
-            (0, "c", "raw  c  105 a.u."),
-            (1, "a", "raw  a  2 a.u."),
+            (0, "c", "raw  c  105.00 a.u."),
+            (1, "a", "raw  a  2.00 a.u."),
         ):
             labels.clear()
             assert told(v, "raw", 1, row) == line
@@ -162,6 +162,23 @@ def test_the_pointed_row_has_its_name_value_scale_and_dot(labels):
         point(v, 640, 796)
         np.testing.assert_array_equal(before, v.figure.canvas.draw())
         assert v.panels[0].subplot.viewport.rect == rect and not reads
+
+
+def test_a_column_of_small_values_beside_large_ones_keeps_its_decimals():
+    t = np.arange(0, 10, 0.1)
+    columns = {"x": 100 * t, "y": 90 * t, "likelihood": t / 10}
+    pose = nap.TsdFrame(t=t, d=np.column_stack([*columns.values()]), columns=[*columns])
+    with open_viewer({"pose": pose}, center=5, span=10) as v:
+        for look in ("shared", "independent", "image"):
+            if look == "image":
+                v.set_heatmap("pose")
+            else:
+                v.set_scale("pose", look)
+            draw(v)
+            for row, text in enumerate(
+                ("x  500 a.u.", "y  450 a.u.", "likelihood  0.500 a.u.")
+            ):
+                assert told(v, "pose", 5, row).endswith(text)
 
 
 def test_row_names_leave_room_for_each_other_and_for_the_name_of_the_view(labels):
@@ -314,8 +331,9 @@ def test_dense_stack_bar_follows_gain_without_a_gutter(labels, monkeypatch):
         assert rect == v.panels[0].subplot.viewport.rect
 
 
-def test_path_axes_follow_the_spatial_camera(labels):
-    data = nap.TsdFrame(t=[0, 1, 2], d=[[1, 1], [2, 2], [3, 4]])
+@pytest.mark.parametrize("start", [1, 5_248_321])
+def test_path_axes_follow_the_spatial_camera(labels, start):
+    data = nap.TsdFrame(t=[0, 1, 2], d=start + np.array([[0, 0], [1, 1], [2, 3]]))
     with open_viewer({"xy": data}, center=1, span=2, guides="axes") as v:
         v.set_state_space("xy", 0, 1)
         draw(v)
@@ -327,8 +345,10 @@ def test_path_axes_follow_the_spatial_camera(labels):
         h = area.viewport.rect[3]
         bottom = [(s, x) for s, x, y in labels if y > h - 20]
         assert bottom
+        ends = v.panels[0].state.graphic.data.value[[0, 2], 0]
+        first, last = (area.map_world_to_screen((x, 0, 0))[0] for x in ends)
         for text, x in bottom:
-            assert x == pytest.approx(area.map_world_to_screen((float(text), 0, 0))[0])
+            assert x == pytest.approx(first + (last - first) * (float(text) - start) / 2)
 
 
 def test_one_plate_holds_the_whole_name_line_in_its_colors(labels):

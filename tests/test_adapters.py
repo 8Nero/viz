@@ -1,10 +1,14 @@
 """Numerical checks that require neither graphics nor the gallery files."""
 
+from threading import Event
+
+import h5py
 import numpy as np
 import pynapple as nap
 import pytest
 
 from viz.data.adapters import (
+    PoseReader,
     StateReader,
     Track,
     interval_window,
@@ -13,7 +17,7 @@ from viz.data.adapters import (
     spike_window,
     values_at,
 )
-from viz.data.reductions import Window, read_heatmap, read_trace
+from viz.data.reductions import Abandoned, Window, read_heatmap, read_trace
 from viz.style.scales import TraceScale
 
 
@@ -34,7 +38,7 @@ def test_dense_bands_reduce_only_the_paint_geometry():
     ep = nap.IntervalSet(np.r_[starts, 12], np.r_[starts + 0.0005, 18])
     bands = interval_window(ep, Window(10, 20, 200))
     assert len(bands.bounds) == 10001
-    np.testing.assert_array_equal(bands.labels, [10000])
+    np.testing.assert_array_equal(bands.wide, [10000])
     np.testing.assert_allclose(bands.painted()[0], [[2, 8], [-10, 0]])
     assert bands.active(0) is None and bands.active(2) == 10000
     assert bands.active(-8.0009) == 1999
@@ -92,6 +96,15 @@ def test_an_angle_that_rests_keeps_its_number_at_the_edges_of_the_window():
     rest = nap.TsdFrame(t=[0, 1, 2], d=[lowest, lowest, lowest + 359])
     xy = read_trace(rest, Window(1, 1, 100), turn=360).xy
     np.testing.assert_array_equal(xy[:, :2, 1], np.column_stack([lowest] * 2))
+
+
+def test_a_dense_angle_goes_its_own_way_up_to_the_edges_of_the_window():
+    t = np.arange(0, 200, 0.02)
+    heading = nap.Tsd(t=t, d=180 + 120 * np.sin(2 * np.pi * t / 0.9))  # from 60 to 300
+    reader = Track("heading", heading).frame_reader(None, turn=360)
+    for center in np.arange(100, 104, 0.07):
+        trace = reader.read(Window(center, 150, 100))  # each pixel holds more than one swing
+        assert trace.reduced and trace.low > 59 and trace.high < 301
 
 
 def test_a_whole_turn_of_float32_numbers_is_no_step_beyond_it():
@@ -246,11 +259,43 @@ def test_the_nearest_sample_is_sought_in_the_epoch_of_each_time():
     np.testing.assert_array_equal(values_at(trace, np.array([1.1, 1.2])), [15, 15])
 
 
+def test_steps_behind_a_path_give_the_value_that_they_hold():
+    support = nap.IntervalSet([0, 5], [3, 9])
+    trace = nap.Tsd(t=[1, 2, 6], d=[10, 20, 60], time_support=support)
+    found = values_at(trace, np.array([0.5, 1, 1.9, 2.9, 4, 5.9, 8.9]), stepped=True)
+    np.testing.assert_array_equal(found, [np.nan, 10, 10, 20, np.nan, np.nan, 60])
+
+
 def test_complex_samples_are_refused_and_their_magnitude_is_drawn():
     wave = nap.TsdFrame(t=np.arange(4), d=np.exp(1j * np.arange(8).reshape(4, 2)))
     with pytest.raises(TypeError, match=r"Power .*np\.abs"):
         Track("Power", wave)
     assert Track("Power", np.abs(wave)).kind == "trace"
+
+
+@pytest.mark.filterwarnings("ignore")  # Pynapple tells about most of them too
+def test_a_time_that_is_not_finite_is_refused():
+    epoch, endless = nap.IntervalSet(0, 5), nap.IntervalSet(0, np.inf)
+    for data in (
+        nap.Ts([0.4, np.nan, 2]),
+        nap.Ts([0.4, np.nan, 2], time_support=epoch),
+        nap.Ts([-np.inf, 1]),
+        nap.Tsd([0, 1, np.nan], [1, 2, 3]),
+        nap.TsdFrame([0, 1], np.zeros((2, 2)), time_support=endless),
+        nap.TsGroup({3: nap.Ts([1, 3]), 5: nap.Ts([1, np.nan])}, time_support=epoch),
+        endless,
+    ):
+        with pytest.raises(ValueError, match="licks has a time that is NaN or infinite"):
+            Track("licks", data)
+    silent = nap.TsGroup({3: nap.Ts([]), 5: nap.Ts([1, 3])}, time_support=epoch)
+    assert Track("units", silent).bounds == (0, 5)
+
+
+def test_samples_that_are_no_numbers_are_refused():
+    for samples in (["left", "right"], np.array([1, 2], "datetime64[s]"), [None, "left"]):
+        with pytest.raises(TypeError, match="choice holds .* samples instead of numbers"):
+            Track("choice", nap.Tsd([0, 1], np.asarray(samples)))
+    assert Track("lick", nap.Tsd([0, 1], np.array([True, False]))).kind == "trace"
 
 
 def test_dense_channels_keep_both_extrema_in_time_order():
@@ -441,6 +486,15 @@ def test_irregular_heatmap_leaves_unobserved_bins_empty():
     assert not empty.valid.any() and empty.limits is None
 
 
+def test_rows_that_are_alike_share_the_range_that_decides_their_decimals():
+    slopes = np.array([80, 100, 120, 1, 2000, 0, 0, 0, np.nan])
+    steady = np.array([0, 0, 0, 0, 0, 0, 300, 2, 0])  # the first of them is alike, not the last
+    track = Track("a", nap.TsdFrame(t=np.arange(5), d=np.arange(5)[:, None] * slopes + steady))
+    for reader in (track, track.frame_reader(None, "mean")):
+        spans = reader.read(Window(2, 4, 100)).spans
+        assert spans.tolist() == [400, 400, 400, 4, 8000, 400, 400, 0, -np.inf]
+
+
 def test_cells_of_a_jittered_clock_meet_and_a_dropped_frame_leaves_a_gap():
     jitter = np.random.default_rng(0).uniform(-1e-4, 1e-4, 300)
     t = np.delete(np.arange(300) / 30 + jitter, 150)
@@ -508,6 +562,109 @@ def test_no_cell_is_narrower_than_a_pixel():
     reader = Track("a", frame).frame_reader(None, "mean")
     kinds = [reader.read(Window(50, 800 / 30 / size, 800)).pixels for size in (1.02, 1.5)]
     assert kinds[0] is None and (kinds[1][:-1] >= 0).all()
+
+
+@pytest.mark.parametrize("name", ["unit", "units"])
+def test_only_text_is_the_unit_of_the_values(name):
+    lists = np.empty(2, dtype=object)
+    lists[:] = [3, 5], [8]
+    for given, unit in ((["µV", "µV"], "µV"), (["µV", "cm"], ""), ([3, 3], ""), (lists, "")):
+        frame = nap.TsdFrame(t=[0, 1], d=np.zeros((2, 2)), metadata={name: given})
+        assert Track("LFP", frame).unit == unit
+        # The units that take part in a ripple, for one, are not what it is measured in.
+        ripples = nap.IntervalSet([0, 2], [1, 3], metadata={name: given})
+        assert Track("ripples", ripples).unit == unit
+
+
+@pytest.fixture
+def filed(tmp_path, monkeypatch):
+    """A recording in a file with chunks of 400 rows, the same in memory and the reads of it."""
+    values = np.random.default_rng(0).normal(0, 100, (1000, 4)).astype("i2")
+    names, times = ["a_x", "a_y", "b", "c"], np.arange(len(values)) / 100
+    reads, read = [], h5py.Dataset.__getitem__
+    monkeypatch.setattr(
+        h5py.Dataset, "__getitem__", lambda d, key: reads.append(key) or read(d, key)
+    )
+    with h5py.File(tmp_path / "lfp.h5", "w") as file:
+        data = file.create_dataset("lfp", data=values, chunks=(400, 2), compression="gzip")
+        frame = nap.TsdFrame(times, data, columns=names, load_array=False)
+        yield frame, nap.TsdFrame(times, values, columns=names), reads
+
+
+@pytest.mark.parametrize("statistic", ["mean", "rms"])
+def test_an_image_decodes_each_chunk_of_a_file_once(filed, monkeypatch, statistic):
+    monkeypatch.setattr("viz.data.reductions.BLOCK_VALUES", 100)
+    frame, loaded, reads = filed
+    readers = [Track("LFP", f).frame_reader(None, statistic) for f in (frame, loaded)]
+    reads.clear()
+    image, want = (reader.read(Window(5, 9, 20)) for reader in readers)
+    np.testing.assert_allclose(image.values, want.values)
+    assert [(rows.start, rows.stop) for rows in reads] == [(50, 400), (400, 800), (800, 951)]
+
+
+def test_traces_decode_a_large_chunk_of_a_file_once(filed, monkeypatch):
+    monkeypatch.setattr("viz.data.reductions.BLOCK_VALUES", 100)
+    monkeypatch.setattr("viz.data.reductions.CHUNK_VALUES", 400)
+    frame, loaded, reads = filed
+    tracks = [Track("LFP", f) for f in (frame, loaded)]
+    reads.clear()
+    traces, want = (track.read(Window(5, 9, 20)) for track in tracks)
+    np.testing.assert_array_equal(traces.xy, want.xy)
+    assert len(reads) == 3
+
+
+class Lazy:
+    """A signal that Pynapple reads through Neo, whose dtype is a text."""
+
+    def __init__(self, values):
+        self.values, self.shape, self.ndim = values, values.shape, values.ndim
+        self.dtype = str(values.dtype)
+
+    def __getitem__(self, key):
+        return self.values[key]
+
+    def __len__(self):
+        return len(self.values)
+
+    def __iter__(self):
+        return iter(self.values)
+
+
+@pytest.mark.parametrize("make, shape", [(nap.Tsd, (100,)), (nap.TsdFrame, (100, 3))])
+def test_a_signal_with_a_text_for_its_dtype_reads_like_any_other(make, shape):
+    values = np.random.default_rng(0).normal(size=shape).astype("float32")
+    signals = make(np.arange(100), Lazy(values), load_array=False), make(np.arange(100), values)
+    lazy, plain = (Track("LFP", signal).read(Window(50, 20, 100)) for signal in signals)
+    np.testing.assert_array_equal(lazy.xy, plain.xy)
+
+
+def test_a_newer_seek_stops_a_long_read_of_traces_from_a_file(filed, monkeypatch):
+    monkeypatch.setattr("viz.data.reductions.BLOCK_VALUES", 100)
+    frame, loaded, reads = filed
+    traces, want = (Track("LFP", f).read(Window(5, 9, 20)) for f in (frame, loaded))
+    np.testing.assert_array_equal(traces.xy, want.xy)
+    reads.clear()
+    abandoned, read = Event(), h5py.Dataset.__getitem__
+    monkeypatch.setattr(
+        h5py.Dataset, "__getitem__", lambda d, key: abandoned.set() or read(d, key)
+    )
+    with pytest.raises(Abandoned):
+        Track("LFP", frame).read(Window(5, 9, 20, abandoned))
+    assert len(reads) == 1 and reads[0].stop <= 400
+
+
+def test_a_file_hands_over_all_columns_up_to_the_last_one(filed):
+    frame, loaded, reads = filed
+    for statistic, part in ((None, "xy"), ("mean", "values")):
+        readers = [Track("LFP", f).frame_reader((0, 1, 3), statistic) for f in (frame, loaded)]
+        reads.clear()
+        read, want = (getattr(reader.read(Window(5, 9, 20)), part) for reader in readers)
+        np.testing.assert_allclose(read, want)
+        assert reads and all(columns == slice(0, 4) for _, columns in reads)
+    # A pose reads the single row of a video frame.
+    poses = [PoseReader(f, frame.t, []).read(7, (400, 400)) for f in (frame, loaded)]
+    for read, want in zip(*poses):
+        np.testing.assert_array_equal(read, want)
 
 
 def test_frame_selection_preserves_mixed_labels_and_rejects_ambiguous_ones():

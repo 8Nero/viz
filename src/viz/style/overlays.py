@@ -49,10 +49,10 @@ def scale_bar(draw, start, end, colors):
     draw.add_line(start, end, u32(colors.bright), 1.5)
 
 
-def on_screen(subplot, points):
-    """Where the points of a path lie on the canvas."""
-    left, top, width, height = subplot.viewport.rect
-    (x0, x1), (y0, y1) = subplot.x_range, subplot.y_range
+def on_screen(path, points):
+    """Where points of a path lie on the canvas."""
+    left, top, width, height = path.subplot.viewport.rect
+    (x0, x1), (y0, y1) = path.ranges
     x, y = np.asarray(points, dtype=float).T
     return np.column_stack(
         (left + (x - x0) / (x1 - x0) * width, top + (y1 - y) / (y1 - y0) * height)
@@ -65,7 +65,7 @@ def marker(draw, point, ink, edge):
 
 
 def _tick_label(draw, colors, text, x, y, align=0, ink=None, opacity=1.0):
-    """Small, backed labels inside the viewport. Never change the camera or docks."""
+    """A small label on a plate. `align` is the share of its width to the left of x."""
     text = typeset(text)
     size = imgui.calc_text_size(text)
     x, y = round(x - align * size.x), round(y - size.y / 2)
@@ -126,55 +126,57 @@ def box(draw, panel):
     if width < 8 or height < 8:
         return
     right, bottom = left + width, top + height
-    colors = panel.colors
+    colors, path = panel.colors, panel.state is not None
     ink = u32(colors.muted)
     draw.push_clip_rect((left, top), (right, bottom))
     draw.add_rect((left, top), (right, bottom), ink)
-    path = panel.state is not None
-    suffix, last = panel.state.suffix if path else "", left + 4
-    low, high = panel.subplot.x_range
-    for dx, label in ticks((low + high) / 2, high - low, width, 76) if path else ():
-        x = left + dx
-        if not 3 <= dx <= width - 3:
-            continue
-        draw.add_line((x, bottom - 6), (x, bottom), ink)
-        text = label + suffix
-        half = imgui.calc_text_size(text).x / 2
-        if height >= 48 and last < x - half and x + half < right - 4:
-            _tick_label(draw, colors, text, x, bottom - 15, 0.5)
-            last = x + half + 14
-
-    unit = ""
     if path:
-        low, high = panel.subplot.y_range
-        marks = ticks((low + high) / 2, high - low, height, 40)
-        marks, unit = [(bottom - dy, label) for dy, label in marks], suffix
-    elif panel.axis is not None or panel.has_trace and len(panel.labels) == 1:
-        marks = _axis_marks(panel, f" {panel.value_unit}")
-    elif panel.areas:
-        marks = [(bottom - dy, label) for dy, label in ticks(0.5, 1.0, height, 40)]
-    elif (
-        panel.primary.enabled
-        and (panel.has_trace or panel.heatmap or panel.track.kind == "events")
-        and panel.track.row_names != (panel.name,)  # the corner says that already
-    ):
-        # Row offsets identify channels. Amplitudes may have independent fits.
-        marks = (
-            (top + panel.row_center(i) * height, panel.track.row_names[panel.order[i]])
-            for i in range(0, len(panel.labels), max(1, math.ceil(32 / panel.row_height)))
-        )
-    else:
-        marks = ()
-    for y, label in marks:
+        low, high = panel.state.ranges[0]
+        last = left + 4
+        for dx, label in ticks((low + high) / 2, high - low, width, 76):
+            if not 3 <= dx <= width - 3:
+                continue
+            x, text = left + dx, label + panel.state.suffix
+            draw.add_line((x, bottom - 6), (x, bottom), ink)
+            half = imgui.calc_text_size(text).x / 2
+            if height >= 48 and last < x - half and x + half < right - 4:
+                _tick_label(draw, colors, text, x, bottom - 15, 0.5)
+                last = x + half + 14
+    for y, label in _side_marks(panel):
         if not top + 3 <= y <= bottom - 3:
             continue
         draw.add_line((left, y), (left + 6, y), ink)
-        label += unit
         if top + 33 < y < bottom - (32 if path else 10) and (
             imgui.calc_text_size(label).x < width / 4
         ):
             _tick_label(draw, colors, label, left + 9, y)
     draw.pop_clip_rect()
+
+
+def _side_marks(panel):
+    """Place on the canvas and label of the ticks at the left edge: values or names of rows."""
+    _, top, _, height = panel.subplot.viewport.rect
+    bottom = top + height
+    if panel.state is not None:
+        low, high = panel.state.ranges[1]
+        marks = ticks((low + high) / 2, high - low, height, 40)
+        return [(bottom - dy, label + panel.state.suffix) for dy, label in marks]
+    if panel.axis is not None or panel.has_trace and len(panel.labels) == 1:
+        return _axis_marks(panel, f" {panel.value_unit}")
+    if panel.areas:
+        return [(bottom - dy, label) for dy, label in ticks(0.5, 1.0, height, 40)]
+    if (
+        panel.primary.enabled
+        and (panel.has_trace or panel.heatmap or panel.track.kind == "events")
+        and panel.track.row_names != (panel.name,)  # the corner says that already
+    ):
+        # Row offsets identify channels. Amplitudes may have independent fits.
+        every = max(1, math.ceil(32 / panel.row_height))
+        return [
+            (top + panel.row_center(i) * height, panel.track.row_names[panel.order[i]])
+            for i in range(0, len(panel.labels), every)
+        ]
+    return []
 
 
 def _half(text):
@@ -300,7 +302,7 @@ def stem(draw, panel, point, foot):
 
 
 def amplitude_bar(draw, panel, row=None):
-    """Keep the shared bar in the corner. Pointing at a channel brings it there."""
+    """The bar of a round value, in the corner or at the height of the `row` pointed at."""
     left, top, width, height = panel.subplot.viewport.rect
     if row is None and len(panel.labels) > 1 and panel.scale.independent:
         return  # There is no common amplitude across independently fitted channels.
@@ -368,12 +370,14 @@ def row_names(draw, panel, pointed):
     left, top, width, height = panel.subplot.viewport.rect
     count, colors = len(panel.labels), panel.colors
     every = max(1, math.ceil(FONT_SIZE / panel.row_height))
-    rows = range(0, count, every) if panel.axis is None else ()
+    rows = list(range(0, count, every)) if panel.axis is None else []
+    if pointed is not None:
+        rows.insert(0, pointed)
     # The selected row has a label of its own.
     own = None if panel.picked_row is None else _picked_label(panel)
     taken = [] if own is None else [own]
     draw.push_clip_rect((left, top), (left + width, top + height))
-    for row in (*(() if pointed is None else (pointed,)), *rows):
+    for row in rows:
         y = top + panel.row_center(row) * height
         # The name line covers the rows below it.
         if y < top + 32 or height < SLIM or any(abs(y - other) < FONT_SIZE for other in taken):
@@ -395,7 +399,7 @@ def sample_dots(draw, panel, window, t, row, ink, edge):
     for layer, (time, value) in panel.samples_at(t, row).items():
         if panel.has_trace:
             scale, middle = panel.scale.row(panel.rows.loaded[row]), first + (row + 0.5) * dy
-        else:  # a line over an image
+        else:  # a line over an image or over ticks
             scale, middle = layer.scale, first + dy / 2
         point = panel.x(time, window), scale.screen_y(value, middle, dy)
         marker(draw, point, ink, edge)
@@ -415,7 +419,7 @@ def draw_rule(draw, top, bottom, x, color, width=1):
     draw.add_rect_filled((x, top), (x + width, bottom), color)
 
 
-def timeline(panels, window, epoch, span, pointer, hovered, axes):
+def time_marks(panels, window, epoch, span, pointer, hovered, axes):
     """Align what belongs to a time across the visible time plots: the cursor, the pointer, the
     selected `epoch` and the measured `span`.
 

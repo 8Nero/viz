@@ -77,6 +77,32 @@ def test_a_step_through_time_goes_on_from_a_window_that_has_left_the_cursor(sess
     assert step(v, "ArrowLeft") == [6.5] and v.center == 13.5
 
 
+def test_a_step_through_time_neither_skips_data_nor_goes_back(session):
+    v = session
+    v.span = 2
+    for center, key, moved in (
+        (8.3, "Shift+ArrowRight", 2),
+        (8.3, "ArrowRight", 0.5),
+        (8.3, "ArrowLeft", 0),
+        (9.7, "Shift+ArrowLeft", -2),
+        (9.7, "ArrowLeft", -0.5),
+        (9.7, "ArrowRight", 0),
+    ):
+        v.center = 9
+        v._pan(center)  # the cursor is in view, but not at its place
+        step(v, key)
+        assert v.center == pytest.approx(center + moved)
+    step(v, "End", "Shift+ArrowLeft")
+    assert v.time == v.center == 18  # at its place again
+
+    v.center = 9
+    draw(v)
+    click(v, (place(v, "signals", 9.9),) * 2)
+    assert v._window.bounds == (8, 10)
+    step(v, "Shift+ArrowRight")
+    assert v._window.bounds == (10, 12)
+
+
 def test_the_other_arrows_choose_a_row_and_stop_at_the_ends(session):
     v = session
     v._focused = view = v.views["signals"]

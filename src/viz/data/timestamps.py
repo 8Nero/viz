@@ -1,7 +1,6 @@
 """Where the timestamps of each input lie along the whole session."""
 
 import numpy as np
-import pynapple as nap
 from scipy.sparse import csr_array
 from scipy.sparse.csgraph import maximum_bipartite_matching
 
@@ -38,7 +37,7 @@ class Timestamps:
     def __init__(self, source, start, stop):
         self.start, self.stop = start, stop
         self._cache = {}
-        self._filter = None, None
+        self._filter = None, None  # the mask and the label codes behind the cached intervals
         self._times = self._units = None
         if isinstance(source, Video):
             self.kind, self.count = "samples", len(source.t)
@@ -53,11 +52,7 @@ class Timestamps:
         self.spans = source.support
         if not len(self.spans) and source.bounds is not None:
             self.spans = np.array([source.bounds])  # one timestamp alone has no support
-        if source.is_group:
-            if type(data) is nap.TsGroup:  # one that reads from a file is a subclass
-                self._times = data.to_tsd(np.zeros(len(data))).t
-        elif self.kind != "intervals":
-            self._times = data.t
+        self._times = source.times  # None for intervals and for a group that is still in a file
 
     @property
     def ready(self):
@@ -67,6 +62,8 @@ class Timestamps:
         """Keep the timestamps of a group in a file, in order of time and by unit."""
         group = self.track.source
         events = group.to_tsd(np.arange(len(group)))
+        if not np.isfinite(events.t).all():
+            raise ValueError("One of them is NaN or infinite")
         units = events.d.astype(np.min_scalar_type(len(group)))  # small integers sort fast
         ends = np.cumsum(np.bincount(units, minlength=len(group)))
         self._units = np.split(events.t[units.argsort(kind="stable")], ends[:-1])
@@ -133,7 +130,8 @@ class Timestamps:
     def _shown(self):
         """Positions, bounds and label codes of the intervals that are not filtered out."""
         groups = self.track.groups
-        chosen = self.track.visible, None if groups is None else groups.codes
+        codes = None if groups is None else groups.codes
+        chosen = self.track.visible, codes
         if any(a is not b for a, b in zip(chosen, self._filter)):
             self._filter = chosen
             self._cache.clear()
@@ -211,7 +209,8 @@ def _share(bounds, codes, pixel, n, own):
     if not held[labels].all():
         # Reserve a pixel for as many labels as possible. A greedy choice would miss some.
         homeless = own[labels] == 0
-        pairs = labels[homeless], places[homeless]
+        # Before version 1.15, SciPy matches only graphs with 32-bit positions.
+        pairs = [q[homeless].astype(np.int32) for q in (labels, places)]
         graph = csr_array((np.ones(len(pairs[0])), pairs), shape=(len(own), len(winners)))
         seats = maximum_bipartite_matching(graph, perm_type="column")
         seated = np.flatnonzero(homeless & (seats[labels] == places))

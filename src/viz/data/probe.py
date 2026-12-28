@@ -21,10 +21,11 @@ def _ids(values, kind):
 
 @dataclass(frozen=True, eq=False)
 class Probe:
-    """Recording geometry shared by identity across named frames and unit groups.
+    """The contacts of a recording probe. It links the rows of all inputs recorded with it.
 
-    Supply one unique contact ID and (x, y) position in µm per contact.
-    Shank IDs default to zero. Larger y coordinates appear higher on the map.
+    Give each of these inputs the same object, not an equal one. The `name` is that of its view.
+    Each contact has a unique ID and an (x, y) position in µm, with larger y higher on the map.
+    Without `shank_ids` all are on one shank.
     Pass `shanks`, the IDs of all shanks in their order, to also show those without contacts.
     Inputs are copied into immutable tuples so figures can safely share a probe.
     """
@@ -72,14 +73,15 @@ class ProbeSelection:
         self.shanks = {
             key: np.flatnonzero(shanks == key) for key in probe.shanks if key in probe.shank_ids
         }
+        # The row of each contact on its shank, from the lowest up. One height is one row.
         self.rows = np.empty(len(self.lookup), dtype=np.intp)
         for indices in self.shanks.values():
             self.rows[indices] = np.unique(self.xy[indices, 1], return_inverse=True)[1]
         self.contacts = {}  # panel name -> original row to probe index
-        self.frames = set()
-        self.targets = set()
+        self.frames = set()  # names of the panels with a TsdFrame, which the step thins out
+        self.targets = set()  # names of the panels that follow the selection
         self.selected = np.ones(len(self.lookup), dtype=bool)
-        self.sampled = self.selected
+        self.sampled = self.selected  # what the step leaves of it, for the frames
         self.step = 1
 
     def indices(self, ids):
@@ -175,13 +177,15 @@ class ProbeSelection:
         if more:
             on = (self.selected & alone).any()
             return self.selected & ~alone if on else self.selected | alone
-        return alone & (not np.array_equal(self.selected, alone))
+        if np.array_equal(self.selected, alone):
+            return np.zeros_like(alone)
+        return alone
 
     def select(self, selected, step, targets):
         if not isinstance(step, Integral) or isinstance(step, bool) or step < 1:
             raise ValueError("Choose a positive integer row step")
         if not targets <= self.contacts.keys():
-            raise ValueError(f"Choose panels attached to {self.probe.name}")
+            raise ValueError(f"Choose views attached to {self.probe.name}")
         self.selected, self.step, self.targets = selected, step, targets
         # Units always follow the entire selection, including skipped LFP rows.
         self.sampled = self.sample(selected)

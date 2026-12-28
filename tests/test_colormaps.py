@@ -243,6 +243,14 @@ def test_fractions_beyond_the_ends_wrap_only_on_a_cyclic_map():
     np.testing.assert_array_equal(shares, labels.colors[[0, 0, 1, 9, 9, 9]])
 
 
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_a_share_begins_with_its_border_however_the_fraction_is_rounded(dtype):
+    for m in catalog():
+        if m.colors is not None:
+            borders = np.arange(len(m.colors), dtype=dtype) / len(m.colors)
+            np.testing.assert_array_equal(m.at(borders), m.colors)
+
+
 def test_a_preview_shows_the_first_labels_or_the_whole_map():
     labels, smooth = colormap("tab10", DARK), colormap("viridis", DARK)
     np.testing.assert_array_equal(labels.strip(4), labels.colors[:4])
@@ -359,6 +367,7 @@ def test_choices_start_with_what_suits_the_values(kind, heading, order):
         ("signed", "RdBu", "colorbrewer:rdbu"),  # although rdbu_r is suggested
         ("signed", "colorbrewer:rdbu", "colorbrewer:rdbu"),
         ("angle", "Crameri vik", "vik"),  # although viko is cyclic
+        ("angle", "CET-C6", "cet_c6"),  # as colorcet writes it
         ("signed", "fir", "vispy:fire"),  # although icefire is suggested
         ("label", "tab", "tab10"),
         ("label", "viz", "viz"),

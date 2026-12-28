@@ -1,6 +1,7 @@
 """The inspector: its place beside the plots, and the controls of a view and its layers."""
 
 from contextlib import contextmanager
+from unittest.mock import patch
 
 import numpy as np
 import pynapple as nap
@@ -722,6 +723,21 @@ def test_every_layer_has_buttons_of_its_own_whatever_its_name(widgets, names):
             assert widgets["close"][1].x <= 1280
 
 
+def test_an_image_of_one_column_offers_no_color_where_it_is_a_line(widgets):
+    t = np.arange(12) / 6
+    signals = {
+        "raw": nap.Tsd(t=t, d=np.sin(t)),
+        "filtered": nap.TsdFrame(t=t, d=np.cos(t)[:, None], columns=["theta"]),
+    }
+    with open_viewer(signals, center=1, span=2) as v:
+        v.add_layer("raw", source="filtered")
+        inspect(v, widgets, "raw")
+        assert "layer filtered" in widgets
+        v.set_heatmap("filtered")
+        refresh(v, widgets)
+        assert "layer filtered" not in widgets and "open filtered" in widgets
+
+
 def test_a_double_click_takes_off_one_layer_only(widgets):
     with inspected(widgets, {name: wave() for name in "abcd"}, "a") as v:
         for name in "bcd":
@@ -849,6 +865,22 @@ def test_the_ways_to_draw_a_frame_can_be_changed_from_each_to_each(widgets):
             menu(v, widgets, look)
             assert v.views["signals"].view_type == look
             assert ("X" in widgets) == (look == "Path")
+
+
+def test_the_rate_of_rounded_times_is_that_of_the_clock_behind_them():
+    rates = {"15": 15, "24": 24, "30": 30, "59.94": 59.94, "240": 240, "500": 500}
+    objects = {}
+    for name, rate in rates.items():
+        times = np.round(np.arange(2000) / rate, 3)  # whole milliseconds
+        times = np.delete(times, slice(500, 520))
+        objects[name] = nap.Tsd(times, np.zeros(len(times)))
+    with open_viewer(objects) as v:
+        for name, rate in rates.items():
+            v.inspect(name)
+            with patch.object(v.controls.widgets, "text") as said:
+                draw(v)
+            told = next(c.args[2] for c in said.call_args_list if c.args[2].endswith("Hz"))
+            assert float(told.split()[-2]) == pytest.approx(rate, rel=0.003)
 
 
 def test_colors_that_follow_the_labels_say_so(widgets):

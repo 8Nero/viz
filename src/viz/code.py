@@ -107,8 +107,8 @@ def selection(viewer):
 class Settings(NamedTuple):
     """What an input can open with: the calls that set it, also to what viz chooses itself."""
 
+    path: bool  # whether it is drawn as one
     drawn: str
-    look: str
     labels: str
     order: str
     scale: str
@@ -119,7 +119,7 @@ def settings(viewer):
     """The settings of every panel now. A look only tells what differs from the first ones."""
     return {
         panel.name: Settings(
-            panel.view_type.lower(),
+            panel.state is not None,
             _drawn(viewer, panel),
             _labels(panel),
             _order(panel),
@@ -133,7 +133,8 @@ def settings(viewer):
 def look(viewer):
     """What the figure shows and viz.show(session) does not, one call per line.
 
-    A comment tells what no call can say. Settings of looks that are not on show are left out.
+    A comment tells what no call can say. Settings of looks that are not on show are left out,
+    and so are limits and colors of labels that wait for another map.
     """
     lines = []
     if viewer.theme != "dark":
@@ -239,35 +240,35 @@ def _contacts(link):
 def _rows(viewer, panel):
     """Which columns or units are on show, how they are drawn and in what order."""
     name, track, opened = panel.name, panel.track, viewer.opened[panel.name]
-    drawn, look = panel.view_type.lower(), _drawn(viewer, panel)
-    before = opened.look
-    if opened.drawn == "path" != drawn:
+    is_path, drawn = panel.state is not None, _drawn(viewer, panel)
+    before = opened.drawn
+    if opened.path and not is_path:
         before = _call("set_traces", name)
         yield before  # only a plot over time has rows to choose and to sort
     link = viewer._probe_for.get(name)
     usual = tuple(range(len(track.labels)))
     if link is not None and name in link.targets:
         usual = link.source_rows(name)  # which can still be in an order of their own
-    if panel.columns not in (None, usual) and not opened.drawn == drawn == "path":
+    if panel.columns not in (None, usual) and not is_path:
         yield _try(_columns, panel)
-    if look != before:
-        yield look
-    if drawn != "path" and not panel.graded and (order := _order(panel)) != opened.order:
+    if drawn != before:
+        yield drawn
+    if not is_path and not panel.graded and (order := _order(panel)) != opened.order:
         yield order
 
 
 def _drawn(viewer, panel):
     """How a frame is drawn."""
-    drawn, name = panel.view_type.lower(), panel.name
-    if drawn == "path":
+    look, name = panel.view_type.lower(), panel.name
+    if look == "path":
         columns = panel.state.reader.columns
         return _call("set_state_space", name, *columns, **_path(viewer, panel))
-    if drawn == "image":
+    if look == "image":
         options = {} if panel.statistic == "mean" else {"statistic": panel.statistic}
         if panel.scale_choice is not None:
             options["scale"] = panel.scale_choice
         return _call("set_heatmap", name, **options)
-    return _call("set_areas" if drawn == "areas" else "set_traces", name)
+    return _call("set_areas" if look == "areas" else "set_traces", name)
 
 
 def _order(panel):
@@ -316,7 +317,12 @@ def _layout(viewer):
     layout = viewer.layout
     # A look without room for a layer keeps it for the others, but no call puts it there or
     # hides it.
-    layers_on = {p.name: p.time_layers for p in viewer.panels if p.state is None}
+    # Lines come by the number of their color, because a new figure counts them again.
+    layers_on = {
+        p.name: sorted(p.time_layers, key=lambda q: q.slot if q.track.kind == "trace" else -1)
+        for p in viewer.panels
+        if p.state is None
+    }
     over = {
         name: [layer.name for layer in layers if layer is not viewer.views[name].primary]
         for name, layers in layers_on.items()
@@ -385,7 +391,7 @@ def _colors(viewer, view):
     labels = {i: color for (owner, i), color in rule.own.items() if owner == by}
     if rows:
         yield _try(_own_rows, view, rows)
-    if labels:
+    if labels and view.paint.swatches is not None:  # else they wait for another map
         field = view.fields[by]
         keys = [_named(field, code) for code in labels]
         named = dict(zip(keys, map(color_name, labels.values())))
@@ -402,9 +408,9 @@ def _followed(view):
             yield _call("set_color", name, color)
         return
     options = {} if by == usual else {"by": by}
-    if by in rule.limits:
+    if by in rule.limits and view.paint.limits is not None:  # else they wait for another map
         options["limits"] = _ends(*rule.limits[by])
-    yield from _mapped(name, rule.maps.get(by), options)
+    yield from _mapped(view, rule.maps.get(by), options)
 
 
 def _own_rows(view, colors):
@@ -416,13 +422,16 @@ def _own_rows(view, colors):
     return _call("set_color", view.name, dict(zip(keys, map(color_name, colors.values()))))
 
 
-def _mapped(name, cmap, options):
+def _mapped(view, cmap, options):
     """What the colors follow, through which map. One of your own has colors but no name."""
     if isinstance(cmap, str):
         options["cmap"] = cmap
     elif cmap is not None and cmap.colors is not None:
-        options["cmap"] = [hex_color(color[:3]) for color in cmap.colors]
+        # A list would give numbers a gradient, also where this map has none.
+        if not cmap.single or view.paint.suits in ("label", "row"):
+            options["cmap"] = [hex_color(color[:3]) for color in cmap.colors]
     if options:
-        yield _call("set_color", name, **options)
+        yield _call("set_color", view.name, **options)
     if cmap is not None and "cmap" not in options:
-        yield f"# The color map of {_write(name)} is your own and has no name to write here"
+        name = _write(view.name)
+        yield f"# The color map of {name} is your own and has no name to write here"

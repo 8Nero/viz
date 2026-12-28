@@ -548,6 +548,27 @@ def test_the_inspector_of_a_probe_sets_what_python_does(sources, probe, widgets)
         assert len(units.labels) == 4
 
 
+@pytest.mark.parametrize("shanks", [range(4), range(12), range(16), ["medial", "lateral"]])
+def test_the_name_of_every_shank_fits_its_button(widgets, shanks):
+    count = len(shanks)
+    sites = np.column_stack((np.repeat(np.arange(count) * 200, 2), [0, 20] * count))
+    probe = viz.Probe("probe", np.arange(2 * count), sites, np.repeat(shanks, 2))
+    lfp = nap.TsdFrame(
+        t=[0, 1], d=np.zeros((2, 2 * count)), metadata={"contact_id": probe.contact_ids}
+    )
+    with open_viewer({"lfp": lfp}, probes={"lfp": probe}) as v:
+        inspect(v, widgets, "probe")
+        with patch.object(v.controls.widgets, "text") as said:
+            draw(v)
+        assert {str(name) for name in shanks} <= {call.args[2] for call in said.call_args_list}
+        places = [widgets[f"shank{i}"] for i in range(count)]
+        assert max(high.x for _, high in places) <= v.figure.canvas.get_logical_size()[0]
+        for i, (_, high) in enumerate(places):
+            assert all(low.x >= high.x or low.y >= high.y for low, _ in places[i + 1 :])
+        menu(v, widgets, f"shank{count - 1}")
+        assert v.selected_contacts(probe) == probe.contact_ids[:-2]
+
+
 def test_contacts_take_the_colors_of_their_rows(sources, probe, widgets):
     with linked(sources, probe) as v:
         contacts, (frame, units) = v.views[probe.name], v.panels

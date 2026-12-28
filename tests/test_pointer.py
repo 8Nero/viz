@@ -1,5 +1,7 @@
 """Pointing, clicking, measuring and scrolling over the plots on a real canvas."""
 
+from time import perf_counter
+
 import numpy as np
 import pynapple as nap
 import pytest
@@ -65,6 +67,22 @@ def test_the_name_lines_tell_the_values_at_the_pointer_and_else_at_the_cursor(ma
     assert told(v, "path").startswith("path  x -1.00")
     assert told(v, "speed").startswith("speed  10.0 cm/s")  # the time of the sample
     assert v.time == 5
+
+
+def test_a_band_tells_its_label_at_the_pointer_and_else_at_the_cursor():
+    t = np.arange(0, 10, 0.1)
+    trials = nap.IntervalSet([1, 5], [3, 8], metadata={"choice": ["left", "right"]})
+    with open_viewer({"raw": nap.Tsd(t=t, d=t), "trials": trials}, center=5, span=10) as v:
+        v.add_layer("raw", source="trials")
+        v.time = 2
+        draw(v)
+        assert told(v, "raw") == "raw  2.00 a.u.  trials  left"
+        assert told(v, "raw", 6) == "raw  6.00 a.u.  trials  right"
+        assert told(v, "raw", 4) == "raw  4.00 a.u.  trials"  # between two of them
+        point(v, *BAR)
+        v._pan(8)
+        draw(v)
+        assert told(v, "raw") == "raw  trials"  # the cursor is out of view
 
 
 def test_numbers_that_change_leave_everything_after_them_in_place():
@@ -268,3 +286,22 @@ def test_a_release_that_never_came_ends_a_drag(maze):
     send(v, "pointer_move", x=x + 90, y=y, button=0, buttons=())
     draw(v)
     assert v.center == before != 5
+
+
+def test_a_move_that_comes_late_neither_ends_a_drag_nor_brings_the_pointer_back(maze):
+    """A notebook holds each move back for up to 20 ms and sends all else at once."""
+    v = maze
+    x, y = place(v, "speed", 5)
+    point(v, x + 9, y)
+    late = {"x": x + 3, "y": y, "button": 0, "buttons": (), "time_stamp": perf_counter()}
+    send(v, "pointer_down", x=x, y=y, button=1, buttons=(1,))
+    send(v, "pointer_move", **late)
+    pull_to(v, x - 100, y)
+    release(v, x - 200, y)
+    assert v.time == 5 and v.center == pytest.approx(5 + 200 * v._window.pixel)
+
+    point(v, x, y)
+    late["time_stamp"] = perf_counter()
+    send(v, "pointer_leave")
+    send(v, "pointer_move", **late)
+    assert v.controls.hovered is None and v.controls.pointer is None

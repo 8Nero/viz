@@ -23,6 +23,7 @@ from tests._offscreen import (
     open_viewer,
     overlaid,
     point,
+    pull_to,
     refresh,
     release,
     right_click,
@@ -173,6 +174,7 @@ def test_borders_and_maximize_keep_time_and_reset_brings_back_the_layout(widgets
         original, thin = b.subplot.frame.rect[1], trials.subplot.viewport.rect[3]
         for cancel in (True, False):
             sweep(v, (200, original), (400, original + 80))
+            send(v, "pointer_leave")  # the drag goes on out there
             assert b.subplot.frame.rect[1] == pytest.approx(original + 80)
             if cancel:
                 strike(v, "Escape")
@@ -564,6 +566,47 @@ def test_escape_in_the_drag_of_a_divider_lets_go_of_the_drag_alone():
         assert v.selected is speed and v.controls.inspector.view is speed
 
 
+def test_a_click_on_a_border_chooses_no_sizes():
+    trace = nap.Tsd(t=np.arange(20), d=np.arange(20))
+    with open_viewer({"Speed": trace, "Pupil": trace}, center=10, span=4) as v:
+        draw(v)
+        y = v.panels[1].subplot.frame.rect[1]
+        sweep(v, (200, y), (200, y))
+        release(v, 200, y)
+        assert v.layout.automatic and v.code() == ""
+
+
+def test_escape_ends_a_drag_alone_also_beside_another_viewer():
+    trace = nap.Tsd(t=np.arange(20), d=np.arange(20))
+    objects = {"Speed": trace, "licks": nap.Ts([9, 10, 11])}
+    with open_viewer(objects, center=10, span=4) as v, open_viewer({"Pupil": trace}) as other:
+        draw(v)
+        v._select(v.views["licks"], 1)
+        x, y = spot(v.views["Speed"])
+        sweep(v, (x, y), (x - 80, y))
+        draw(other)
+        strike(v, "Escape")
+        release(v, x - 80, y)
+        assert v.selected is v.views["licks"]
+
+
+def test_a_border_follows_its_own_button_alone_and_notices_a_lost_release():
+    trace = nap.Tsd(t=np.arange(20), d=np.arange(20))
+    with open_viewer({"Speed": trace, "Pupil": trace}, center=10, span=4) as v:
+        draw(v)
+        speed, pupil = v.panels
+        y = pupil.subplot.frame.rect[1]
+        sweep(v, (200, y), (200, y + 40))
+        send(v, "pointer_down", x=200, y=y + 40, button=2, buttons=(1, 2))
+        send(v, "pointer_up", x=200, y=y + 40, button=2, buttons=(1,))
+        pull_to(v, 200, y + 80)
+        assert pupil.subplot.frame.rect[1] == pytest.approx(y + 80)
+        point(v, 200, y + 160)  # without a button, so another window got the release
+        assert pupil.subplot.frame.rect[1] == pytest.approx(y + 80)
+        drag(v, 14, 20)  # a click on the first name
+        assert v.controls.inspector.view is speed
+
+
 def test_hiding_a_view_while_its_name_is_held_leaves_the_others_usable():
     trace = nap.Tsd(t=np.arange(20), d=np.arange(20))
     with open_viewer({"Speed": trace, "Pupil": trace, "Paw": trace}, center=10, span=4) as v:
@@ -672,6 +715,28 @@ def test_alt_scroll_sizes_what_lies_under_the_pointer_without_zooming():
         assert v._window == window and not reads
         scroll(v, laps, 1)
         assert v.span < 10
+
+
+def test_a_modifier_that_changed_in_another_window_is_known_here():
+    """A notebook sees only the keys that go down or up while its figure has them."""
+    speed = nap.Tsd(t=np.arange(20.0), d=np.arange(20.0))
+    with open_viewer({"speed": speed}, center=10, span=4) as v:
+        draw(v)
+        view = v.views["speed"]
+        x, y = spot(view)
+        send(v, "key_down", key="Alt", modifiers=("Alt",))
+        scroll(v, view, -4)
+        assert v.span == 8 and view.scale.gain == 1
+        send(v, "key_down", key="Shift", modifiers=("Shift",))
+        drag(v, y, x, x - 100)
+        assert v.range is None and v.center > 10
+        send(v, "wheel", x=x, y=y, dx=0, dy=100, modifiers=("Alt",))
+        assert v.span == 8 and view.scale.gain != 1
+        send(v, "key_down", key="Control", modifiers=("Control",))
+        strike(v, "/", "/")
+        draw(v)
+        strike(v, "s", "s")
+        assert v.controls.find._text == "s"
 
 
 def test_alt_scroll_leaves_an_angle_its_whole_turn():

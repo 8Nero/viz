@@ -222,6 +222,20 @@ def test_a_drag_in_the_bar_moves_the_window_and_keeps_the_place_of_the_cursor(se
         assert (t - v.center) / v.span == pytest.approx(before[0], abs=0.01)
 
 
+def test_the_frame_in_the_bar_ends_where_the_window_does(session):
+    bar = session.controls.timeline
+    left, right = (
+        bar.left - 2,
+        bar.left + bar.width + 2,
+    )  # as far as it reaches past the session
+    for start, stop in ((-10, 50), (20, 45), (50, 110), (-10, 110)):
+        session._clock.move((start + stop) / 2, stop - start)
+        draw(session)
+        low = left if start < 0 else bar._x(start)
+        high = right if stop > 100 else bar._x(stop)
+        assert bar._window_edges() == (round(low), round(high))
+
+
 def test_pins_choose_what_the_bar_shows_and_a_fourth_takes_the_oldest_place(session, widgets):
     v = session
     assert v.controls.timeline.pins == ("laps",)
@@ -511,11 +525,11 @@ def test_words_in_front_of_the_rulers_leave_the_time_of_the_cursor_in_sight(
             v.controls.tell("Something has changed")
             cards.clear()
             draw(v)
-            (at, top, size), *_ = v.controls.rulers._cursors
+            (plate, top), *_ = v.controls.rulers._cursors
             assert len(cards) >= 2
             for left, y, width, height in cards:
                 assert 0 <= left and left + width <= 1280
-                clear = left + width <= at or at + size <= left
+                clear = left + width <= plate.x or plate.x + plate.width <= left
                 assert clear or y + height <= top or top + 18 <= y
 
 
@@ -541,3 +555,20 @@ def test_pointing_at_a_row_of_the_session_does_not_shorten_its_name(monkeypatch)
         )  # on the first interval
         draw(v)
         assert names[0] in said[-6:], said
+
+
+def test_every_pixel_of_a_slow_unit_tells_the_rate_of_the_mark_that_is_there():
+    start = 1.7e9  # where times have the fewest digits
+    support = nap.IntervalSet(start, start + 1800)
+    units = nap.TsGroup({0: nap.Ts(start + np.r_[100, 101, 800:1000:9])}, time_support=support)
+    with open_viewer({"units": units}) as v:
+        show_rows(v)
+        v._select(v.views["units"], 0)
+        draw(v)
+        bar = v.controls.timeline
+        counts, _ = bar.stamps["units"].columns(bar._columns, 0)
+        told = [bar._words(bar._aim("units", bar.left + x)) for x in range(bar.width)]
+        marks = counts[np.arange(bar.width) * bar._columns // bar.width]
+        rates = {0: "0", 1: "0.3", 2: "0.5"}  # each column is 3.7 s wide
+        assert told == [f"unit 0  {rates[count]} spikes/s" for count in marks]
+        assert set(marks) == {0, 1, 2}

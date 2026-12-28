@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from viz.clock import Clock
+from viz.data.reductions import Window
 
 
 def view(clock):
@@ -46,6 +47,18 @@ def test_the_cursor_moves_aside_at_the_ends_of_the_session():
     assert view(clock) == (50, 50, 10)  # back at its usual place
     clock.put(100)  # the middle itself may be at an end
     assert view(clock) == (100, 100, 10)
+
+
+@pytest.mark.parametrize("start", [0, 1.7e9])
+def test_a_cursor_at_an_edge_stays_in_view_while_zooming(start):
+    for span in np.linspace(1, 50, 30):
+        clock = Clock(start, start + 1000, start + 500 + span / 7, span)
+        for edge in clock.bounds:
+            clock.point(edge)
+            for factor in [0.5] * 14 + [2] * 14:
+                clock.zoom(factor, clock.time)
+                window = Window(clock.center, clock.span, 1280, time=clock.time)
+                assert clock.in_view and window.in_view
 
 
 def test_a_session_shorter_than_the_window_stays_in_its_middle(wall):
@@ -173,6 +186,32 @@ def test_a_loop_across_the_window_takes_it_back(wall):
     # Past the end of a loop playback runs on.
     clock.seek(70, 10)
     assert advance(clock, wall, 5) == (75, 75)
+
+
+@pytest.mark.parametrize("gesture", ["zoom", "pan"])
+def test_a_loop_that_starts_over_during_a_gesture_takes_the_window_back(gesture, wall):
+    clock = Clock(0, 100, 50, 10)
+    clock.loop = 40, 60
+    clock.play()
+    assert advance(clock, wall, 9.9) == pytest.approx((59.9, 59.9))
+    wall[0] += 0.2  # it starts over between two frames
+    if gesture == "zoom":
+        clock.zoom(0.9, clock.time)
+    else:
+        clock.move(clock.center + 0.1)
+    assert advance(clock, wall, 0.1)[0] == pytest.approx(40.2) and clock.in_view
+
+
+def test_a_loop_behind_the_cursor_does_not_take_playback_back(wall):
+    clock = Clock(0, 100, 5, 10)
+    clock.play()
+    advance(clock, wall, 45)
+    clock.loop = 10, 20
+    assert advance(clock, wall, 1)[0] == 51
+    clock.loop = 40, 60
+    assert advance(clock, wall, 10)[0] == 41
+    clock.loop = None
+    assert advance(clock, wall, 30)[0] == 71
 
 
 def test_a_loop_is_checked_and_playback_from_the_end_starts_over_with_it(wall):

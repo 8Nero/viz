@@ -48,6 +48,8 @@ class StateSpace3D(StateSpace):
     shows in what covers what, in the shadow on the floor and in a turn.
     """
 
+    dimensions = 3
+
     def __init__(self, panel):
         self.angle = ANGLE
         self.low, self.high = np.zeros(3), np.zeros(3)  # opposite corners of what the box holds
@@ -233,8 +235,8 @@ class StateSpace3D(StateSpace):
         spot = self._middle if pointer is None else self._meant(*pointer)
         less = self._shorter(factor)
         low, high = self.low + less * (spot - self.low), self.high + less * (spot - self.high)
-        # The samples are 32-bit numbers, and in a smaller box they would lie on steps.
-        least = 1e-5 * np.abs(self.whole).max()
+        # They are drawn as 32-bit numbers, and in a smaller box they would lie on steps.
+        least = 1e-5 * np.abs(self.whole - self.origin).max()
         if factor < 1 or (high - low)[~self._facing].max() > least:
             self._choose(low, high)
 
@@ -314,7 +316,7 @@ class StateSpace3D(StateSpace):
         A side that a zoom has cut stays as it is, until it is whole again. The others go on to
         hold all, such as the one along the line of sight and that of a column without a change.
         """
-        (first, last), (low, high) = self.whole, np.float32((low, high))  # as they are drawn
+        first, last = self.whole
         if not self._fit_pending and (np.less(low, first) | np.greater(high, last)).any():
             grows = (self.low == first) & (self.high == last)
             first, last = self.whole = np.minimum(first, low), np.maximum(last, high)
@@ -333,7 +335,7 @@ class StateSpace3D(StateSpace):
         size, self.low, self.high = high - low, low, high
         self.scale = 1 / np.where(size * (not self.equal_aspect), size, size.max())
         placed = np.diag([*self.scale, 1.0])
-        placed[:3, 3] = -self._middle * self.scale
+        placed[:3, 3] = -self._local(self._middle) * self.scale
         for graphic in self.graphics:
             graphic.world_object.local.matrix = placed
         self._draw_box()
@@ -367,11 +369,10 @@ class StateSpace3D(StateSpace):
 
     def _holds(self, points):
         """Which of these points are in the box."""
-        # In 32 bits, as they are drawn. A wall can be the same number with more digits.
-        points, low, high = (np.asarray(q, np.float32) for q in (points, self.low, self.high))
+        points = np.asarray(points)
         inside = np.ones(points.shape[:-1], dtype=bool)
         for i in range(3) if self.cuts else ():  # much faster than all at once
-            inside &= (points[..., i] >= low[i]) & (points[..., i] <= high[i])
+            inside &= (points[..., i] >= self.low[i]) & (points[..., i] <= self.high[i])
         return inside
 
     # What stands around the path.
@@ -437,8 +438,8 @@ class StateSpace3D(StateSpace):
                 line = np.tile(back, (3, 1))
                 line[:, axis], line[0, i], line[2, k] = at, front[i], front[k]
                 lines += *line, GAP
-        upload(self.box, np.float32(edges) if (self.high > self.low).any() else ())
-        upload(self.grid, np.float32(lines) if lines else ())
+        upload(self.box, self._local(edges) if (self.high > self.low).any() else ())
+        upload(self.grid, self._local(lines))
 
     def _light(self):
         """Show what there is to see of this part from this angle."""
@@ -475,7 +476,7 @@ class StateSpace3D(StateSpace):
     def _drop(self):
         """A line from the marker down to its shadow."""
         point = self.current and np.array(self.current[1:])
-        upload(self.stem, () if point is None else np.array([point, self._fallen(point)]))
+        upload(self.stem, self._local(None if point is None else [point, self._fallen(point)]))
         self._light()
 
     def _draw(self, xy):
@@ -492,7 +493,7 @@ class StateSpace3D(StateSpace):
         left, top, width, height = self.subplot.viewport.rect
         path = self.graphic.world_object.local.matrix
         matrix = self.subplot.camera.camera_matrix @ path
-        x, y = matrix[:2, :3] @ np.transpose(points) + matrix[:2, 3:]
+        x, y = matrix[:2, :3] @ np.transpose(points - self.origin) + matrix[:2, 3:]
         return np.column_stack((left + (1 + x) / 2 * width, top + (1 - y) / 2 * height))
 
     @property

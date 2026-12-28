@@ -10,7 +10,7 @@ from imgui_bundle import imgui
 from ..style.coloring import TIME
 from ..style.overlays import PLATE, corner
 from ..style.scales import grouped, lasting, within
-from ..style.theme import u32
+from ..style.theme import pack, u32
 from ..style.widgets import FONT_SIZE, ICON, NAME, SHORT_LIST, text_width, typeset
 from .panel import LOW
 
@@ -147,15 +147,16 @@ class Legends:
         """Another input in this view, in its color, with its value or its label."""
         c, bands = self.colors, layer.track.kind == "intervals"
         if not bands:
-            colors = layer.paint.map.strip(3) if layer.color is None else ()
-            values = self._values(layer) if layer.track.kind == "trace" else None
+            colors = ()
+            if layer.color is None:  # only a line that follows its values has several
+                colors = layer.paint.map.strip(3) if layer.by_value else layer.paint.table
+            values = self._values(layer)
             told = ()
             if values is not None and np.isfinite(values[0]):
                 told = self._number(panel, layer, values[0])
             ink = c.text if layer.color is None else layer.color
         else:
-            window, ink = self.viewer._window, c.text
-            i = layer.active(window.time) if window.in_view else None
+            i, ink = layer.active(self._time), c.text
             colors, groups = layer.key(i), layer.track.groups
             told = [Run(groups.names[layer.data.codes[i]])] if i is not None and groups else ()
         mark = self._bands(colors) if len(colors) else (0, None)
@@ -182,7 +183,7 @@ class Legends:
             return runs
         if by_label:
             return [*runs, Run(paint.by, target=target)]
-        strip = self._gradient(paint.map.strip(10), self._mark(panel, hover))
+        strip = self._gradient(paint.map, self._mark(panel, hover))
         return [*runs, Run("", mark=strip, target=target)]
 
     def readings(self, view, hover):
@@ -209,10 +210,15 @@ class Legends:
             told = self._item(view, hover)
         return list(told)
 
-    def _values(self, layer):
-        """All rows of a trace or an image at the pointer, wherever it is, or at the cursor."""
+    @property
+    def _time(self):
+        """The time that all lines tell about: the pointer's, wherever it is, or the cursor's."""
         t = self.ui.pointer
-        return layer.values_at(self.viewer.time if t is None else t)
+        return self.viewer.time if t is None else t
+
+    def _values(self, layer):
+        """All rows of a trace or an image at this time."""
+        return layer.values_at(self._time)
 
     def _row(self, panel, hover):
         """The row that the line tells about: the pointed or the selected one, or None."""
@@ -228,15 +234,18 @@ class Legends:
             yield Run(panel.track.row_names[panel.order[row]], c.bright, 10, True)
         values = self._values(panel.primary)
         if values is not None and np.isfinite(values[row]):
-            yield from self._number(panel, panel.primary, values[row])
+            yield from self._number(panel, panel.primary, values[row], row)
 
-    def _number(self, panel, layer, value):
-        """A value with its unit, and room for the longest one in view."""
+    def _number(self, panel, layer, value, row=0):
+        """A value with its unit, and room for the longest one of its row in view."""
         data, own = layer.data, layer is panel.primary
-        low, high = data.limits if layer.fills else (data.low, data.high)
-        unit = panel.value_unit if own else layer.owner.unit or panel.value_unit
+        low, high = (end[panel.rows.loaded[row] if own else 0] for end in data.extent)
+        unit = panel.value_unit
+        if not own:  # on an image the line lies on the scale of the rows, not of their values
+            unit = layer.owner.unit or (panel.axis if panel.heatmap else panel).unit or "a.u."
         texts = [
-            panel.write_live(x) if own else within(x, high - low) for x in (value, low, high)
+            panel.write_live(x, panel.order[row]) if own else within(x, high - low)
+            for x in (value, low, high)
         ]
         size, *others = map(text_width, texts)
         return _quantity(texts[0], unit, self.colors.text, spare=max(size, *others) - size)
@@ -299,7 +308,7 @@ class Legends:
             imgui.set_tooltip(text)
 
     def _hit(self, view, target, left, right, middle):
-        """Give a piece of the line that the pointer is on its click and its tooltip."""
+        """Take clicks and show a tooltip if the pointer is on this piece. Return whether it is."""
         mx, my = imgui.get_io().mouse_pos
         if not (left <= mx < right and abs(my - middle) <= 10):
             return False
@@ -315,10 +324,15 @@ class Legends:
         return True
 
     def _mark(self, panel, hover):
-        """Where the cell under the pointer lies along the colors of an image."""
+        """Where the cell under the pointer lies along the colors of an image, and its color."""
         if not panel.heatmap or hover is None or hover.cell is None:
             return None
-        return panel.primary.paint.fraction(panel.primary.data.values[hover.cell])
+        paint = panel.primary.paint
+        cmap, at = paint.map, paint.fraction(panel.primary.data.values[hover.cell])
+        row = cmap.rows(at)
+        if cmap.single:  # to its middle, since many values lie on the border of two colors
+            at = (row + 0.5) / len(cmap.table)
+        return at, u32(cmap.table[row])
 
     def _states(self, panel, hover):
         """Each stacked share with its color and its value."""
@@ -333,7 +347,7 @@ class Legends:
             yield Run(name, ink, 5 if shown else 14, tied=shown, mark=mark, **words)
             if shown:
                 ink = c.bright if row == lit else c.hint
-                yield Run(panel.write_live(values[row]), ink, **words)
+                yield Run(panel.write_live(values[row], i), ink, **words)
 
     def _place(self, panel, hover):
         """The value under the pointer, or the most likely place on the scale at the cursor."""
@@ -352,7 +366,7 @@ class Legends:
         yield Run(f"{float(panel.labels[row]):.{digits}f}", c.bright, 5, True, tied=True)
         yield Run(axis.unit, gap=10)
         if np.isfinite(values[row]):
-            yield from self._number(panel, panel.primary, values[row])
+            yield from self._number(panel, panel.primary, values[row], row)
 
     def _fitting(self, runs, room):
         """The first runs that fit. No word stands without the value that it is for."""
@@ -372,7 +386,7 @@ class Legends:
         paint = layer.paint
         if panel.state is not None:
             if paint.by == TIME:
-                return f"{TIME}  ·  {paint.map.name}  ·  from the oldest point to now"
+                return f"{TIME}  ·  {paint.map.name}  ·  from the oldest point to the newest"
             name, unit = paint.by, self.viewer.views[paint.by].value_unit
         elif paint.field is not None:
             name, unit = paint.by, paint.field.unit
@@ -412,17 +426,24 @@ class Legends:
             draw.add_rect_filled((x + i * step, y - 4), (x + (i + 1) * step, y + 5), u32(color))
         draw.add_rect((x - 1, y - 5), (x + 10, y + 6), u32(self.colors.muted))
 
-    def _gradient(self, colors, at=None):
-        """A small color map, with a line at the value under the pointer."""
+    def _gradient(self, cmap, mark=None):
+        """A small color map, with a line on the color of the cell under the pointer."""
+        # Single colors are all there. Many of them share the width of ten.
+        colors = pack(cmap.table if cmap.single else cmap.strip(10))
+        step = min(5, 50 / len(colors))
+        width = step * len(colors)
 
         def paint(draw, x, y):
             for i, color in enumerate(colors):
-                draw.add_rect_filled((x + 5 * i, y - 3), (x + 5 * i + 5, y + 3), u32(color))
-            if at is not None:
-                place = x + 5 * at * len(colors)
+                left = x + step * i
+                draw.add_rect_filled((left, y - 3), (left + step, y + 3), color)
+            if mark is not None:
+                place, color = x + width * mark[0], mark[1]
+                # This one is always wide enough to be seen beside the line.
+                draw.add_rect_filled((place - 2.5, y - 3), (place + 2.5, y + 3), color)
                 draw.add_line((place, y - 6), (place, y + 6), u32(self.colors.bright), 1.5)
 
-        return 5 * len(colors), paint
+        return width, paint
 
     def _labels(self, panel):
         """The field that colors these intervals, with its labels or its ends."""
@@ -432,7 +453,7 @@ class Legends:
         if paint.swatches is None:
             low, high = (within(value, np.ptp(paint.limits)) for value in paint.limits)
             ends = _quantity(f"{low} – {high}", paint.field.unit, "", 8)
-            strip = Run("", mark=self._gradient(paint.map.strip(10)))
+            strip = Run("", mark=self._gradient(paint.map))
             runs = [Run(paint.by, gap=8), *ends, strip]
             return [run._replace(target=panel) for run in runs]
         names = paint.field.groups[1]

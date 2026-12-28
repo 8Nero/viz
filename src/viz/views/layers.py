@@ -42,7 +42,7 @@ class Marks:
 
 
 def _capacity(count):
-    """Grow vertex and mesh buffers in powers of two."""
+    """A power of two with room for so many, so that buffers seldom have to grow."""
     return 1 << (count - 1).bit_length()
 
 
@@ -65,7 +65,9 @@ def tint(graphic, colors):
     single = isinstance(colors, str)
     buffer = getattr(graphic.colors, "buffer", None)
     capacity = graphic.data.buffer.nitems
-    if not (single and buffer is None) and (buffer is None or buffer.nitems != capacity):
+    # One color needs no buffer, but if there is one it has to fit the vertices.
+    fits = single if buffer is None else buffer.nitems == capacity
+    if not fits:
         graphic.colors = np.zeros((capacity, 4), dtype=np.float32)
     if single:
         graphic.colors = colors
@@ -98,6 +100,7 @@ def _boxes(bounds, rows, edges):
     top, bottom = edges
     corners = np.empty((len(bounds), 4, 2), dtype=np.float32)
     corners[..., 0] = bounds[:, [0, 1, 1, 0]]
+    # The middle of row i lies at y = -i, so the rows go from 0.5 down to 0.5 - rows.
     corners[:, :2, 1] = 0.5 - rows * np.reshape(bottom, (-1, 1))
     corners[:, 2:, 1] = 0.5 - rows * np.reshape(top, (-1, 1))
     return corners
@@ -228,7 +231,7 @@ class TraceLayer(Layer):
         axis = None if self.alone else panel.axis
         self.turn = owner.turn or axis and TURNS.get(axis.unit)
         self.reader = track.frame_reader(None, turn=self.turn)
-        self._colored = None
+        self._colored = None  # how many vertices were there when the colors were written last
         self.own = TraceScale()  # for a line over rows that have no values
         self._line = None  # the vertices behind the graphic, before they went into their rows
         initial = np.zeros((2, 2), dtype=np.float32)
@@ -285,10 +288,21 @@ class TraceLayer(Layer):
         return TraceScale.over(replace(panel.axis, turn=self.turn), len(panel.labels))
 
     @property
+    def shape(self):
+        """How the loaded samples are drawn: as chosen, or as a line once they are reduced."""
+        # The vertices are then the extremes of each pixel. Dots there would hide what lies
+        # between, and steps would be too close to see.
+        return "line" if self.data.reduced else self.owner.marks.shape
+
+    @property
+    def stepped(self):
+        """Whether the line holds the value of each sample until the next one."""
+        return self.shape == "steps"
+
+    @property
     def extent(self):
         """The lowest and the highest value in each row as it is drawn."""
-        stepped = self.owner.marks.shape == "steps" and not self.data.reduced
-        return self.data.reach(stepped=True) if stepped else self.data.extent
+        return self.data.reach(stepped=True) if self.stepped else self.data.extent
 
     @property
     def span(self):
@@ -319,18 +333,17 @@ class TraceLayer(Layer):
         """The loaded sample of all rows from top to bottom next to a time, or None in a gap."""
         if not self.enabled or self.data is None:
             return None
-        sample = self.track.nearest_sample(self.data, t)
+        sample = self.track.nearest_sample(self.data, t, self.stepped)
         rows = self.panel.rows.loaded if self.panel is self.owner else self.order
         return None if sample is None else sample[1][rows]
 
     @property
-    def _vertices(self):
-        """Of the line and of the dots. Near an edge either can change alone."""
+    def _counts(self):
+        """How many vertices the line and the dots show. Near an edge either can change alone."""
         return tuple(g.data.buffer.draw_range[1] if g.visible else 0 for g in self.graphics)
 
     def recolor(self):
-        # A stack is one contiguous line buffer, including its row separators.
-        self._colored = self._vertices if self.data is not None else None
+        self._colored = self._counts if self.data is not None else None
         if self.by_value and (span := self.span) is not None:
             self.paint.fit(span)
         plain = self.color is not None and self.owner.picked_row is None
@@ -347,23 +360,23 @@ class TraceLayer(Layer):
             elif self.by_value:
                 tint(graphic, self.paint.at(self.data.xy[0, self.data.dots, 1]))
             else:
+                # A stack is one contiguous line buffer, including its row separators.
                 rows = self.row_colors()[self.order]
                 tint(graphic, np.repeat(rows, count // len(rows), axis=0))
 
     def plot(self, *, reordered=False):
-        data, shape = self.data, self.owner.marks.shape
+        data = self.data
         if self.span is None:
             self.graphic.visible = self.samples.visible = False
+            self._colored = None  # the rows can change places before the next samples
             return
         scale = self.scale
         rows = self.panel.rows.loaded if self.panel is self.owner else self.order
-        # The vertices of a reduced line are the extremes of each pixel. Dots there would hide
-        # what lies between, and steps would be too close to see.
-        shape = "line" if data.reduced else shape
+        shape = self.shape
         if shape == "dots":
             self.graphic.visible = False
         else:
-            self._line = data.line(scale.axis, shape == "steps")
+            self._line = data.line(scale.axis, self.stepped)
             # One NaN separator per row lets a single line draw the whole stack.
             upload(self.graphic, scale.project(self._line, rows).reshape(-1, 2))
         # Dots mark samples, so the vertices of a reduced line get none by themselves.
@@ -373,7 +386,7 @@ class TraceLayer(Layer):
             upload(self.samples, dots.reshape(-1, 2))
         else:
             self.samples.visible = False
-        if self.by_value or reordered or self._colored != self._vertices:
+        if self.by_value or reordered or self._colored != self._counts:
             self.recolor()
 
 
@@ -514,27 +527,27 @@ class AreaLayer(CellLayer):
 
     def plot(self):
         self.areas = areas = stack(self.data, self.panel.rows.loaded)
-        i, x = areas.starts, areas.x
+        x, start, stop = areas.x, areas.starts, areas.starts + 1
         rows = max(1, len(self.panel.labels))
         # The stack fills the plot from the bottom, whatever the rows of its camera are.
         y = 0.5 - rows * (1 - areas.heights)
-        corners = np.empty((len(i), y.shape[1] - 1, 4, 2), dtype=np.float32)
-        corners[..., 0] = np.stack((x[i], x[i + 1], x[i + 1], x[i]), axis=1)[:, None]
-        for vertex, (point, edge) in enumerate(((i, 0), (i + 1, 0), (i + 1, 1), (i, 1))):
-            corners[:, :, vertex, 1] = y[point, edge : y.shape[1] - 1 + edge]
+        low, high = y[:, :-1], y[:, 1:]  # the edges of each area at each point
+        corners = np.empty((len(start), low.shape[1], 4, 2), dtype=np.float32)
+        corners[..., 0] = np.stack((x[start], x[stop], x[stop], x[start]), axis=1)[:, None]
+        corners[..., 1] = np.stack((low[start], low[stop], high[stop], high[start]), axis=2)
         table = mesh_colors(self._table()[self.panel.order[::-1]])
-        table = np.broadcast_to(table, (len(i), *table.shape)).reshape(-1, 4)
+        table = np.broadcast_to(table, (len(start), *table.shape)).reshape(-1, 4)
         corners = corners.reshape(-1, 4, 2)
         self.graphic = _quads(self.panel.subplot, self.graphic, corners, table)
         lines = y[:, 1:-1].T
         lines = np.stack((np.broadcast_to(x, lines.shape), lines), axis=-1)
         # Lift the pen between two runs and after the last point of each line.
-        ends = np.setdiff1d(np.arange(len(x)), i) + 1
+        ends = np.setdiff1d(np.arange(len(x)), start) + 1
         lines = np.insert(lines, ends, np.nan, axis=1)
         upload(self.samples, lines.reshape(-1, 2))
         tint(self.samples, self.panel.colors.surface)
 
-    def column_at(self, t, height):
+    def row_at(self, t, height):
         """Display row of the area at a session time and a height, or None beside the stack."""
         if self.data is None:
             return None
@@ -565,7 +578,7 @@ class EventLayer(Layer):
         self.graphic = self.panel.subplot.add_scatter(
             np.zeros((capacity, 3), dtype=np.float32),
             markers="tick",
-            sizes=self.tick - EDGE,
+            sizes=max(1, self.tick - EDGE),
             edge_colors=np.zeros((capacity, 4), dtype=np.float32),
         )
         self.graphic.world_object.material.aa = True
@@ -580,7 +593,7 @@ class EventLayer(Layer):
 
     def fit(self):
         # Ticks nearly fill their rows, whatever the height of the plot.
-        # A square is shaded for each, so more than 5,000 in view get shorter, down to
+        # A square is shaded for each, so more than 12,000 in view get shorter, down to
         # 24 pixels.
         count = 1 if self.data is None else max(1, len(self.data.xy))
         limit = min(40, max(24, 4500 / math.sqrt(count)))
@@ -632,10 +645,8 @@ class EventLayer(Layer):
         y, half = top + height / 2, self.tick / 2 + 3
         if left <= x <= left + width:
             ends = max(top, y - half), min(top + height, y + half)
-            colors, gap = (
-                self.panel.colors,
-                (max(top, ends[0] - 4), min(top + height, ends[1] + 4)),
-            )
+            colors = self.panel.colors
+            gap = max(top, ends[0] - 4), min(top + height, ends[1] + 4)
             draw_rule(draw, *gap, x - 2.5, u32(colors.surface), width=5)
             draw_rule(draw, *ends, x - 1.5, u32(colors.bright), width=3)
 
@@ -647,7 +658,8 @@ class EventLayer(Layer):
         # Rounded like the events, so a jump finds its own.
         now = np.float32(time - self.data.window.center)
         _, top, _, height = self.panel.subplot.viewport.rect
-        (first, _), row, half = self.panel.lane, self.panel.row_height, self.tick / 2 + 1
+        (first, _), row_height = self.panel.lane, self.panel.row_height
+        half = self.tick / 2 + 1
         here = slice(times.searchsorted(now), times.searchsorted(now, "right"))
         # Of all events, also those that have no tick of their own.
         rows = -self.data.xy[here, 1].astype(np.intp)
@@ -655,7 +667,7 @@ class EventLayer(Layer):
             return
         places = rows if self.panel.rows.places is None else self.panel.rows.places[rows]
         for place, color in zip(places, self.row_colors()[rows]):
-            y = first + (0.5 + place) * row
+            y = first + (0.5 + place) * row_height
             ends = max(top, y - half), min(top + height, y + half)
             draw_rule(draw, *ends, x - 1, u32(color), width=4)
 
@@ -663,8 +675,8 @@ class EventLayer(Layer):
 class BandLayer(Layer):
     """One interval placement."""
 
-    lane = 0
-    strip_height = None
+    first_lane = 0  # of its `lanes`, counted over all interval sets in the plot
+    plot_height = None  # pixels of the whole plot when the bands were drawn last
 
     @property
     def base(self):
@@ -709,7 +721,7 @@ class BandLayer(Layer):
 
     def edges(self, code):
         """Fractional bounds from the panel top for both drawing and hit testing."""
-        lane = self.lane
+        lane = self.first_lane
         if self.panel.track.kind != "intervals":
             if not self.strip:
                 return COVER
@@ -718,7 +730,7 @@ class BandLayer(Layer):
         groups = self.track.groups
         if groups and groups.separate:
             lane = lane + groups.positions[code]
-        height = max(1, self.strip_height)
+        height = max(1, self.plot_height)
         head = self.panel.headroom / height
         step = (1 - head) / self.panel.lanes
         # With more rows than pixels they overlap, but a band never falls between two pixels.
@@ -750,7 +762,7 @@ class BandLayer(Layer):
 
     def plot(self):
         panel, colors = self.panel, self.panel.colors
-        self.strip_height = panel.subplot.viewport.rect[3]
+        self.plot_height = panel.subplot.viewport.rect[3]
         bounds, codes, table = self._bands()
         corners = _boxes(bounds, max(1, len(panel.labels)), self.edges(codes))
         strip = self.strip
@@ -787,37 +799,43 @@ class BandLayer(Layer):
             return None
         return i
 
-    def draw_details(self, draw, window, pointed):
-        bands = self.data
-        if bands is None:
-            return
+    def _draw_names(self, draw, window):
+        """The label or the number of each band that has room for it."""
+        bands, groups = self.data, self.track.groups
         left, top, width, height = self.panel.subplot.viewport.rect
         active = self.active(window.time) if window.in_view else None
-        candidates = bands.labels
+        candidates = bands.wide
         if active is not None and active not in candidates:
             candidates = (*candidates, active)
         colors, picked = self.panel.colors, self.owner.picked
         for i in candidates:
+            row = bands.first + i
             code = None if bands.codes is None else bands.codes[i]
-            if not self.track.interval_visible(bands.first + i):
+            if not self.track.interval_visible(row):
                 continue
             x0, x1 = self.panel.x(bands.window.center + bands.bounds[i], window)
             if x1 < left or x0 > left + width:
                 continue
             y0, y1 = (top + edge * height for edge in self.edges(code))
             # The name line stands in front of the first row.
-            a = max(self.panel.line_end + 1 if y0 < top + 20 else left, x0)
-            b = min(left + width, x1)
-            if self.owner.named and b - a >= 16 and y1 - y0 >= FONT_SIZE:
-                row = bands.first + i
-                named = code is not None
-                text = self.track.groups.names[code] if named else self.owner.row_name(row)
-                if b - a >= text_width(text) + 16:
-                    place = round(a + 8), math.floor((y0 + y1 - FONT_SIZE) / 2)
+            start = max(self.panel.line_end + 1 if y0 < top + 20 else left, x0)
+            room = min(left + width, x1) - start
+            if room >= 16 and y1 - y0 >= FONT_SIZE:
+                text = self.owner.row_name(row) if code is None else groups.names[code]
+                if room >= text_width(text) + 16:
+                    place = round(start + 8), math.floor((y0 + y1 - FONT_SIZE) / 2)
                     ink = u32(colors.bright if row == picked else colors.text)
                     draw.add_text(place, ink, typeset(text))
-        ink = u32(colors.bright)
-        for row, thickness in (pointed, 1), (picked, 2):
+
+    def draw_details(self, draw, window, pointed):
+        """The names of the bands, and an outline of the pointed and of the selected one."""
+        if self.data is None:
+            return
+        if self.owner.named:
+            self._draw_names(draw, window)
+        _, top, _, height = self.panel.subplot.viewport.rect
+        ink = u32(self.panel.colors.bright)
+        for row, thickness in (pointed, 1), (self.owner.picked, 2):
             if row is not None and self.track.interval_visible(row):
                 x0, x1 = self.panel.x(self.track.support[row], window)
                 y0, y1 = (top + edge * height for edge in self.edges_at(row))
@@ -834,10 +852,11 @@ class TintLayer(Layer):
 
     def plot(self):
         colors, picked = self.panel.colors, self.owner.picked
+        # The light of two labels must not add up where they share a pixel. Starts and ends are
+        # sorted on their own, and a stretch is over once as many have ended as have started.
         start, end = np.sort(self.data.painted(self.track.visible)[0], axis=0).T
-        # The light of two labels must not add up where they share a pixel.
-        apart, n = start[1:] > end[:-1], len(start)
-        first, last = np.append(True, apart)[:n], np.append(apart, True)[:n]
+        first, last = np.ones((2, len(start)), dtype=bool)
+        first[1:] = last[:-1] = start[1:] > end[:-1]
         bounds = np.stack((start[first], end[last]), axis=1)
         opacity = np.full(len(bounds), colors.tint)
         if picked is not None and self.track.interval_visible(picked):

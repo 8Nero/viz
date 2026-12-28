@@ -6,10 +6,20 @@ from types import SimpleNamespace
 import numpy as np
 import pynapple as nap
 import pytest
+from cmap import Colormap
 from imgui_bundle import imgui
 
 import viz
-from tests._offscreen import corner_menu, draw, open_viewer, strike
+from tests._offscreen import (
+    corner_menu,
+    draw,
+    inspect,
+    menu,
+    open_viewer,
+    raster,
+    strike,
+    write,
+)
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 ODD = 'LFP "A" + b:2\\'
@@ -204,6 +214,27 @@ def test_the_code_leaves_out_what_a_look_only_remembers(change):
         assert abs(np.subtract(*pictures)).max() <= 2
 
 
+@pytest.mark.parametrize(
+    "by, choice, cmap",
+    [
+        ("depth", {"limits": (100, 500)}, "tab10"),
+        ("layer", {"color": {2: "tomato"}}, "viridis"),
+    ],
+)
+def test_the_code_leaves_out_what_waits_for_another_map(widgets, by, choice, cmap):
+    given = {"units": raster(layer=[1, 2, 3] * 2)}
+    with open_viewer(given) as one, open_viewer(given) as other:
+        one.set_color("units", by=by, **choice)
+        inspect(one, widgets, "units")
+        menu(one, widgets, "color")
+        write(one, cmap)
+        strike(one, "Enter")
+        run(one.code(), other, given)
+        paint, twin = (v.views["units"].paint for v in (one, other))
+        assert paint.map.name == cmap
+        np.testing.assert_array_equal(twin.table, paint.table)
+
+
 def test_a_comment_tells_what_no_call_can_say():
     with open_viewer(session()) as v:
         draw(v)
@@ -215,6 +246,44 @@ def test_a_comment_tells_what_no_call_can_say():
         assert '# The color map of "speed" is your own' in text
         assert text.count("#") == 3
         run(text, v, {})
+
+
+def test_single_colors_become_a_list_only_where_it_means_the_same():
+    steps = Colormap(["navy", "orange", "teal"], interpolation="nearest")
+    with open_viewer({"units": raster(layer=[1, 2, 3] * 2)}) as v:
+        v.set_color("units", by="layer", cmap=steps)
+        colors = '["#000080", "#ffa500", "#008080"]'
+        assert v.code() == f'viewer.set_color("units", by="layer", cmap={colors})'
+        v.set_color("units", by="depth", cmap=steps)  # a list would be a gradient here
+        call, comment = v.code().splitlines()
+        assert call == 'viewer.set_color("units", by="depth")'
+        assert comment.startswith('# The color map of "units" is your own')
+
+
+def test_the_code_of_a_path_also_runs_on_its_own_viewer():
+    given = {"pose": nap.TsdFrame(T, np.column_stack((T, T, T)), columns=["x", "y", "z"])}
+    with open_viewer(given) as v:
+        v.set_columns("pose", ["x", "y"])  # which a path does not show
+        v.set_state_space("pose", "x", "y")
+        text = v.code()
+        run(text, v, given)
+        assert v.code() == text == 'viewer.set_state_space("pose", "x", "y")'
+
+
+def test_lines_on_top_keep_their_colors_in_the_code():
+    given = dict.fromkeys("abcd", nap.Tsd(T, T)) | {"laps": nap.IntervalSet(1, 3)}
+    with open_viewer(given) as one, open_viewer(given) as other:
+        for name in "bcd":
+            one.add_layer("a", source=name)
+        one.remove_layer("a", "b")
+        one.add_layer("a", source="laps")
+        one.add_layer("a", source="b")  # takes the color back that is free again
+        run(one.code(), other, given)
+        colors, twins = (
+            {name: line.color for name, line in v.views["a"].layers.items() if name != "laps"}
+            for v in (one, other)
+        )
+        assert colors == twins and len(set(colors.values())) == 4
 
 
 def test_no_call_hides_every_row():

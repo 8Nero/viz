@@ -46,24 +46,29 @@ class Moving:
 
     def handle(self, event):
         kind = event["event_type"]
-        if kind == "pointer_leave" and self._border is None:
-            return  # a held view can come back into the window
-        if kind in ("pointer_leave", "resize") or event.get("key") == "Escape":
+        if kind == "resize" or event.get("key") == "Escape":
             if kind == "key_down" and self.busy:
                 event["stop_propagation"] = True  # Esc lets go of the drag and closes nothing
             self.cancel()
-        elif kind == "pointer_down" and event["button"] == 1:
+        elif kind in ("pointer_down", "pointer_up") and event["button"] != 1:
+            return  # ImGui sees the press of another button and needs its release as well
+        elif kind == "pointer_down":
             border = self._pointed(event["x"], event["y"])
             if border is not None:
                 origin = event["x" if border.across else "y"]
                 self._border = border, origin, self.viewer.layout.automatic
                 event["stop_propagation"] = True
         elif self._border is not None and kind in ("pointer_move", "pointer_up"):
-            event["stop_propagation"] = True
             border, origin, _ = self._border
+            lost = kind == "pointer_move" and not event["buttons"]
+            if lost or border.key not in self._keys():
+                # The release went to another window, or Python has changed the layout.
+                self._border = None
+                return
+            event["stop_propagation"] = True
             moved = event["x" if border.across else "y"] - origin
-            if border.key not in self._keys():
-                self._border = None  # Python has changed the layout during the drag
+            if kind == "pointer_up" and not moved:
+                self.cancel()  # a click chooses no sizes
                 return
             self.viewer.layout.resize(border, moved)
             self.viewer._arrange()
@@ -185,10 +190,8 @@ class Moving:
             low, high = (x + 1, y + 1), (x + width - 1, y + height - 1)
             draw.add_rect_filled(low, high, veil(colors, 0.175), 3)
             draw.add_rect(low, high, u32(colors.bright, 0.9), 3)
-        width, (right, bottom) = (
-            self.ui.widgets.width(words, bold=True),
-            self.viewer.layout.size,
-        )
+        width = self.ui.widgets.width(words, bold=True)
+        right, bottom = self.viewer.layout.size
         x, y = imgui.get_io().mouse_pos
         x = max(4, min(x + 10, right - width - 24))
         y = max(4, min(y + 8, bottom - 28))

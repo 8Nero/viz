@@ -232,7 +232,7 @@ def test_the_whole_box_stays_in_view_however_far_it_turns(flight, size, equal_as
         assert state.angle[1] == -90
         sides = (state.high - state.low) * state.scale
         assert sides.max() == pytest.approx(1)
-        assert (sides == sides[0]).all() != equal_aspect
+        assert np.allclose(sides, sides[0], rtol=1e-9) != equal_aspect
 
 
 @pytest.mark.parametrize("held", [(), ("Shift",)], ids=["still", "gliding"])
@@ -799,7 +799,7 @@ def test_the_box_makes_room_for_what_leaves_it_or_later_if_it_is_zoomed(trail):
         highest = state.high[2]
 
         def shown():
-            return np.float32([state.current[1:]]) if trail == 0 else state.data.xy
+            return np.array([state.current[1:]]) if trail == 0 else state.data.xy
 
         for time in (6, 30, 12):  # lower and lower, then up again
             v.seek(time)
@@ -839,9 +839,10 @@ def test_the_shadow_is_exact_also_with_heights_far_from_zero(flight, zoom):
         state = v.panels[0].state
         state.zoom(zoom)
         # The graphics card multiplies numbers of 32 bits.
-        samples, matrix = state.data.xy, np.float32(state.shadow.world_object.world.matrix)
-        assert samples.dtype == np.float32
-        fallen = samples @ matrix[:3, :3].T + matrix[:3, 3]
+        samples = state.data.xy
+        drawn = np.float32(samples - state.origin)
+        matrix = np.float32(state.shadow.world_object.world.matrix)
+        fallen = drawn @ matrix[:3, :3].T + matrix[:3, 3]
         floor = np.c_[samples[:, :2], np.full(len(samples), state.low[2])]
         right, up, _ = state._directions
         off = (fallen - (floor - state._middle) * state.scale) @ np.c_[right, up]
@@ -899,7 +900,7 @@ def test_a_column_that_only_changes_later_then_has_its_room():
 
 
 def test_a_point_that_rests_at_a_wall_is_in_the_box():
-    # -0.7 is less and 1e-12 is more than its own 32-bit copy, which gives a wall its place.
+    # -0.7 is less and 1e-12 is more than its own 32-bit copy, in which it is drawn.
     t = np.arange(0, 60, 0.1)
     height = np.clip(-np.sin(t / 2), -0.7, 1e-12)
     frame = nap.TsdFrame(
@@ -914,7 +915,7 @@ def test_a_point_that_rests_at_a_wall_is_in_the_box():
         for time, value, wall in ((3.1, -0.7, state.low[2]), (7, 1e-12, state.high[2])):
             v.seek(time)
             draw(v)
-            assert (state.current[3], wall, state.cuts) == (value, np.float32(value), True)
+            assert (state.current[3], wall, state.cuts) == (value, value, True)
             assert state.marker.sizes == 13 and state.stem.visible
         # At an end of the whole the box ends exactly there, also so close to zero.
         for _ in range(8):
@@ -1006,7 +1007,7 @@ def test_the_box_makes_room_for_spikes_beyond_a_short_trail():
         spikes = drawn(state.spikes)
         assert spikes[:, 0].tolist() == [24, 27] and state.high[0] == 27
         assert inside(state, spikes)
-        assert state.low[2] == state.high[2] == np.float32(0.3)  # and none for rounding
+        assert state.low[2] == state.high[2] == 0.3  # and none for rounding
 
 
 def test_the_box_only_has_the_edges_behind_the_path(flight):

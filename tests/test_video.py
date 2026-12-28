@@ -75,6 +75,29 @@ def test_movies_decode_on_several_cores(monkeypatch, tmp_path):
     assert path.with_suffix(".txt").read_text() == "AUTO"
 
 
+def test_a_movie_of_rgb_pixels_is_right_or_refused(tmp_path):
+    path = tmp_path / "movie.mov"
+    picture = np.arange(16 * 32 * 3, dtype=np.uint8).reshape(16, 32, 3)
+    with av.open(path, "w") as movie:
+        stream = movie.add_stream("png", rate=10)
+        codec = stream.codec_context
+        codec.width, codec.height, codec.pix_fmt = 32, 16, "rgb24"
+        for _ in range(3):
+            movie.mux(stream.encode(av.VideoFrame.from_ndarray(picture, format="rgb24")))
+        movie.mux(stream.encode())
+    decoder = Decoder(Video(path, t=[0, 0.1, 0.2]))
+    try:
+        decoder.want(1)
+        try:
+            _, pixels, _ = decoder.take(Event(), wait=True)
+        except ValueError as reason:
+            assert "RGB" in str(reason)
+        else:  # once asyncvideo can read them
+            np.testing.assert_array_equal(pixels, picture)
+    finally:
+        decoder.close()
+
+
 def test_a_stream_without_a_decoder_does_not_stop_the_others(monkeypatch):
     streams = [SimpleNamespace(codec_context=codec) for codec in (SimpleNamespace(), None)]
     movie = SimpleNamespace(streams=SimpleNamespace(video=streams))
@@ -114,6 +137,23 @@ def test_playback_catches_up_to_the_requested_frame(mp4_path):
     decoder.want(1)
     index, pixels, _ = decoder.take(Event(), wait=True)
     assert index == 1 and (pixels == 1).all()
+
+
+def test_a_decode_that_never_ends_is_given_up_during_a_drag(monkeypatch, mp4_path):
+    now = [0]
+    monkeypatch.setattr("viz.data.video.monotonic", lambda: now[0])
+    decoder = Decoder(Video(mp4_path, t=[0, 1, 2]))
+    decoder.reader = reader = FakeReader((3, 2, 2, 3), instant=False)
+    reader.shutdown = Mock()
+    for index in range(3):
+        now[0] = 14 * index
+        decoder.want(index)
+        assert decoder.take(Event(), wait=False) is None
+    now[0] = 31
+    with pytest.raises(TimeoutError, match="camera.mp4"):
+        decoder.take(Event(), wait=False)
+    reader.shutdown.assert_called_once_with(wait=False)  # the process may hang on
+    assert decoder.reader is None  # so another try opens the movie again
 
 
 def test_decoder_pairs_pose_with_completed_frame_before_starting_latest(monkeypatch, mp4_path):

@@ -13,6 +13,7 @@ from .layers import tint, upload
 class StateSpace:
     """A fixed reference, a moving path and a cursor in one spatial camera."""
 
+    dimensions = 2
     axis = None  # of a path in 3D, with its name under the pointer
     turning = False
     whole = None  # the corners of what the last fit saw and what came since
@@ -25,8 +26,10 @@ class StateSpace:
         self.reader = None
         self.data = self.cloud = None
         self.current = None  # original time and place of the sample at the cursor
+        self.origin = np.zeros(self.dimensions)  # the place that is drawn at zero
         self.ends = None  # what the trace behind the colors of a trail spans in the window
         self._late = False  # whether the path on screen belongs to an earlier choice
+        self._fit_pending = True  # whether the camera waits for samples to fit
         self.paints = {}  # the colors of each source, with the limits that fit it
         self.unit = self._places = None  # the reader of a selected unit, and what it has read
         self.graphics = self._create(np.zeros((2, 2), dtype=np.float32))
@@ -93,7 +96,7 @@ class StateSpace:
     def _show_spikes(self, places):
         if places is not self._places:
             self._places = places
-            upload(self.spikes, () if places is None else places)
+            upload(self.spikes, self._local(places))
             if places is not None and len(places):
                 self._grow(places.min(axis=0), places.max(axis=0))
 
@@ -161,14 +164,15 @@ class StateSpace:
         data = results.get(self.reader.read_key)
         if cloud is not self.cloud:
             self.cloud = cloud
-            upload(self.reference, cloud.xy if cloud is not None else ())
+            upload(self.reference, self._local(cloud and cloud.xy))
         ends = results.get(self.reader.ends_key)
         changed, self.ends = ends != self.ends, ends
         waits = data is None and self._late and patient
-        if data is not self.data and not waits:
+        # A choice can bring back the very same data, which another view of this path has kept.
+        if (self._late or data is not self.data) and not waits:
             self.data = data
             self._late = False
-            self._draw(data.xy if data is not None else ())
+            self._draw(self._local(data and data.xy))
             changed = True
         if changed:  # also one color, since a longer path has a longer buffer to fill
             self._recolor()
@@ -189,7 +193,7 @@ class StateSpace:
             self._grow(*self.data.bounds)
 
     def _mark(self):
-        upload(self.marker, () if self.current is None else np.array([self.current[1:]]))
+        upload(self.marker, self._local(self.current and [self.current[1:]]))
         if self.current is not None:
             self._grow(self.current[1:], self.current[1:])
             if self.follows:
@@ -204,7 +208,7 @@ class StateSpace:
     @property
     def _frame(self):
         """The low and the high corner of what is on show, without the margin of a fit."""
-        low, high = np.transpose((self.subplot.x_range, self.subplot.y_range))
+        low, high = self.ranges.T
         half = (high - low) / 2 * self._share
         return (low + high) / 2 - half, (low + high) / 2 + half
 
@@ -240,11 +244,14 @@ class StateSpace:
         parts = self.cloud, self.data, around
         bounds = [part.bounds for part in parts if part is not None and part.bounds]
         if self.current is not None:
-            bounds.append((np.float32(self.current[1:]),) * 2)  # as it is drawn
+            bounds.append((self.current[1:],) * 2)
         if not bounds:
             return
         low = np.minimum.reduce([b[0] for b in bounds], dtype=float)
         high = np.maximum.reduce([b[1] for b in bounds], dtype=float)
+        # A path that is small for its distance from zero, as in meters on a map, needs more
+        # digits than float32 has. Up to this distance they resolve a hundredth of a pixel.
+        self._draw_from(np.where(abs(low) > 100 * (high - low), low, 0))
         # Cancel any remaining pan/zoom motion before applying the fit.
         with self.subplot.controller.pause():
             self.subplot.camera.set_state(self._around(low, high))
@@ -266,7 +273,7 @@ class StateSpace:
     def _around(self, low, high):
         """The camera that sees everything from the low to the high corner."""
         self.whole = low, high
-        x, y = (low + high) / 2
+        x, y = self._local((low + high) / 2)
         width, height = (high - low) / self._share
         return {
             "x": x,
@@ -278,7 +285,28 @@ class StateSpace:
 
     def on_screen(self, points):
         """Where the points of the path lie on the canvas."""
-        return overlays.on_screen(self.subplot, points)
+        return overlays.on_screen(self, points)
+
+    def _local(self, places):
+        """Where these places are drawn, if there are any."""
+        return () if places is None or not len(places) else places - self.origin
+
+    def _draw_from(self, origin):
+        """Put this place at zero and move everything on screen with it."""
+        if (origin == self.origin).all():
+            return
+        self.origin = origin
+        upload(self.reference, self._local(self.cloud and self.cloud.xy))
+        for graphic in self.graphic, self.samples:
+            upload(graphic, self._local(self.data and self.data.xy))
+        upload(self.spikes, self._local(self._places))
+        upload(self.marker, self._local(self.current and [self.current[1:]]))
+
+    @property
+    def ranges(self):
+        """The lowest and the highest value in sight, of x and of y."""
+        ends = np.array((self.subplot.x_range, self.subplot.y_range))
+        return ends + self.origin[:, None]
 
     @property
     def axes(self):
@@ -288,7 +316,7 @@ class StateSpace:
     @property
     def spans(self):
         """What each axis shows, which tells how finely to write its values."""
-        return np.ptp((self.subplot.x_range, self.subplot.y_range), axis=1)
+        return np.ptp(self.ranges, axis=1)
 
     def _holds(self, points):
         """Which of these points a pointer can mean."""

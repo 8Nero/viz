@@ -19,11 +19,12 @@ _open_lock = Lock()
 
 @dataclass(frozen=True, eq=False)
 class Video:
-    """A timestamped movie with optional frame-aligned pose in top-left image pixels.
+    """A movie with the time of each of its frames, and the body parts to draw on it.
 
-    Pair `<name>_x` and `<name>_y` columns in a TsdFrame. Each connection names two
-    parts, e.g. ("snout", "ear"). Presentation times are in session seconds, as an
-    array or as the timestamps of a Ts or Tsd.
+    `t` has one time in session seconds per frame, as an array or as the timestamps of a Ts or
+    Tsd. `pose` is a TsdFrame with a row at each of these times and the columns `<name>_x` and
+    `<name>_y` for each body part, in pixels from the top left of the picture. `connections`
+    are the pairs of parts to link, such as ("snout", "ear").
     """
 
     path: Path | str
@@ -54,15 +55,15 @@ class Video:
         object.__setattr__(self, "connections", tuple(map(tuple, connections)))
 
     def index_at(self, time):
-        """Last frame at or before a session time, or None outside recorded coverage."""
+        """Index of the last frame at or before a session time, or None outside of the movie."""
         if time < self.t[0] or time > self.t[-1]:
             return None
         return int(self.t.searchsorted(time, side="right")) - 1
 
     def step(self, time, forward):
-        """Time of the next or the previous frame, or None.
+        """Time of the next frame, or of the previous one with forward=False, or None.
 
-        Going back skips the start of the frame on display, which would leave it there.
+        From the middle of a frame, going back leads to the one before it, not to its own start.
         """
         index = self.index_at(time)
         if not forward and index is not None:
@@ -123,6 +124,7 @@ class Decoder:
         self.video = video
         self.reader = None
         self.inflight = None
+        self.overdue = None  # when to give up on the decode in flight
         self.wanted = None
         self.broken = None  # why the movie did not open, unless another try may work
 
@@ -143,6 +145,7 @@ class Decoder:
                 self.broken = exc
                 raise
         self.inflight = index, self.reader[index]
+        self.overdue = monotonic() + 30
 
     def _open(self):
         self.reader = _open_reader(self.video.path)
@@ -160,8 +163,8 @@ class Decoder:
             self.inflight = None
             if index != self.wanted:
                 self._start(self.wanted)
-                # Playback waits for the requested frame. Scrubbing can use
-                # the older one while the new one decodes, unless it failed.
+                # Playback waits for the requested frame. A drag shows the
+                # older one while the new one decodes, unless it failed.
                 if wait and not cancelled.is_set():
                     continue
                 if future.cancelled() or future.exception() is not None:
@@ -174,23 +177,24 @@ class Decoder:
 
     def _ready(self, future, cancelled, wait):
         # Never cancel the Future directly or wait indefinitely for a dead worker.
-        deadline = monotonic() + 30
         process = getattr(self.reader, "_worker", None)
         while not future.done():
             if process is not None and not process.is_alive():
                 self.close()  # asyncvideo would never answer
                 raise RuntimeError(f"The process that reads {self.video.path.name} has ended")
+            if monotonic() > self.overdue:
+                self.close(wait=False)  # the process may hang for much longer
+                raise TimeoutError(f"Timed out decoding {self.video.path.name}")
             if not wait or cancelled.is_set():
                 return False
-            if monotonic() > deadline:
-                self.close()
-                raise TimeoutError(f"Timed out decoding {self.video.path.name}")
             wait_for([future], timeout=0.02)
         return True
 
     def _pixels(self, frames):
         fmt = str(self.reader.colorspace)
         if fmt == "rgb24":
+            if frames.ndim < 4:  # asyncvideo 0.1.2 has no axis for the colors, so it cuts them
+                raise ValueError("Movies of RGB pixels cannot be read. Convert it to yuv420p")
             return frames[0]
         if fmt == "yuvj420p":
             # fastplotlib 0.7 assumes limited range for YUV. Pack these planes
@@ -199,8 +203,8 @@ class Decoder:
             return self.reader.to_rgb(packed.reshape(-1, frames[0].shape[-1]))
         return tuple(plane[0] for plane in frames)
 
-    def close(self):
+    def close(self, wait=True):
         self.inflight = None
         if self.reader is not None:
-            self.reader.shutdown(wait=True)
+            self.reader.shutdown(wait=wait)
             self.reader = None

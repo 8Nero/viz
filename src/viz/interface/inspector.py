@@ -40,9 +40,13 @@ def _clip(value, low, high):
 def _rate(times):
     """Samples per second, or None for times without a regular step."""
     steps = np.diff(times[:1000])
-    if not len(steps) or not (step := np.median(steps)) > 0:
-        return None
-    return 1 / step if np.mean(abs(steps - step) < 0.1 * step) > 0.8 else None
+    if len(steps):
+        step = np.median(steps)
+        away = abs(steps - step)
+        if step > 0 and np.mean(away < 0.1 * step) > 0.8:
+            # Rounded times take turns, such as 33 and 34 ms at 30 Hz. Gaps do not count.
+            return 1 / steps[away < 0.5 * step].mean()
+    return None
 
 
 def _hertz(rate):
@@ -67,10 +71,10 @@ def _length_bars(lengths):
     if len(lengths) < 2 or lengths.max() <= lengths.min() * 1.001:
         return None
     low, high = lengths.min(), max(np.quantile(lengths, 0.97), lengths.min() * 1.001)
-    wide = high > 8 * low
-    values, ends = (np.log10(q) if wide else q for q in (lengths, np.array([low, high])))
+    log = high > 8 * low
+    values, ends = (np.log10(q) if log else q for q in (lengths, np.array([low, high])))
     ends = tuple(ends.tolist())
-    return np.histogram(np.clip(values, *ends), LENGTH_BARS, ends)[0], ends, wide
+    return np.histogram(np.clip(values, *ends), LENGTH_BARS, ends)[0], ends, log
 
 
 def _place(source):
@@ -104,7 +108,7 @@ class Inspector(ImguiWindow):
             self.close()
             return
         view = view or self.viewer.focused
-        if view is not None and self.viewer._on_screen(view):
+        if view is not None and self.viewer._has_plot(view):
             self.open(view)
         else:
             self.ui.tell_hidden()
@@ -129,7 +133,7 @@ class Inspector(ImguiWindow):
 
     def show(self):
         """Draw the open inspector within the bar's pass."""
-        if self.view is not None and not self.viewer._on_screen(self.view):
+        if self.view is not None and not self.viewer._has_plot(self.view):
             # Go along with a view that takes up the whole figure.
             full = self.viewer.maximized
             self.open(full) if full is not None else self.close()
@@ -162,7 +166,7 @@ class Inspector(ImguiWindow):
         else:
             self._camera(view)
         end = self._facts.draw(view, x, self.at, width, top + height)
-        # Beyond the content it would keep a place to scroll to where nothing is left.
+        # A border longer than the content would let the inspector scroll past its end.
         self._border(x, min(height, max(top + height, end)))
         imgui.end()
 
@@ -177,7 +181,7 @@ class Inspector(ImguiWindow):
             self._wide, self._edge = WIDTH, None
         elif active and self._edge is not None:
             window, moved = imgui.get_io().display_size.x, imgui.get_mouse_drag_delta(0, 0).x
-            size, self._wide = self._edge  # which a small window can hold back
+            size, self._wide = self._edge  # they differ in a small window
             if moved:
                 widest = max(NARROW, min(WIDE, 0.6 * window))
                 self._wide = round(_clip(size - moved, NARROW, widest))
@@ -200,16 +204,16 @@ class Inspector(ImguiWindow):
         w.text(left, y + 21, view.type_name, colors.text)
         if view.name not in self._about:
             self._about[view.name] = self._describe(view)
-        count, extent = self._about[view.name]
+        about, extent = self._about[view.name]
         start = left + text_width(view.type_name) + 8
-        w.text(start, y + 21, fit(count(), right - start), colors.hint)
+        w.text(start, y + 21, fit(about(), right - start), colors.hint)
         if extent:
             w.target(view.type_name, "about", left, y + 21, right - left, 20)
             w.tip(extent)
         self.at = y + 54
 
     def _describe(self, view):
-        """A function for the line below the name, which a video completes later, and its tooltip."""
+        """A function for the line below the name, which a video completes later, and a tooltip."""
         if view in self.viewer.probe_views:
             shanks = counted(len(view.link.probe.shanks), "shank")
 
@@ -237,19 +241,22 @@ class Inspector(ImguiWindow):
         elif track.kind == "events":
             text = counted(len(source), "event")
             if track.is_group:
+                text = counted(len(source), "unit")
                 # Counting the spikes of a group on disk would read all of them.
                 seconds = source.time_support.tot_length()
-                count = round(float(source.rates.sum() * seconds)) if seconds else None
-                spikes = "" if count is None else f", {counted(count, 'spike')}"
-                text = f"{counted(len(source), 'unit')}{spikes}"
+                if seconds:
+                    spikes = round(float(source.rates.sum() * seconds))
+                    text += f", {counted(spikes, 'spike')}"
         else:
             rate = _rate(source.t)
             text = _hertz(rate) if rate else counted(len(source), "sample")
             if track.is_frame:
                 text = f"{counted(len(track.labels), view.noun)}, {text}"
             place = _place(source)
-        ends = (support[0, 0], support[-1, 1]) if len(support) else None
-        return lambda: text, _extent(*ends, epochs, place) if ends else place
+        extent = place
+        if len(support):
+            extent = _extent(support[0, 0], support[-1, 1], epochs, place)
+        return (lambda: text), extent
 
     # How it looks. Each part draws its lines and moves on.
 
@@ -284,20 +291,20 @@ class Inspector(ImguiWindow):
         Every view has them in this order, with a line between two that are not empty. The
         first has `begun` if a part of it is drawn already.
         """
-        drawn = False
-        for k, parts in enumerate(groups):
+        drawn = False  # whether the next group needs a line above it
+        for parts in groups:
             start = self.at
-            self.at += 11 * drawn
+            if drawn:
+                self.at += 11
             top = self.at
             for part in parts:
                 part(view)
-            if self.at == top:
+            empty = self.at == top
+            if empty:
                 self.at = start
-                drawn |= begun and k == 0
-                continue
-            if drawn:
+            elif drawn:
                 self.w.line(self.left, start - 9, self.right - self.left)
-            drawn = True
+            drawn = drawn or begun or not empty
 
     def _panel(self, view):
         # A trace that only lies over other plots has their range.
@@ -333,7 +340,9 @@ class Inspector(ImguiWindow):
         elif view.track.shares:
             names = ["Image", "Traces"]
         else:
-            names = ["Traces", "Image", *["Path"] * (len(view.track.state_columns) > 1)]
+            names = ["Traces", "Image"]
+            if len(view.track.state_columns) > 1:
+                names.append("Path")
         if view.view_type not in names:  # chosen from Python
             names.append(view.view_type)
         left, y, width = self.left, self.at, self.right - self.left
@@ -366,9 +375,9 @@ class Inspector(ImguiWindow):
             view, rule = view.host, view.host.chosen
             by = view.follows(view.look, rule)
         single = by == ONE
-        opened = pickers.opened(*(("color", view.name, None) if single else ("map", view.name)))
         clicked, hot = w.target("Color", "color", x, y, button)
-        hot = hot or opened
+        key = ("color", view.name, None) if single else ("map", view.name)
+        hot = hot or pickers.opened(*key)
         w.face(x, y, button, hot)
         strip = button - 16
         if len(sources) < 2:
@@ -421,7 +430,7 @@ class Inspector(ImguiWindow):
                 "range",
                 text if known else "auto",
                 half,
-                lambda held, pixels: held * math.exp(-pixels * known / 90),
+                lambda held, pixels: held * math.exp(-pixels / 90) if known else held,
                 x,
                 y,
                 width,
@@ -432,7 +441,7 @@ class Inspector(ImguiWindow):
             elif changed and new > 0:
                 viewer.set_scale(view.name, limits=(scale.center - new, scale.center + new))
         else:
-            changed, new = w.ends("range", ends, x, y, width, own=own, known=known)
+            changed, new = w.knobs("range", ends, x, y, width, own=own, known=known)
             if changed and new is None:
                 view.free_range()
             elif changed:
@@ -486,7 +495,9 @@ class Inspector(ImguiWindow):
         middles = (np.arange(48) + 0.5) / 48  # of the steps of the strip
         colors = paint.at(limits[0] + (limits[1] - limits[0]) * middles)
         w.strip([u32(color) for color in colors], left, y + 11, room, 4)
-        new = w.spread("Range", "spread", counts, ends, limits, x, y, width, handles=not turns)
+        new = w.histogram(
+            "Range", "spread", counts, ends, limits, x, y, width, handles=not turns
+        )
         if new != limits:
             self.viewer._set_rule(view, rule.with_limits(VALUE, new))
         texts = [within(value, ends[1] - ends[0]) for value in limits]
@@ -560,19 +571,19 @@ class Inspector(ImguiWindow):
             apply(trail=None)
         elif changed and new >= 0:
             apply(trail=min(new, longest))
-        reference = reader.reference
+        reference, support = reader.reference, reader.support
         whole = "The whole recording"
 
         def behind():
-            choose = partial(partial, apply)
-            yield Item("Nothing", choose(reference=None), reference is None)
-            yield Item(whole, choose(reference=reader.support), reference is reader.support)
-            yield Item("What is in view now", choose(reference=viewer._window.interval()))
+            yield Item("Nothing", partial(apply, reference=None), reference is None)
+            yield Item(whole, partial(apply, reference=support), reference is support)
+            in_view = partial(apply, reference=viewer._window.interval())
+            yield Item("What is in view now", in_view)
             for track in viewer.intervals:
                 on = reference is track.source
-                yield Item(track.name, choose(reference=track.source), on, "intervals")
+                yield Item(track.name, partial(apply, reference=track.source), on, "intervals")
 
-        known = {id(None): "Nothing", id(reader.support): whole}
+        known = {id(None): "Nothing", id(support): whole}
         known |= {id(track.source): track.name for track in viewer.intervals}
         if id(reference) not in known:
             ends = [*reference.start[:1], *reference.end[-1:]]
@@ -623,11 +634,11 @@ class Inspector(ImguiWindow):
         apart = bool(groups) and groups.separate
 
         def items():
-            choose = partial(partial, viewer.group_intervals, view.name, named=view.named)
-            yield Item("None", choose(None), now is None)
+            group = partial(viewer.group_intervals, view.name, named=view.named)
+            yield Item("None", partial(group, None), now is None)
             for name in names:
                 hint = counted(len(view.fields[name].groups[1]), "label")
-                yield Item(name, choose(name, separate=apart), name == now, hint)
+                yield Item(name, partial(group, name, separate=apart), name == now, hint)
 
         self._drop(view, now or "None", "labels", items, *self._row("Labels"))
         if groups and self._in_rows(view):
@@ -649,41 +660,45 @@ class Inspector(ImguiWindow):
         bars = self._lengths[view.name]
         if bars is None:
             return
-        counts, ends, wide = bars
+        counts, ends, log = bars
         everything = 0.0, math.inf
-        now = shortest, longest = track.lengths or everything
+        now = track.lengths or everything
         limits = tuple(
-            _clip(math.log10(max(value, 1e-9)) if wide else value, *ends) for value in now
+            _clip(math.log10(max(value, 1e-9)) if log else value, *ends) for value in now
         )
 
         def rounded(length):
             """With as many digits as the pointer can tell apart."""
-            return float(f"{length:.3g}" if wide else within(length, ends[1] - ends[0]))
+            return float(f"{length:.3g}" if log else within(length, ends[1] - ends[0]))
 
         self.at += 6
         x, y, width = self._row("Length", 50)
         w.rect(x, y + 9, width, 4, self.ui.colors.surface, 0)
-        new = w.spread("Length", "lengths", counts, ends, limits, x, y, width)
+        new = w.histogram("Length", "lengths", counts, ends, limits, x, y, width)
         if new is None:
             viewer.show_lengths(view.name)
         elif new != limits:
             chosen = list(now)
             for k, value in enumerate(new):
+                if value == limits[k]:
+                    continue  # what was not dragged stays exactly as it is
                 if value == ends[k]:
                     # It stands for everything beyond it, such as a few very long ones.
-                    length = everything[k]
+                    chosen[k] = everything[k]
                 else:
-                    length = rounded(10**value if wide else value)
-                if value != limits[k]:  # what was not dragged stays exactly as it is
-                    chosen[k] = length
+                    chosen[k] = rounded(10**value if log else value)
             viewer.show_lengths(view.name, *chosen)
         if track.lengths is None:
             text, ink = "any length", self.ui.colors.text
         else:
-            low, high = (grouped(float(f"{length:.6g}")) for length in now)
-            text = f"{low} to {high} s"
-            if not shortest or longest == math.inf:
-                text = f"from {low} s" if shortest else f"up to {high} s"
+            shortest, longest = track.lengths  # a drag may just have changed them
+            low, high = (grouped(float(f"{length:.6g}")) for length in track.lengths)
+            if not shortest:
+                text = f"up to {high} s"
+            elif longest == math.inf:
+                text = f"from {low} s"
+            else:
+                text = f"{low} to {high} s"
             ink = self.ui.colors.bright
         w.middle(x, y + 27, width, text, ink)
 
@@ -696,10 +711,10 @@ class Inspector(ImguiWindow):
             x, y, width = self._row("Sort")
 
             def items():
-                sort = partial(partial, view.sort_by)
-                yield Item("As given", sort(None, None, view.scaled), view.sort_field is None)
+                given = partial(view.sort_by, None, None, view.scaled)
+                yield Item("As given", given, view.sort_field is None)
                 for name, field in fields.items():
-                    choose = sort(name, view.descending, view.scaled)
+                    choose = partial(view.sort_by, name, view.descending, view.scaled)
                     yield Item(name, choose, name == view.sort_field, field.summary)
 
             room = width - 31 * (1 + scales)
@@ -720,7 +735,8 @@ class Inspector(ImguiWindow):
             arrow, tip = facts.arrow(down), "Turn the order around"
             if w.icon(arrow, tip, "turn", right - 13, y, ink=ink, size=10):
                 usual = view.axis is not None  # a scale begins with the highest
-                view.sort_by(view.sort_field, None if down != usual else not down, view.scaled)
+                turned = not down if down == usual else None  # which leaves it to viz again
+                view.sort_by(view.sort_field, turned, view.scaled)
         if view.heatmap and view.scale_option is not None:
             place, texts = self._row("Rows"), ("In order", "On a scale")
             chosen = w.choice("placed", texts, int(view.graded), *place)
@@ -861,7 +877,7 @@ class Inspector(ImguiWindow):
             indent, place = 18, (groups.name, k)
             color, alpha = swatches[k], 1.0 if shown else 0.35
             self.ui.pickers.swatch(view, name, f"label{k}", left, y, color, place, alpha)
-        start = left + indent - (6 if not indent else 0)
+        start = left + indent if indent else left - 6
         clicked, hot = w.target(name, f"show{k}", start, y, right + 6 - start)
         if hot:
             w.rect(start, y - 12, right + 6 - start, 24, colors.hover)
@@ -913,11 +929,17 @@ class Inspector(ImguiWindow):
         w, viewer, link = self.w, self.viewer, view.link
         if len(link.shanks) > 1:
             x, y, width = self._row("Shanks")
-            step = min(34, width / len(link.shanks))
+            # Each is as wide as the longest name. Those that do not fit go to further lines.
+            longest = max(w.width(str(key), bold=True) for key in link.shanks)
+            step = min(width, max(longest + 11, min(34, width / len(link.shanks))))
+            across = int(width / step + 1e-6)
             for k, (key, sites) in enumerate(link.shanks.items()):
+                down, right = divmod(k, across)
+                place = x + right * step, y + down * 28
                 on = bool(link.selected[sites].any())
-                if w.button(str(key), f"shank{k}", x + k * step, y, step - 3, on=on):
+                if w.button(str(key), f"shank{k}", *place, step - 3, on=on):
                     self.ui.keep_shank(view, key, more=True)
+            self.at += (len(link.shanks) - 1) // across * 28
         if link.frames:
             x, y, width = self._row("Every")
             now = STEPS.index(link.step) if link.step in STEPS else -1
@@ -972,7 +994,8 @@ class Inspector(ImguiWindow):
         w, colors, viewer, owner = self.w, self.ui.colors, self.viewer, layer.owner
         x, y, width = self._row(word)
         right = x + width
-        if layer.color is not None:
+        # An input that is an image in its own view has only the colors of that to choose.
+        if layer.color is not None and owner.look == "rows":
             role = f"layer {layer.name}"
             self.ui.pickers.swatch(owner, owner.name, role, x, y, layer.color)
         else:

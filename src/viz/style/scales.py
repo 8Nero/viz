@@ -9,14 +9,20 @@ import numpy as np
 TURNS = {"rad": math.tau, "radians": math.tau, "deg": 360.0, "degrees": 360.0, "°": 360.0}
 
 
+def _order(value):
+    """The power of ten that a number begins with, or 0 for zero and what is not finite."""
+    return math.floor(math.log10(abs(value))) if value and math.isfinite(value) else 0
+
+
 def nice_distance(limit):
     """Largest multiple of a power of ten that fits, using factors of 1, 2 or 5."""
-    base = 10.0 ** math.floor(math.log10(limit))
+    base = 10.0 ** _order(limit)
     return max(k * base for k in (1, 2, 5) if k * base <= limit * (1 + 1e-12))
 
 
 def tick_step(span, pixels, separation):
     """The smallest round step that is at least `separation` pixels wide."""
+    # The most steps per unit that fit, as a round number. One divided by it is round as well.
     return 1 / nice_distance(pixels / (separation * span))
 
 
@@ -27,10 +33,9 @@ def multiples(step, low, high):
 
 def tick_label(value, step):
     """A multiple of a step, as finely as this tells it from the next one."""
-    label = f"{value:.{max(0, -math.floor(math.log10(step)))}f}"
+    label = f"{value:.{max(0, -_order(step))}f}"
     if len(label) > 12 and value:
-        precision = max(0, math.floor(math.log10(abs(value))) - math.floor(math.log10(step)))
-        shorter = f"{value:.{precision}e}"
+        shorter = f"{value:.{max(0, _order(value) - _order(step))}e}"
         if len(shorter) < len(label):
             label = shorter
     return label
@@ -160,9 +165,11 @@ def within(value, span):
     """A value with the decimals that tell hundredths of a span apart."""
     if span == 0:
         return number(value)
-    if not 1e-4 <= span < 1e7:
-        return f"{value:.3g}"
-    return f"{value:z.{max(0, 2 - math.floor(math.log10(span)))}f}"
+    if 1e-4 <= span < 1e7:
+        return f"{value:z.{max(0, 2 - _order(span))}f}"
+    # Three digits, and more for one that is much larger than the span, such as a membrane
+    # potential in volts, but none that only show how a computer rounds.
+    return f"{value:z.{min(12, 3 + max(0, _order(value) - _order(span)))}g}"
 
 
 def short_names(labels):
@@ -177,16 +184,6 @@ def short_names(labels):
     return [within(value, 10 * steps.min()) for value in values]
 
 
-def duration(seconds):
-    """A span of time in the largest of s, ms and µs that keeps its number at least one."""
-    if seconds >= 1000:  # six digits would drop the milliseconds
-        return f"{round(seconds, 3):.12g} s"
-    for unit, size in (("s", 1.0), ("ms", 1e-3)):
-        if seconds >= size * (1 - 1e-9):
-            return f"{seconds / size:g} {unit}"
-    return f"{seconds / 1e-6:g} µs"
-
-
 def decimals(resolution):
     """Digits after the point that tell apart times a resolution in seconds from each other."""
     return min(6, max(0, math.ceil(-math.log10(resolution))))
@@ -194,22 +191,26 @@ def decimals(resolution):
 
 def lasting(seconds):
     """How long an interval is, with two decimals or as many as leave a short one two digits."""
-    digits = max(2, 1 - math.floor(math.log10(seconds))) if seconds > 0 else 2
+    digits = max(2, 1 - _order(seconds))
     return f"{seconds:.{digits}f} s"
 
 
 def visible_time(span):
-    """Three digits for the bar, in minutes from 2 min and in hours from 2 h."""
+    """Three digits for the bar, in hours from 2 h, in minutes from 2 min, else in s, ms or µs."""
     span = float(f"{span:.3g}")
     for unit, size in (("h", 3600), ("min", 60)):
         if span >= 2 * size:
             return f"{float(f'{span / size:.3g}'):g} {unit}"  # 1390 h, not 1.39e+03 h
-    return duration(span)
+    for unit, size in (("s", 1), ("ms", 1e-3)):
+        if span >= size:
+            return f"{span / size:g} {unit}"
+    return f"{span / 1e-6:g} µs"
 
 
 def bounded(value, held, low, high):
     """Keep a dragged number between two ends, or where it was if that is beyond them."""
-    return min(max(held, high), max(min(held, low), value))
+    low, high = min(held, low), max(held, high)
+    return min(high, max(low, value))
 
 
 def increasing(limits):
@@ -235,7 +236,7 @@ class TraceScale:
     axis: Axis | None = None  # of the image below a line, whose rows it crosses
     known: bool = False  # whether a value or the user has given the range
     given: bool = False  # whether it holds, also against a fit that waits for its samples
-    _rows: list = field(default_factory=list)
+    _rows: list = field(default_factory=list)  # one scale per loaded column if independent
 
     @property
     def spacing(self):
@@ -243,7 +244,7 @@ class TraceScale:
 
     def include(self, low, high, stacked):
         """Grow only when needed. Stacks share a zero baseline and one gain."""
-        if low > high or (self.locked and self.known):
+        if low > high or (self.locked and self.known):  # inf and -inf without any value
             return
         self.known = True
         if stacked:
@@ -253,10 +254,12 @@ class TraceScale:
                 self.span = 2.2 * peak
         else:
             if self.span:
-                bottom, top = self.center - self.span / 2, self.center + self.span / 2
-                if bottom <= low and high <= top:
+                half = self.span / 2
+                if self.center - half <= low and high <= self.center + half:
                     return
-                low, high = min(low, bottom), max(high, top)
+                # Leave out the margins of the last fit, or they add up while a signal drifts.
+                half /= 1.1
+                low, high = min(low, self.center - half), max(high, self.center + half)
             self.center = (low + high) / 2
             self.span = 1.1 * (high - low)
 
@@ -286,9 +289,9 @@ class TraceScale:
             _rows=[rows.get(i) or TraceScale() for i in sorted(after)] if rows else [],
         )
 
-    def row(self, source_index):
-        """Independent ranges follow source IDs when the display order changes."""
-        return self._rows[source_index] if self._rows else self
+    def row(self, loaded):
+        """The scale of a column of the loaded data, wherever its row is on show."""
+        return self._rows[loaded] if self._rows else self
 
     def screen_y(self, value, midpoint, row_height):
         """Position a stored value using the same transform as the line vertices."""
@@ -319,17 +322,20 @@ class TraceScale:
             low = min(float(low.min()) for low, _ in extents)
             self.include(low, max(float(high.max()) for _, high in extents), stacked)
 
-    def project(self, data, order):
-        """Put the vertices of a shared trace, which stay as they are, into the rows."""
+    def project(self, data, loaded):
+        """Put the vertices of a shared trace, which stay as they are, into the rows.
+
+        `loaded` is the column of the data that each row shows, from the top.
+        """
         xy = np.empty((len(data), data.shape[1] + 1, 2), dtype=np.float32)
         xy[:, -1] = np.nan
-        xy[:, :-1, 0] = data[order, :, 0]
+        xy[:, :-1, 0] = data[loaded, :, 0]
         # A midpoint can fall between adjacent float32 values. Center in
         # float64 on the copy made by indexing, then pack the result for the GPU.
-        y = data[order, :, 1].astype(np.float64, copy=False)
+        y = data[loaded, :, 1].astype(np.float64, copy=False)
         if self.independent:
-            y -= np.array([self.row(i).center for i in order])[:, None]
-            y /= np.array([self.row(i).spacing for i in order])[:, None]
+            y -= np.array([self.row(i).center for i in loaded])[:, None]
+            y /= np.array([self.row(i).spacing for i in loaded])[:, None]
         else:
             y -= self.center
             y /= self.spacing

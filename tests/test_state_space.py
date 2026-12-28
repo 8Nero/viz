@@ -76,7 +76,7 @@ def test_switching_preserves_time_trace_settings_and_band_placement(features):
         assert a.state.current == (3, -3, 3)
         assert not a.state.reference.visible
         assert a.subplot.viewport.rect[0] < b.subplot.viewport.rect[0]
-        with pytest.raises(ValueError, match="time panel"):
+        with pytest.raises(ValueError, match="time view"):
             v.add_layer("a", source="epochs")
         with pytest.raises(ValueError, match="column"):
             v.set_state_space("a", 0, "third")
@@ -599,6 +599,36 @@ def test_a_path_takes_its_colors_from_the_time_or_from_a_slower_trace(spiral, wi
         assert state.graphic.visible and (colors(state) == rgba([v.palette.trace])).all()
 
 
+def test_the_key_of_a_path_by_time_ends_with_the_newest_point(spiral, monkeypatch):
+    tips = []
+    monkeypatch.setattr(imgui, "set_tooltip", tips.append)
+    with open_viewer({"path": spiral}, center=50, span=16) as v:
+        v.set_state_space("path", "x", "y")
+        v.set_color("path", by="time")
+        draw(v)
+        state = v.views["path"].state
+        np.testing.assert_allclose(colors(state)[-1], state.paint.map.table[-1])
+        assert state.data.times[-1] == 58 > v.time  # not the point of now
+        left, top, *_ = v.views["path"].subplot.viewport.rect
+        for x in range(40, 120, 10):  # over the name and the key
+            point(v, left + x, top + 17)
+        assert any("from the oldest point to the newest\n" in tip for tip in tips)
+
+
+def test_a_choice_that_is_taken_back_at_once_leaves_no_path_in_old_colors(spiral):
+    objects = {"one": spiral, "same": spiral, "speed": nap.Tsd(t=spiral.t, d=spiral.t)}
+    with open_viewer(objects, center=50, span=16) as v:
+        for name in "one", "same":
+            v.set_state_space(name, "x", "y")
+        v.set_color("one", by="time")
+        draw(v)
+        v.set_color("one", by="speed")
+        v.set_color("one", by="time", cmap="plasma")  # before the speeds have loaded
+        draw(v)
+        state = v.views["one"].state
+        np.testing.assert_array_equal(colors(state), state.paint.at(state.data.ages))
+
+
 @pytest.mark.parametrize("pick", ["One color", None])
 def test_a_path_that_had_many_colors_is_whole_in_a_wider_window(spiral, widgets, pick):
     with open_viewer({"path": spiral}, center=50, span=2) as v:
@@ -637,6 +667,17 @@ def test_a_path_is_drawn_where_the_trace_behind_its_colors_has_no_values(spiral)
         v.seek(70)
         draw(v)
         assert state.paint.limits == (68, 72)
+
+
+def test_a_path_follows_a_trace_as_it_is_drawn(spiral):
+    block = nap.Tsd(t=[0, 40], d=[1, 2], time_support=spiral.time_support)
+    with open_viewer({"path": spiral, "block": block}, center=30, span=4) as v:
+        v.set_state_space("path", "x", "y")
+        v.set_color("path", by="block")
+        for shape, value in ("line", 2), ("steps", 1), ("dots", 2):
+            v.set_marks("block", shape=shape)
+            draw(v)
+            assert np.unique(v.views["path"].state.data.shade) == value
 
 
 def test_infinite_values_do_not_stretch_the_colors_of_a_path(spiral):
@@ -686,6 +727,40 @@ def test_the_pointer_finds_the_exact_sample_in_a_long_session(columns):
             state._choose(np.array([0.3, -1, -1]), np.array([1.2, -0.8, -0.8]))
             spots = state.on_screen(places[alone])
             assert [state.hover_at(*spot).time for spot in spots] == alone.tolist()
+
+
+@pytest.mark.parametrize("columns", ["xy", "xyz"])
+@pytest.mark.parametrize(
+    "size, place", [(60, (512_345.6, 5_248_321.7, 2_100.3)), (6e-4, (8.541234, 47.376543, 2))]
+)
+def test_a_small_path_far_from_zero_looks_like_one_near_it_and_tells_its_values(
+    size, place, columns
+):
+    """Such as a flight around a tree in meters on a map or in degrees."""
+    t = np.arange(0, 60, 0.1)
+    flight = size * np.column_stack((np.cos(t / 9), np.sin(t / 5), np.sin(t / 7)))
+    pictures = []
+    for start in (0, 0, 0), place:
+        path = nap.TsdFrame(t=t, d=start + flight, columns=["x", "y", "z"])
+        units = nap.TsGroup({0: nap.Ts(t[7::50])})
+        with open_viewer({"path": path, "units": units}, center=20, span=30) as v:
+            v.set_state_space("path", *columns, reference=path.time_support)
+            strike(v, "ArrowDown")  # a unit, whose spikes lie on the path
+            draw(v)
+            state = v.views["path"].state
+            shown = state.reference, state.graphic, state.samples, state.spikes, state.marker
+            assert all(graphic.visible for graphic in shown)
+            pictures.append(v.figure.export_numpy().astype(int))
+            sample = path.d[200, : len(columns)]
+            assert state.hover_at(*state.on_screen([sample])[0]).cell == tuple(sample)
+            if len(columns) == 3:  # also closer up, where the walls cut
+                state.zoom(4, state.on_screen([state.current[1:]])[0])
+                draw(v)
+                pictures.append(v.figure.export_numpy().astype(int))
+    half = len(pictures) // 2
+    differ = abs(np.subtract(pictures[:half], pictures[half:])).max(axis=-1) >= 10
+    # Where the walls of a box cut or dots touch, a few single pixels can round differently.
+    assert differ.sum() <= (0 if len(columns) == 2 else 30)
 
 
 def test_the_spikes_of_a_selected_unit_lie_on_the_path_in_its_color():

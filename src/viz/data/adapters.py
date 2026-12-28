@@ -97,13 +97,15 @@ class StateData:
 def _ends(values):
     """The lowest and the highest finite value, or None."""
     known = values[np.isfinite(values)]
-    return (known.min(), known.max()) if known.size else None
+    # As floats, because the difference of two int16 can be too large for another one.
+    return (float(known.min()), float(known.max())) if known.size else None
 
 
-def values_at(trace, times, read=None):
+def values_at(trace, times, read=None, *, stepped=False):
     """The nearest sample in the same epoch at each time, or NaN where the trace has a gap.
 
-    `read` takes rows and returns their values, such as a pair of columns.
+    For steps it is the one that is held there. `read` takes rows and returns their values, such
+    as a pair of columns.
     """
     if not len(trace) or not len(trace.time_support):  # one sample alone has no support
         return np.full(len(times), np.nan)
@@ -111,12 +113,14 @@ def values_at(trace, times, read=None):
     # The nearest sample can lie outside, on either side.
     rows = slice(max(0, rows.start - 1), rows.stop + 1)
     t = trace.t[rows]
-    i = t.searchsorted(times)
+    i = t.searchsorted(times, side="right" if stepped else "left")
     left, right = (i - 1).clip(min=0), i.clip(max=len(t) - 1)
     starts, ends = trace.time_support.start, trace.time_support.end
+    # The epoch of each time, and that of each sample.
     epochs = starts.searchsorted(times, side="right") - 1
     own = starts.searchsorted(t, side="right") - 1
-    before, after = own[left] == epochs, own[right] == epochs
+    before = (i > 0) & (own[left] == epochs)
+    after = (own[right] == epochs) & (not stepped)
     closer = times - t[left] <= t[right] - times
     i = np.where(before & (closer | ~after), left, right)
     values = np.asarray(trace.d[rows] if read is None else read(rows)).astype(float)[i]
@@ -146,15 +150,15 @@ class PoseReader:
             raise ValueError("Pose needs matching <name>_x and <name>_y columns")
         self.frame = pose
         self.pairs = np.array([[columns[f"{p}_x"], columns[f"{p}_y"]] for p in parts])
-        indices = {name: i for i, name in enumerate(parts)}
+        numbers = {name: i for i, name in enumerate(parts)}
         edges = []
         for pair in connections:
             if not isinstance(pair, (tuple, list)) or len(pair) != 2:
                 raise ValueError("Each connection needs a pair of body part names")
             a, b = pair
-            if a not in indices or b not in indices or a == b:
+            if a not in numbers or b not in numbers or a == b:
                 raise ValueError(f"Expected two distinct pose parts, got {pair!r}")
-            edges.append((indices[a], indices[b]))
+            edges.append((numbers[a], numbers[b]))
         self.edges = np.asarray(edges, dtype=np.intp).reshape(-1, 2)
         self.parts = tuple(parts)
 
@@ -176,10 +180,10 @@ class PoseReader:
 class StateReader:
     """Two or three original TsdFrame columns, independent of trace order and bins.
 
-    Shade is the Tsd whose values color the path, or None.
+    Shade is the Tsd whose values color the path, or None. It can be drawn as steps.
     """
 
-    def __init__(self, track, *columns, trail=None, reference=None, shade=None):
+    def __init__(self, track, *columns, trail=None, reference=None, shade=None, stepped=False):
         frame = track.source
         if not isinstance(frame, nap.TsdFrame):
             raise TypeError("A path needs a TsdFrame")
@@ -198,8 +202,8 @@ class StateReader:
         self.columns = tuple(frame.columns[i] for i in self.indices)
         self.trail = None if trail is None else float(trail)
         self.reference = reference
-        self.shade = shade
-        shaded = None if shade is None else id(shade)
+        self.shade, self.stepped = shade, stepped
+        shaded = None if shade is None else (id(shade), stepped)
         trails = trail is not None  # up to the cursor
         settings = self.indices, self.trail, shaded
         self.read_key = ReadKey(id(frame), "state", settings, window=not trails, cursor=trails)
@@ -224,10 +228,10 @@ class StateReader:
             return None
         return StateReader(self.track, *self.columns)
 
-    def with_shade(self, shade):
+    def with_shade(self, shade, stepped):
         """The same path, with other values behind its colors."""
-        settings = {"trail": self.trail, "reference": self.reference, "shade": shade}
-        return StateReader(self.track, *self.columns, **settings)
+        settings = {"trail": self.trail, "reference": self.reference, "stepped": stepped}
+        return StateReader(self.track, *self.columns, shade=shade, **settings)
 
     def readers(self):
         reads = {self.read_key: self.read, self.point_key: self.read_point}
@@ -284,14 +288,13 @@ class StateReader:
         pairs = self._pairs(rows)
         valid = np.isfinite(pairs).all(axis=1)
         if not valid.any():
-            return StateData.from_points(np.float32(pairs[:0]), np.empty(0))
-        xy = pairs.astype(np.float32)
-        xy[~valid] = np.nan
+            return StateData.from_points(pairs[:0], np.empty(0))
+        xy = np.where(valid[:, None], pairs, np.nan)
         times = self.frame.t[rows]
         ages = (times - lo) / (hi - lo)
         shade = span = None
         if self.shade is not None:
-            shade = values_at(self.shade, times)
+            shade = values_at(self.shade, times, stepped=self.stepped)
             span = _ends(shade)
         breaks = support_breaks(times, self.support)
         if len(breaks):
@@ -308,15 +311,15 @@ class StateReader:
 
     def read_reference(self, window):
         """Read only the requested epochs, once for these columns."""
-        pieces, times = [np.empty((0, len(self.indices)))], [np.empty(0)]
+        nothing = np.empty((0, len(self.indices)), dtype=np.float32)
+        pieces, times = [nothing], [np.empty(0)]
         for start, end in self.reference.values:
             rows = self.frame.get_slice(start, end)
             pairs = self._pairs(rows)
             valid = np.isfinite(pairs).all(axis=1)
             pieces.append(pairs[valid])
             times.append(self.frame.t[rows][valid])
-        xy = np.concatenate(pieces, dtype=np.float32, casting="same_kind")
-        return StateData.from_points(xy, np.concatenate(times))
+        return StateData.from_points(np.concatenate(pieces), np.concatenate(times))
 
 
 @dataclass(frozen=True)
@@ -366,7 +369,7 @@ class Events:
 
     window: Window
     times: np.ndarray
-    xy: np.ndarray
+    xy: np.ndarray  # y is minus the source position of the unit, so the first lies on top
     drawn: np.ndarray | slice = slice(None)  # which of them get a tick
     crowd: np.ndarray | int = 1  # how many events each tick stands for
 
@@ -385,7 +388,7 @@ def _thin(times, y, window):
 
     They keep the order of the last events there, as where rows overlap the latest is on top.
     """
-    rows = 1 - int(y.min())
+    rows = 1 - int(y.min())  # y is minus the row
     cuts = np.r_[0, bin_starts(times, window.bin_edges()[1:-1]), len(times)]
     # Neither the events nor the rows of a block of columns take much memory.
     step = max(1, BLOCK_VALUES // max(rows, len(times) // len(cuts)))
@@ -394,6 +397,7 @@ def _thin(times, y, window):
         window.check()
         edges = cuts[i : i + step + 1]
         start, stop = edges[0], edges[-1]
+        # The cell of each event, numbered row by row within each column.
         cell = np.repeat(rows * np.arange(len(edges) - 1), np.diff(edges))
         cell -= y[start:stop].astype(np.intp)
         count = np.bincount(cell)
@@ -402,14 +406,14 @@ def _thin(times, y, window):
         # Of several values for one cell the last one stays.
         last[cell] = places
         first[cell[::-1]] = places[::-1]
-        cell = cell[np.sort(last[count > 0])]
-        drawn.append(start + first[cell])
-        crowd.append(count[cell])
+        filled = cell[np.sort(last[count > 0])]
+        drawn.append(start + first[filled])
+        crowd.append(count[filled])
     return np.concatenate(drawn), np.concatenate(crowd)
 
 
 def spike_window(group, window, indices=None):
-    """Use group.index for the rows and keep every visible event, including duplicates."""
+    """Every visible event, including duplicates, at minus the source position of its unit."""
     if isinstance(group, nap.Ts):
         times = group.t[group.get_slice(*window.bounds)]
         y = np.zeros(len(times))
@@ -436,14 +440,14 @@ def spike_window(group, window, indices=None):
 
 @dataclass(frozen=True)
 class Bands:
-    """Keep exact matches separate from pixel coverage and potential labels."""
+    """Keep the intervals themselves separate from the pixels that they cover."""
 
-    bounds: np.ndarray
-    labels: np.ndarray
+    bounds: np.ndarray  # local seconds, cut off at the window
+    wide: np.ndarray  # which of them can have room for a label
     window: Window
-    codes: np.ndarray | None
+    codes: np.ndarray | None  # of their labels
     first: int  # source position of the first visible interval, independent of its ID
-    paint: tuple
+    paint: tuple  # what `painted` returns while nothing is filtered out
 
     def painted(self, keep=None):
         """The rectangles of the intervals to keep, their codes and their positions.
@@ -518,9 +522,9 @@ def interval_window(epochs, window, *, codes=None):
     bounds = np.clip(epochs.values[first:stop], lo, hi) - window.center
     if codes is not None:
         codes = codes[first:stop]
-    labels = np.flatnonzero(bounds[:, 1] - bounds[:, 0] >= 2 * window.pixel)
+    wide = np.flatnonzero(bounds[:, 1] - bounds[:, 0] >= 2 * window.pixel)
     paint = _painted(bounds, codes, window)
-    return Bands(bounds, labels, window, codes, first, paint)
+    return Bands(bounds, wide, window, codes, first, paint)
 
 
 class IntervalGroups:
@@ -533,8 +537,8 @@ class IntervalGroups:
         self.field = field
         self.codes, self.names = field.groups
         self.shown = np.ones(len(self.names), dtype=bool)
-        self.counts = None  # of the intervals with each label
-        self.positions = np.arange(len(self.names))
+        self.counts = None  # of the intervals with each label and a length on show
+        self.positions = np.arange(len(self.names))  # row of each label among those on show
         self.n_visible = len(self.names)
         self.separate = False
 
@@ -582,6 +586,8 @@ class Track:
                     f"{name} holds complex samples. Pass np.abs(...) for the magnitude, "
                     "or a frame with the real part or the angle"
                 )
+            if np.dtype(obj.dtype).kind not in "biuf":  # Neo gives it as text
+                raise TypeError(f"{name} holds {obj.dtype} samples instead of numbers")
             self.labels = obj.columns if self.is_frame else [self.name]
             self.read = partial(read_trace, obj)
         elif self.is_group or isinstance(obj, nap.Ts):
@@ -591,7 +597,6 @@ class Track:
         elif isinstance(obj, nap.IntervalSet):
             self.kind = "intervals"
             self.labels = [self.name]
-            self.read = partial(interval_window, obj)
         else:
             raise TypeError(
                 f"{name} must be a Tsd, TsdFrame, Ts, TsGroup, IntervalSet or Video"
@@ -619,13 +624,24 @@ class Track:
         self.support = support.values  # one (start, end) row per epoch
         self.groups = self.lengths = self.visible = None
         if self.kind == "intervals":
-            self.group_intervals(self.usual_labels())
+            self.group_intervals(self.usual_labels())  # which also sets self.read
+        # All timestamps in order, those of a group merged. A subclass reads them from a file,
+        # which takes too long here.
+        self.times = None
+        if type(obj) is nap.TsGroup:
+            self.times = obj.to_tsd(np.zeros(len(obj))).t
+        elif self.kind != "intervals" and not self.is_group:
+            self.times = obj.t
         self.bounds = None
         if len(support):
             self.bounds = support.start[0], support.end[-1]
-        elif isinstance(obj, (nap.Ts, nap.Tsd, nap.TsdFrame)) and len(obj):
+        elif self.times is not None and len(self.times):
             # A single timestamp has no duration and hence no IntervalSet row.
-            self.bounds = obj.t[0], obj.t[-1]
+            self.bounds = self.times[0], self.times[-1]
+        # A NaN sorts last, and Pynapple keeps it whatever the support.
+        last = () if self.times is None else self.times[-1:]
+        if not np.isfinite([*(self.bounds or ()), *last]).all():
+            raise ValueError(f"{name} has a time that is NaN or infinite. Leave it out first")
 
     def column_indices(self, labels):
         """Resolve labels of columns or units before any sorting, selection or reduction."""
@@ -671,16 +687,13 @@ class Track:
 
     @cached_property
     def unit(self):
-        """Infer only a single unambiguous unit label for the full frame."""
-        names = set()
+        """The unit of the values, such as µV, if the metadata gives all columns the same one."""
+        units = set()
         for name in ("unit", "units"):
-            if name in self.fields:
-                names.update(self.fields[name].values)
-        if len(names) == 1:
-            value = names.pop()
-            if isinstance(value, str):
-                return value
-        return ""
+            if name in self.fields and self.fields[name].texts:  # they could be lists too
+                units.update(self.fields[name].values)
+        unit = units.pop() if len(units) == 1 else ""
+        return unit if isinstance(unit, str) else ""
 
     @cached_property
     def shares(self):
@@ -746,6 +759,7 @@ class Track:
             taken = self.support[:, 1] - starts
             masks.append((low <= taken) & (taken <= high))
         if groups is not None:
+            # The only mask so far is that of the lengths. A hidden label counts as well.
             codes = groups.codes[masks[0]] if masks else groups.codes
             groups.counts = np.bincount(codes, minlength=len(groups.names))
             if not groups.shown.all():
@@ -762,12 +776,12 @@ class Track:
         return self.visible is None or self.visible[row]
 
     def _epoch(self, t):
-        """Row of the support epoch that contains t, or None."""
+        """Row of the epoch, or of the interval on show, that contains t, or None."""
         i = row_at(self.support, t)
         return i if i is not None and self.interval_visible(i) else None
 
     def interval_at(self, t):
-        """Original bounds of the interval that contains t, or None."""
+        """Original bounds of the interval on show that contains t, or None."""
         i = self._epoch(t) if self.kind == "intervals" else None
         return None if i is None else tuple(self.support[i])
 
@@ -776,22 +790,26 @@ class Track:
         times = self.support[:, 0] if self.kind == "intervals" else self.source.t
         return int(times.searchsorted(t))
 
-    def nearest_sample(self, data, t):
+    def nearest_sample(self, data, t, stepped=False):
         """Time and values of the sample next to a time in view, or None in a gap.
 
-        Zoomed in between two samples it lies outside of the window.
+        For steps it is the one that is held there. Zoomed in between two samples it lies
+        outside of the window.
         """
         lo, hi = data.window.bounds
         if not lo <= t <= hi:
             return None
         times, values = data.near
-        i = nearest(times, self.support, t, 6 * data.window.pixel)
+        i = nearest(times, self.support, t, 6 * data.window.pixel, stepped)
         return None if i is None else (times[i], values[i])
 
-    def sample_at(self, data, t, row):
+    def sample_at(self, data, t, row, stepped=False):
         """The same for one row, or None if its value is missing."""
-        time, values = self.nearest_sample(data, t) or (t, None)
-        return None if values is None or not np.isfinite(values[row]) else (time, values[row])
+        sample = self.nearest_sample(data, t, stepped)
+        if sample is None:
+            return None
+        time, values = sample
+        return (time, values[row]) if np.isfinite(values[row]) else None
 
     def _event_times(self, row):
         if self.is_group:

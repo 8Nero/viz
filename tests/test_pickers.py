@@ -22,8 +22,11 @@ from tests._offscreen import (
     point,
     raster,
     refresh,
+    release,
     send,
+    start_typing,
     strike,
+    sweep,
     write,
 )
 from viz.data.adapters import StateReader
@@ -475,6 +478,22 @@ def test_reverse_and_the_limits_change_the_map_that_the_arrows_have_reached(widg
         assert panel.paint.map.name == "magma_r" and panel.paint.limits == (250, 500)
 
 
+def test_a_typed_limit_does_not_take_the_map_under_the_pointer(widgets):
+    with open_viewer({"units": raster()}, center=1, span=2) as v:
+        view = v.panels[0]
+        v.set_color("units", by="depth", cmap="viridis")
+        inspect(v, widgets, "units")
+        menu(v, widgets, "color")
+        other = widgets["magma"]
+        start_typing(v, widgets, "limit0", "100")
+        hover(v, other)
+        assert view.paint.map.name == "viridis"
+        strike(v, "Enter")
+        draw(v)
+        assert view.rules["rows"].maps == {"depth": "viridis"}
+        assert view.paint.limits == (100, 500)
+
+
 def test_the_maps_stay_in_place_while_one_of_them_shows_in_the_plot(widgets):
     signal = nap.TsdFrame(t=T, d=np.linspace(-1, 1, 36).reshape(12, 3))
     with open_viewer({"signal": signal}, center=1, span=2) as v:
@@ -534,6 +553,26 @@ def test_a_map_for_labels_drops_the_limits(widgets):
         v.theme = "light"
         draw(v)
         assert panel.paint.map.name == "tab10" and panel.preview is None
+
+
+def test_the_color_of_a_label_waits_while_a_map_goes_by_numbers(widgets):
+    with open_viewer({"units": raster(layer=[1, 2, 3] * 2)}, center=1, span=2) as v:
+        panel = v.panels[0]
+
+        def own_colors(name):
+            """The units with the color of the label or their own, once this map is chosen."""
+            menu(v, widgets, "color")
+            write(v, name)
+            strike(v, "Enter")
+            return np.flatnonzero((panel.paint.table == TOMATO).all(axis=1)).tolist()
+
+        v.set_color("units", {2: "tomato"}, by="layer")
+        inspect(v, widgets, "units")
+        assert own_colors("viridis") == []
+        v.set_color("units", {30: "tomato"})  # a unit can have a color of its own on any map
+        with pytest.raises(ValueError, match="number on a scale"):
+            v.set_color("units", {2: "tomato"}, by="layer")
+        assert own_colors("tab10") == [1, 3, 4]
 
 
 def test_auto_makes_whole_numbers_labels_again_whatever_their_limits(widgets):
@@ -631,6 +670,25 @@ def test_a_drag_over_the_colors_keeps_the_last_one_even_beside_them(widgets):
         x, y = middle(widgets["shades"])
         drag(v, y, x, x - 20, left - 30)
         np.testing.assert_allclose(rgba([panel.paint.color])[0], [1, 0, 0, 1], atol=0.02)
+
+
+def test_escape_lets_go_of_the_colors_and_keeps_the_old_one(widgets):
+    with open_viewer({"licks": nap.Ts(t=T)}, center=1, span=2) as v:
+        view = v.panels[0]
+        v.set_color("licks", "tomato")
+        color, rules = view.paint.color, dict(view.rules)
+        inspect(v, widgets, "licks")
+        menu(v, widgets, "color")
+        x, y = middle(widgets["shades"])
+        sweep(v, (x, y), (x + 20, y))
+        assert view.paint.color != color
+        strike(v, "Escape")
+        release(v, x + 20, y)
+        assert view.rules == rules and v.controls.pickers.open
+        strike(v, "Escape")
+        draw(v)
+        assert not v.controls.pickers.open and view.preview is None
+        assert view.paint.color == color
 
 
 def test_a_unit_keeps_its_own_color_whatever_else_changes(widgets):

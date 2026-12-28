@@ -32,19 +32,24 @@ flowchart TB
 
 ## Window reads and reuse
 
-The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. It resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs. [rows.py](https://github.com/8Nero/viz/blob/main/src/viz/views/rows.py) holds these mappings, with an example.
+The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. The selection resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs. [rows.py](https://github.com/8Nero/viz/blob/main/src/viz/views/rows.py) holds these mappings, with an example.
 
 The [viewer](https://github.com/8Nero/viz/blob/main/src/viz/viewer.py) snapshots the readers for visible layers. The [loader](https://github.com/8Nero/viz/blob/main/src/viz/data/loader.py) sends them to a single worker. Each result carries the window used to calculate its coordinates. The render thread applies results only to placements that still match the request. If an upload fails partway through, the viewer clears the partial plots, hides a video that has only part of its frame, and reads both again on the next seek.
 
-Placements with the same source and view settings share one result and keep separate graphics. Each read depends on the window, on the cursor or on both, and a result stays until what it depends on changes. So a cursor that moves in a still window reads only the frames, the current point and trail of a path, and the values of an image at the cursor. Reordering, resizing or recoloring loaded layers reuses the current window, and so does the inspector. Only a path reads again when its colors start or stop following another trace. Pointing uses the loaded samples. **←** and **→** search the loaded spikes of a unit first. If the next one lies beyond the window, the worker queries the original unit. A newer seek cancels the step.
+Placements with the same source and view settings share one result and keep separate graphics. A read depends on the window or on the cursor, and its result stays until that changes.
+
+- **Cursor.** When it moves in a still window, the worker reads only the frames, the current point and the trail of a path, and the values of an image at the cursor.
+- **Window.** It includes the width of the widest time plot in pixels. So every time plot reads again when the inspector opens or closes.
+- **Look.** Sorting, recoloring and resizing marks reuse the loaded window, and so does pointing. Only a path reads again when its colors start or stop following another trace, or when that trace turns to steps or back.
+- **Steps.** **←** and **→** search the loaded spikes of a unit first. If the next one lies beyond the window, the worker queries the original unit. A newer seek cancels the step.
 
 | View | Data read and retained |
 |---|---|
 | Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. The trace scale subtracts the fitted midpoint before packing float64 values into float32 vertices. |
 | Image and areas | Selected columns in source order. The worker reduces dense windows in blocks and keeps bin values and validity for inspection. Each placement updates one RGBA image, or one mesh of areas with a line between neighbors. |
-| Path | Two or three original columns, and the trace behind its colors. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. |
+| Path | Two or three original columns, and the trace behind its colors. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. A path that is small for its distance from zero, such as a flight in map coordinates, is drawn relative to its lowest values, because float32 is too coarse there. |
 | Events | Each visible train or the merged `TsGroup` slice, with original IDs and duplicate timestamps. When far more events are in view than fit side by side, only the first one of each unit in every quarter of a pixel gets a tick. Readings, jumps and counts use all events. |
-| Intervals | Overlapping epochs, including those that start before the window. Drawing merges subpixel coverage per label. A band shorter than a pixel is drawn a pixel wide, over the neighbors that it touches, and answers there. Any band answers up to 1.5 pixels beside it. Readings and navigation use the original bounds. |
+| Intervals | Overlapping epochs, including those that start before the window. Drawing merges subpixel coverage per label. A band shorter than a pixel is drawn a pixel wide, over the neighbors that it touches. The pointer finds it there, and any band up to 1.5 pixels beside it. Readings and navigation use the original bounds. |
 | Video | The last displayed frame and its optional pose. Each camera skips unchanged frames and leaves buffering to the decoder. |
 
 ## A path in 3D
@@ -61,14 +66,14 @@ Placements with the same source and view settings share one result and keep sepa
 
 Each camera opens one [asyncvideo](https://pypi.org/project/asyncvideo/) reader process on first use. The reader checks the frame count against the supplied timestamps. Within coverage, `t.searchsorted(time, side="right") - 1` selects the last frame at or before the cursor. Outside the first and last recorded timestamps the image is hidden.
 
-Version 0.1.2 has no decoder thread setting, so [video.py](https://github.com/8Nero/viz/blob/main/src/viz/data/video.py) enables multithreaded decoding when opening a movie. This helps large movies follow a drag and costs about 60 to 170 MB of extra memory per open movie, or several hundred MB for 4K.
+asyncvideo 0.1.2 has no decoder thread setting, so [video.py](https://github.com/8Nero/viz/blob/main/src/viz/data/video.py) enables multithreaded decoding when opening a movie. This helps large movies follow a drag and costs about 60 to 170 MB of extra memory per open movie, or several hundred MB for 4K.
 
 - **Play.** The worker requests changed frames together, then slices the time plots. If a previous frame is still decoding, the worker waits for the requested frame before advancing playback. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue.
-- **Scrub.** The plots move immediately, keeping loaded samples at their true times. A newer seek stops the worker from waiting for frames, and from reducing a window more than twice as long as the new one. Completed results still appear as you drag. Outside playback the signals of a seek never wait for a frame, and the first window appears before the movies open.
-- **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`.
-- **Errors.** A failed source does not stop the others. The next seek or pause tries it once more. Playback does so after a second, or after ten times as long as the failed attempt took if that is longer. A movie that is damaged or has the wrong number of frames is not opened again. viz logs the first failure of a source and stays quiet until it works, while asyncvideo prints each frame that fails.
+- **Scrub.** The plots move immediately, keeping loaded samples at their true times. A newer seek stops the worker from waiting for frames, and from reducing a window more than twice as long as the new one. Completed results still appear as you drag. Outside playback nothing waits for a slow frame. The next draw asks for it again, so other views, other cameras and a new look get their turn in between. The first window appears before the movies open.
+- **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`. A late frame that is further from the cursor than the one on display, as after a pause, is not shown.
+- **Errors.** A failed source does not stop the others. A frame that has not come after 30 s counts as failed too. The next seek or pause tries it once more. Playback does so after a second, or after ten times as long as the failed attempt took if that is longer. A movie that is damaged or has the wrong number of frames is not opened again. viz logs the first failure of a source and stays quiet until it works, while asyncvideo prints each frame that fails.
 - **Rest.** fastplotlib redraws an ImGui figure on every tick. After one second with no input, playback or pending read, the figure drops from 60 to 20 frames per second. Any input restores the full rate, so the first frame after a rest can be up to 50 ms late. While the window is covered or the display sleeps, playback goes on without drawing.
-- **Close.** The worker releases every reader after any in-flight work exits. No decode or process join runs on the render thread.
+- **Close.** The worker releases every reader after any in-flight work exits. No decode or process join runs on the render thread. fastplotlib keeps a list of all graphics, so the figure deletes its own once nothing refers to the closed viewer any more. Then the garbage collector can free both.
 
 Videos with a limited range, such as those of IBL and DLC, use native YUV planes. The full-range head-direction video uses RGB conversion on the worker because fastplotlib 0.7 assumes limited range for YUV. See [recording preparation and timing](https://github.com/8Nero/viz/blob/main/tests/data/README.md#timing-and-provenance) for the video conversions and frame clocks.
 
@@ -87,4 +92,16 @@ On Linux without a GPU, `mesa-vulkan-drivers` brings an adapter that runs on the
 
 `uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
 
-For a desktop check, run `uv run --locked examples/quickstart.py`. Click the name **units** and rest the pointer on a few color maps. Drag a number and the border of the inspector. Drag **crossings** by its name above the raster and **speed** onto the raster. Open the session with **D**, click in its rows and drag the ruler. Check that pointing at a row shows its name and scale, that a sideways swipe moves the window with your fingers, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from its row in the session. Copy a selected unit with **Cmd C** and paste it into an editor. In `examples/flight.py` turn the path, zoom at a sample, turn again and click the name of an axis twice. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.
+For a desktop check, run `uv run --locked examples/quickstart.py`:
+
+1. Click the name **units**. Open the color maps at the right of **Color** and rest the pointer on a few.
+2. Drag a number and the border of the inspector.
+3. Drag **crossings** by its name above the raster and **speed** onto the raster.
+4. Open the session with **D**, click in its rows and drag the ruler.
+5. Point at a row. It shows its name and scale.
+6. Swipe sideways. The window moves with your fingers. Zoom, and the time under the pointer stays fixed.
+7. Hide a view with **×** and bring it back from its row in the session.
+8. Copy a selected unit with **Cmd C** and paste it into an editor.
+9. In `examples/flight.py` turn the path, zoom at a sample, turn again and click the name of an axis twice.
+
+With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.

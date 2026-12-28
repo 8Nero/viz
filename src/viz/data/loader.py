@@ -2,6 +2,7 @@
 
 import logging
 from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import wait as wait_for
 from dataclasses import dataclass, replace
 from threading import Event
 from time import perf_counter
@@ -34,12 +35,12 @@ class EventLookup:
     future: Future
 
 
-def _read(requests, decoders, indices, window, cancelled, wait):
+def _read(requests, decoders, indices, window, cancelled, playing):
     """Start all cameras before slicing signals. Only this worker waits for I/O.
 
-    A newer seek stops the wait for frames but keeps everything already done:
+    Playback waits for its frames. A newer seek stops that but keeps everything already done:
     the signals and any frame that has arrived are still drawn at their true times.
-    Outside playback the signals never wait for a frame; it arrives with a later read.
+    Otherwise a slow frame holds up nothing and arrives with a later read.
     A source that fails is reported by itself, so everything else still arrives.
     """
     failures = {}  # message, seconds that the attempt took, and traceback
@@ -57,7 +58,11 @@ def _read(requests, decoders, indices, window, cancelled, wait):
     for name, index in indices.items():
         attempt(name, decoders[name].want, index)
     data = {key: attempt(key, read, window) for key, read in requests.items()}
-    frames = {name: attempt(name, decoders[name].take, cancelled, wait) for name in indices}
+    if not playing and not requests:
+        # Most frames take only a moment, so those of all cameras still arrive together.
+        futures = [decoders[name].inflight[1] for name in indices if decoders[name].inflight]
+        wait_for(futures, timeout=0.03)
+    frames = {name: attempt(name, decoders[name].take, cancelled, playing) for name in indices}
     data = {key: result for key, result in data.items() if key not in failures}
     frames = {name: taken for name, taken in frames.items() if taken is not None}
     return WindowResult(window, data, frames, failures)
@@ -83,8 +88,9 @@ class WindowLoader:
         self.requested = 0.0
         self.cancelled = Event()
         self.reading = set()
-        self._navigation = None
-        # Keep each failure visible until a successful retry. Zero means try now.
+        self._lookup = None
+        # The message of each source that failed and the time of its next try, or 0 for now.
+        # They stay visible until a try succeeds.
         self.failures = {}
         self._logged = set()
 
@@ -101,27 +107,27 @@ class WindowLoader:
         self.cancelled.set()
         if self.pending is not None and span is not None and self.target.span > 2 * span:
             self.target.abandoned.set()
-        if self._navigation is not None:
-            self._navigation.future.cancel()
-            self._navigation = None
+        if self._lookup is not None:
+            self._lookup.future.cancel()
+            self._lookup = None
 
-    def find_event(self, track, key, center, forward, row):
+    def find_event(self, track, key, time, forward, row):
         """Read the selected unit on the same worker as the window slices.
 
         A held key asks again before a slow lookup is done, which then goes on.
         """
-        asked, last = (track.name, key, row, (center, forward)), self._navigation
+        asked, last = (track.name, key, row, (time, forward)), self._lookup
         if last is not None and (last.name, last.key, last.row, last.start) == asked:
             return
         self.cancel()
-        future = self.worker.submit(track.neighbor, center, forward, row)
-        self._navigation = EventLookup(*asked, future)
+        future = self.worker.submit(track.neighbor, time, forward, row)
+        self._lookup = EventLookup(*asked, future)
 
     def poll_event(self):
         """Hand a completed lookup to the viewer once, unless a seek superseded it."""
-        lookup = self._navigation
+        lookup = self._lookup
         if lookup is not None and lookup.future.done():
-            self._navigation = None
+            self._lookup = None
             return lookup
         return None
 
@@ -142,7 +148,7 @@ class WindowLoader:
 
     @property
     def busy(self):
-        return self.pending is not None or self._navigation is not None
+        return self.pending is not None or self._lookup is not None
 
     @property
     def waiting(self):
@@ -188,13 +194,14 @@ class WindowLoader:
                 return None  # playback goes on, if only to find that it is over
             self._settle(target, {})
             return target
-        self.reading = requests.keys() | changed.keys()
+        reading = requests.keys() | changed.keys()
+        if (reading, target) != (self.reading, self.target):  # else a frame is still missing
+            self.requested = perf_counter()
+        self.reading = reading
         self.target = target = replace(target, abandoned=Event())
-        self.requested = perf_counter()
         self.cancelled = Event()
-        wait = clock.playing or not requests
         self.pending = self.worker.submit(
-            _read, requests, self.decoders, changed, target, self.cancelled, wait
+            _read, requests, self.decoders, changed, target, self.cancelled, clock.playing
         )
         return None
 
@@ -208,15 +215,18 @@ class WindowLoader:
         except Abandoned:
             return None
         self._settle(result.window, result.data)
+        self.reading -= result.data.keys() | result.frames.keys() | result.failures.keys()
         for source in result.data.keys() | result.frames.keys():
             self.failures.pop(source, None)
-        for source, (text, took, trace) in result.failures.items():
+        for source, (text, took, traceback) in result.failures.items():
             name = source_name(source)
             if name not in self._logged:  # once, until all its reads work
                 self._logged.add(name)
-                logger.error("Could not read %s\n%s", name, trace)
+                logger.error("Could not read %s\n%s", name, traceback)
             shortest, factor = REST
             until = perf_counter() + max(shortest, factor * took)
-            self.failures[source] = text, 0 if self.cancelled.is_set() else until
+            if self.cancelled.is_set():
+                until = 0  # a seek or a pause during the read asks for another try
+            self.failures[source] = text, until
         self._logged &= set(map(source_name, self.failures))
         return result

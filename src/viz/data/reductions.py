@@ -11,6 +11,7 @@ import pynapple as nap
 
 # Bound temporary buffers for reductions on long or disk-backed recordings.
 BLOCK_VALUES = 1 << 20
+CHUNK_VALUES = 1 << 26  # the same for a file whose chunks are larger than such a block
 
 
 class Abandoned(Exception):
@@ -38,9 +39,8 @@ class Window:
 
     @property
     def in_view(self):
-        """Whether the cursor is in the window."""
-        lo, hi = self.bounds
-        return lo <= self.time <= hi
+        """Whether the cursor is in the window. A zoom can round one at an edge to just outside."""
+        return abs(self.time - self.center) <= 0.501 * self.span
 
     def check(self):
         """Stop a long read as soon as nobody waits for it."""
@@ -193,11 +193,11 @@ def _vertices(t, values, support, window, reduced, turn):
     """Vertices as (channel, point, xy) in local seconds, with a gap between epochs.
 
     Return also where an angle is on its way through the turns, if these are the extremes of
-    each pixel.
+    each pixel: at the vertices and at all samples.
     """
     channels = values.shape[1]
     breaks = support_breaks(t, support)
-    rows = course = None
+    rows = course = paths = None
     if reduced:
         # Around the end of its numbers an angle has the lowest and the highest in every pixel.
         paths, picked = _through_turns(values, turn, window) if turn else (None, values)
@@ -226,11 +226,37 @@ def _vertices(t, values, support, window, reduced, turn):
     if len(breaks):
         xy = np.insert(xy, breaks, np.nan, axis=1)
         course = None if course is None else np.insert(course, breaks, np.nan, axis=1)
-    return xy, course
+    return xy, course, paths
+
+
+class Ranges:
+    """What each row of a window spans, from the lowest and the highest value in `extent`."""
+
+    @property
+    def low(self):
+        return float(self.extent[0].min())
+
+    @property
+    def high(self):
+        return float(self.extent[1].max())
+
+    @cached_property
+    def spans(self):
+        """For each row the range that tells how many decimals its values need.
+
+        Rows that are much alike share that of the middle one, so that their numbers look alike
+        too. A row far from it, such as a likelihood beside pixels, has its own.
+        """
+        low, high = self.extent
+        own = high - low
+        usual = np.median(own[own > 0]) if (own > 0).any() else 0.0
+        size = np.where(own == 0, abs(low), own)  # one that stays the same goes by its value
+        far = (size != 0) & ((5 * size < usual) | (size > 5 * usual))
+        return np.where(far, own, usual)
 
 
 @dataclass(frozen=True)
-class Trace:
+class Trace(Ranges):
     """Graphics and the original window slice for inspection without another read."""
 
     xy: np.ndarray
@@ -244,14 +270,6 @@ class Trace:
     ends: np.ndarray | None  # where the angles of each row start over
     course: np.ndarray | None  # reduced angles on their way through the turns, per vertex
     extent: tuple = ()  # the lowest and the highest value on the line of each row
-
-    @property
-    def low(self):
-        return float(self.extent[0].min())
-
-    @property
-    def high(self):
-        return float(self.extent[1].max())
 
     @cached_property
     def steps(self):
@@ -302,9 +320,50 @@ class Trace:
 
 def values_for(frame, rows, indices):
     """Select in source order, including on disk-backed arrays with sorted-index I/O."""
-    if indices is not None:
+    if indices is None:
+        return np.asarray(frame.d[rows])
+    first, last = indices[0], indices[-1]
+    if isinstance(frame.d, np.ndarray) or last - first >= 8 * len(indices):
         return np.asarray(frame.d[rows, list(indices)])
-    return np.asarray(frame.d[rows])
+    # HDF5 picks columns one by one, which takes much longer than reading all in between.
+    between = np.asarray(frame.d[rows, first : last + 1])
+    # A list in the brackets takes much longer. A pose reads a single row.
+    return between.take(np.subtract(indices, first), axis=-1)
+
+
+def _blocks(frame, rows, indices, window, whole=False):
+    """Read rows in blocks of (first row, values), for as long as somebody waits for them.
+
+    A compressed file decodes all of a chunk for any part of it, so each one is read once.
+    Only one with more than CHUNK_VALUES is divided, unless `whole` is true.
+    """
+    columns = len(indices) if indices is not None else math.prod(frame.shape[1:])
+    most = max(1, BLOCK_VALUES // columns)
+    chunks = getattr(frame.d, "chunks", None)
+    chunk = chunks[0] if chunks and isinstance(chunks[0], int) else 1  # Dask has tuples there
+    # As many whole chunks as fit in a block, or a larger one by itself.
+    step = max(chunk, most - most % chunk)
+    if not whole:
+        step = min(step, max(most, CHUNK_VALUES // columns))
+    for start in range(rows.start - rows.start % step, rows.stop, step):
+        window.check()
+        first = max(start, rows.start)
+        values = values_for(frame, slice(first, min(start + step, rows.stop)), indices)
+        for i in range(0, len(values), most):
+            window.check()
+            yield first + i, values[i : i + most]
+
+
+def _values_of(frame, rows, indices, window):
+    """All values of some rows. A newer seek can stop a long read from a file."""
+    if indices is None and isinstance(frame.d, np.ndarray):
+        return values_for(frame, rows, None)  # a view, which reads nothing yet
+    columns = frame.shape[1:] if indices is None else (len(indices),)
+    values = np.empty((rows.stop - rows.start, *columns), dtype=frame.dtype)
+    # They are all kept, so a large chunk takes no more memory than they do.
+    for first, block in _blocks(frame, rows, indices, window, whole=True):
+        values[first - rows.start :][: len(block)] = block
+    return values
 
 
 def adds_up(frame):
@@ -315,7 +374,7 @@ def adds_up(frame):
     follow if there is nothing else, as in a decoder that only ran during short events.
     """
     columns = len(frame.columns)
-    if frame.dtype.kind != "f" or columns < 2:
+    if np.dtype(frame.dtype).kind != "f" or columns < 2:
         return False
     # Shares that were saved with two or three decimals add up only roughly.
     most = min(0.1, max(0.02, 0.005 * columns)) + 1e-6
@@ -339,13 +398,17 @@ def row_at(bounds, t):
     return i if i >= 0 and t <= bounds[i, 1] else None
 
 
-def nearest(times, support, t, reach):
-    """Index of the time next to t in the same epoch, never across a gap, or None."""
+def nearest(times, support, t, reach, stepped=False):
+    """Index of the time next to t in the same epoch, never across a gap, or None.
+
+    A step holds the value that it begins with, so there it is the last time up to t.
+    """
     here = row_at(support, t)
     if here is None and len(support):
         return None
-    i = times.searchsorted(t)
-    near = [j for j in (i - 1, i) if 0 <= j < len(times) and row_at(support, times[j]) == here]
+    i = times.searchsorted(t, side="right" if stepped else "left")
+    beside = (i - 1,) if stepped and len(support) else (i - 1, i)
+    near = [j for j in beside if 0 <= j < len(times) and row_at(support, times[j]) == here]
     if not near:
         return None
     j = min(near, key=lambda j: abs(times[j] - t))
@@ -379,50 +442,64 @@ def _crossing(t, values, i, edge, support, window, turn, ends):
 
 
 def read_trace(frame, window, indices=None, turn=None):
+    """Every sample in the window, or the lowest and the highest of each pixel if they crowd."""
     lo, hi = window.bounds
-    sl = frame.get_slice(lo, hi)
+    rows = frame.get_slice(lo, hi)
     # One more sample on each side shows where the line enters and leaves the window.
-    start, stop = max(0, sl.start - 1), min(len(frame), sl.stop + 1)
+    start, stop = max(0, rows.start - 1), min(len(frame), rows.stop + 1)
     t = frame.t[start:stop]
-    values = values_for(frame, slice(start, stop), indices)
+    values = _values_of(frame, slice(start, stop), indices, window)
     if values.ndim == 1:
         values = values[:, None]
     support = frame.time_support
-    first, last = sl.start - start, sl.stop - start
+    inside = slice(rows.start - start, rows.stop - start)
     ends = _ends(values, turn) if turn else None
-    before = _crossing(t, values, first, lo, support, window, turn, ends)
-    after = _crossing(t, values, last, hi, support, window, turn, ends)
+    before = _crossing(t, values, inside.start, lo, support, window, turn, ends)
+    after = _crossing(t, values, inside.stop, hi, support, window, turn, ends)
     near = t, values
-    t, values = t[first:last], values[first:last]
+    t, values = t[inside], values[inside]
     reduced = len(t) > 2 * window.pixels  # one choice for the window, however short its epochs
-    xy, course = _vertices(t, values, support, window, reduced, turn)
+    xy, course, paths = _vertices(t, values, support, window, reduced, turn)
     dots = slice(bool(before), bool(before) + xy.shape[1])
     held = tuple((i, edge[1]) for i, edge in ((0, before), (-1, after)) if edge)
     if held:
-        xy = np.concatenate([*(before or ())[:1], xy, *(after or ())[:1]], axis=1)
+        parts = [before and before[0], xy, after and after[0]]
+        xy = np.concatenate([part for part in parts if part is not None], axis=1)
         if course is not None:
-            sides = (0, 0), (bool(before), bool(after))
-            course = np.pad(course, sides, constant_values=np.nan)
+            # From an edge to the next extreme an angle can go more than half a turn, but not to
+            # the sample beside it.
+            course = np.pad(course, ((0, 0), (bool(before), bool(after))))
+            if before:
+                course[:, 0] = paths[0] - _short_way(values[0] - xy[:, 0, 1], turn)
+            if after:
+                course[:, -1] = paths[-1] - _short_way(values[-1] - xy[:, -1, 1], turn)
     trace = Trace(xy, t, near, window, dots, held, reduced, turn, ends, course)
     return replace(trace, extent=trace.reach())
 
 
 @dataclass(frozen=True)
-class HeatmapData:
+class HeatmapData(Ranges):
     """Cells in session seconds. Only the texture coordinates are relative to the clock."""
 
     window: Window
     bounds: np.ndarray
     values: np.ndarray
     valid: np.ndarray
-    limits: tuple | None
+    extent: tuple  # the lowest and the highest value of each row, infinite ones for none
     origin: float  # center of texture column zero relative to the window center
     times: np.ndarray | None = None  # native sample times, absent for aggregates
     pixels: np.ndarray | None = None  # texture column to native cell, -1 in gaps
     edges: np.ndarray | None = None  # native values at both ends of the window, NaN if unknown
 
+    @property
+    def limits(self):
+        """The lowest and the highest value of all cells, or None if there is none."""
+        low, high = self.low, self.high
+        return (low, high) if low <= high else None
+
     def index_at(self, t):
         """The cell that covers a session time, or None."""
+        # As in bin_starts, 0.3 belongs to the cell that starts at 3 * 0.1.
         i = self.bounds[:, 0].searchsorted(np.nextafter(t, np.inf), side="right") - 1
         return i if i >= 0 and t <= self.bounds[i, 1] else None
 
@@ -437,7 +514,10 @@ def bin_starts(times, edges):
 
 
 def _native_cells(frame, window, first, stop):
-    """Use centered cells only when most time steps within epochs are regular and resolved."""
+    """Use centered cells only when most time steps within epochs are regular and resolved.
+
+    Return their samples, their bounds and how many more samples to read on each side, or None.
+    """
     if stop - first > window.pixels + 1:
         return None
     # Look beyond both edges. A cell can fill a zoomed-in window even when its timestamp is
@@ -449,6 +529,7 @@ def _native_cells(frame, window, first, stop):
     if len(support) > 1:
         # Never infer a period across support gaps.
         steps[np.asarray(support_breaks(times, support), dtype=int) - 1] = np.inf
+    # The steps between the samples in the window, and two more on each side.
     near = steps[max(0, first - start - 2) : stop - start + 1]
     # Samples with one timestamp share the cell of a single one.
     near = near[np.isfinite(near) & (near > 0)]
@@ -472,12 +553,13 @@ def _native_cells(frame, window, first, stop):
         epochs = support.start.searchsorted(times, side="right") - 1
         left = np.maximum(left, support.start[epochs])
         right = np.minimum(right, support.end[epochs])
+    # The cells from a up to b reach into the window.
     a = right.searchsorted(lo, side="right")
     b = left.searchsorted(hi)
     # A cell narrower than a pixel can fall between two pixels and disappear. Of three samples
     # with one timestamp the second has no width at all.
-    narrow = width[a:b][width[a:b] > 0]
-    if a >= b or narrow.min(initial=np.inf) + tolerance < window.pixel:
+    width = width[a:b]
+    if a >= b or width[width > 0].min(initial=np.inf) + tolerance < window.pixel:
         return None
     bounds = np.column_stack((left[a:b].clip(min=lo), right[a:b].clip(max=hi)))
     # One more sample where an edge of the window lies between two that belong together.
@@ -493,15 +575,12 @@ def _bin_values(frame, indices, edges, first, stop, statistic, window, turn):
     cuts[0], cuts[-1] = first, stop
     # The mean of angles has the direction of the sum of their vectors.
     circular = turn and statistic == "mean"
-    kind, lowest = np.complex128 if circular else np.float64, 0.0
+    kind = np.complex128 if circular else np.float64
+    lowest = 0.0  # angle of each column, or zero if none is negative
     sums = np.zeros((len(edges) - 1, channels), dtype=kind)
     counts = np.broadcast_to(np.diff(cuts)[:, None], sums.shape).copy()
-    step = max(1, BLOCK_VALUES // channels)
-    for start in range(first, stop, step):
-        window.check()
-        end = min(start + step, stop)
-        values = values_for(frame, slice(start, end), indices)
-        local = cuts.clip(start, end)
+    for start, values in _blocks(frame, slice(first, stop), indices, window):
+        local = cuts.clip(start, start + len(values))
         bins = np.flatnonzero(np.diff(local))
         starts = local[bins] - start
         finite = _finite_mask(values)
@@ -537,7 +616,15 @@ def read_now(frame, window, indices):
     return window.time, values_for(frame, slice(here, here + 1), indices)[0].astype(float)
 
 
+def _between(times, values, t):
+    """The values at a time on the line from one sample to the next."""
+    share = (t - times[0]) / (times[1] - times[0])
+    with np.errstate(invalid="ignore"):  # between two infinite samples
+        return values[0] + share * (values[1] - values[0])
+
+
 def read_heatmap(frame, window, indices, statistic, turn=None):
+    """A cell for each sample where they are regular and resolved, else one for each pixel."""
     lo, hi = window.bounds
     first = frame.t.searchsorted(lo)
     stop = frame.t.searchsorted(hi, side="right")
@@ -550,11 +637,10 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
         if statistic == "rms":
             values = np.abs(values)
         edges = np.full((2, values.shape[1]), np.nan)
-        for edge, more, bound, i in (0, before, lo, 0), (1, after, hi, len(times) - 2):
-            if more:
-                share = (bound - times[i]) / (times[i + 1] - times[i])
-                with np.errstate(invalid="ignore"):  # between two infinite samples
-                    edges[edge] = values[i] + share * (values[i + 1] - values[i])
+        if before:
+            edges[0] = _between(times[:2], values[:2], lo)
+        if after:
+            edges[1] = _between(times[-2:], values[-2:], hi)
         times, values = (a[before : len(a) - after] for a in (times, values))
         # Rasterize clipped cell edges at logical pixel centers. This keeps a
         # single fixed-size texture even across disjoint epochs and zoom levels.
@@ -571,13 +657,11 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
         origin = bins[0] - window.center + window.pixel / 2
         times = pixels = edges = None
     valid = np.isfinite(values)
-    limits = None
-    if valid.any():
-        limits = (
-            values.min(where=valid, initial=np.inf),
-            values.max(where=valid, initial=-np.inf),
-        )
-    return HeatmapData(window, bounds, values, valid, limits, origin, times, pixels, edges)
+    extent = (
+        values.min(axis=0, where=valid, initial=np.inf),
+        values.max(axis=0, where=valid, initial=-np.inf),
+    )
+    return HeatmapData(window, bounds, values, valid, extent, origin, times, pixels, edges)
 
 
 @dataclass(frozen=True)
@@ -593,8 +677,7 @@ class Areas:
         x = np.float32(x)  # rounded like the points, so that both ends of a run belong to it
         i = self.x.searchsorted(x, side="right") - 1
         if i in self.starts:
-            share = (x - self.x[i]) / (self.x[i + 1] - self.x[i])
-            return self.heights[i] + share * (self.heights[i + 1] - self.heights[i])
+            return _between(self.x[i : i + 2], self.heights[i : i + 2], x)
         return self.heights[i] if i >= 0 and x == self.x[i] else None
 
 
