@@ -236,10 +236,10 @@ def _reason(exc):
 def _pair_movies(files, problems):
     """Give each movie its frame times and its pose, which then are no views of their own."""
     used = set()
-    for (folder, name), path in list(files.items()):
-        if not isinstance(path, Path):
-            continue
-        beside = [_beside(files, folder, name, what) for what in ("times", "poses")]
+    movies = {key: path for key, path in files.items() if isinstance(path, Path)}
+    for (folder, name), path in movies.items():
+        alone = sum(key[1] == name for key in movies) == 1
+        beside = [_beside(files, folder, name, what, alone) for what in ("times", "poses")]
         times, pose = map(files.get, beside)
         try:
             if times is None and pose is None:
@@ -254,9 +254,14 @@ def _pair_movies(files, problems):
         files.pop(key, None)
 
 
-def _beside(files, folder, name, what):
-    """Where the times or the poses of a movie are, if any: in its folder or the only other one."""
+def _beside(files, folder, name, what, alone):
+    """Where the times or the poses of a movie are, if any: in its folder or the only other one.
+
+    Of several movies with one name, those with either in their own folder keep to it.
+    """
     own = f"{name}_{what}"
+    if not alone and any((folder, f"{name}_{kind}") in files for kind in ("times", "poses")):
+        return folder, own
     places = [key for key in files if key[1] == own]
     if len(places) == 1:
         return places[0]
@@ -380,11 +385,13 @@ def _link_units(found, probes, problems):
                 if not channels.isin(range(len(contacts))).all():
                     raise ValueError("nearest_channel has channels that the probe lacks")
                 units.set_info(peak_contact=[contacts[int(i)] for i in channels])
-            if "shank" in units.metadata:  # often numbers, but always text in probe.json
-                known = {str(shank): shank for shank in probe.shanks}
-                shanks = units.metadata["shank"]
-                shanks = [known.get(str(s).removesuffix(".0"), s) for s in shanks]
-                units.set_info(shank=shanks)
+            # Often numbers, but always text in probe.json.
+            for field, ids in ("peak_contact", probe.contact_ids), ("shank", probe.shanks):
+                if field in units.metadata:
+                    known = {str(q): q for q in ids}
+                    values = units.metadata[field]
+                    values = [known.get(str(q).removesuffix(".0"), q) for q in values]
+                    units.set_info(**{field: values})
             track = Track(name, units)
             ProbeSelection(probe).bind(track)
         except (TypeError, ValueError) as exc:

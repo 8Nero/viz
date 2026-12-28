@@ -302,6 +302,17 @@ def test_copies_of_a_movie_share_the_only_times(project):
     assert all(movie.t.tolist() == [0, 1, 2] for movie in session.values())
 
 
+def test_two_movies_of_one_name_keep_their_own_times_and_pose(project):
+    for folder, start in ("behav", 0), ("ephys", 10):
+        file(project, f"{folder}/camera-top.mp4").touch()
+        times = nap.Ts(start + np.arange(3.0))
+        times.save(file(project, f"{folder}/camera-top_data-times.npz"))
+    pose = nap.TsdFrame(times.t, np.zeros((3, 2)), columns=["nose_x", "nose_y"])
+    pose.save(file(project, "ephys/camera-top_data-poses.npz"))
+    movies = {name: (movie.t[0], movie.parts) for name, movie in load(project).items()}
+    assert movies == {"behav/camera-top": (0, ()), "ephys/camera-top": (10, ("nose",))}
+
+
 def test_a_joined_lfp_is_cut_and_put_on_the_clock_of_the_session(project):
     path, samples = join(project)
     lfp = load(project)["probe-A_lfp"]
@@ -419,6 +430,17 @@ def test_units_link_whatever_the_type_of_their_shank(project, shank):
     save(file(project, "ephys/data-units.npz"))
     session = load(project)
     assert session["units"].probe is session["probe-A_lfp"].probe
+
+
+@pytest.mark.parametrize("contact", [["2", "0", "5"], [2, 0, 5], [2.0, 0.0, 5.0]])
+def test_units_link_whatever_the_type_of_their_contact(project, contact):
+    path, _ = join(project)
+    numbered = geometry()
+    numbered["probes"][0]["contact_ids"] = list("012345")
+    (path / "probe.json").write_text(json.dumps(numbered))
+    units(peak_contact=contact).save(file(project, "ephys/data-units.npz"))
+    session = load(project)
+    assert list(session["units"].data.metadata["peak_contact"]) == ["2", "0", "5"]
 
 
 def test_units_on_another_shank_than_their_contact_do_not_link(project):
