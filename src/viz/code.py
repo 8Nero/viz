@@ -133,7 +133,8 @@ def settings(viewer):
 def look(viewer):
     """What the figure shows and viz.show(session) does not, one call per line.
 
-    A comment tells what no call can say. Settings of looks that are not on show are left out.
+    A comment tells what no call can say. Settings of looks that are not on show are left out,
+    and so are limits and colors of labels that wait for another map.
     """
     lines = []
     if viewer.theme != "dark":
@@ -386,7 +387,7 @@ def _colors(viewer, view):
     labels = {i: color for (owner, i), color in rule.own.items() if owner == by}
     if rows:
         yield _try(_own_rows, view, rows)
-    if labels:
+    if labels and view.paint.swatches is not None:  # else they wait for another map
         field = view.fields[by]
         keys = [_named(field, code) for code in labels]
         named = dict(zip(keys, map(color_name, labels.values())))
@@ -403,7 +404,7 @@ def _followed(view):
             yield _call("set_color", name, color)
         return
     options = {} if by == usual else {"by": by}
-    if by in rule.limits:
+    if by in rule.limits and view.paint.limits is not None:  # else they wait for another map
         options["limits"] = _ends(*rule.limits[by])
     yield from _mapped(name, rule.maps.get(by), options)
 
