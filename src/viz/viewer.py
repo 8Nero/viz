@@ -610,7 +610,8 @@ class Viewer:
             by = words[0] if usual == ONE and words else usual
             if by == ONE:
                 raise ValueError(f"{view.name} has one color. Pass it without cmap or limits")
-        if by is not None:
+        if named or by not in (None, usual):
+            # A map alone leaves the usual field to viz, so that it can follow other labels.
             rule = replace(rule, by=by)
         if cmap is not None:
             found = colormap(cmap, self.palette)
