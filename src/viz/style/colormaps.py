@@ -34,6 +34,9 @@ CHOICES = {
     ),
 }
 EVEN = np.linspace(0, 1, 256)  # the positions of the steps of a gradient
+# Whole numbers often lie on the border between two single colors, and rounding could put them
+# below it. So fractions go up by this much, which nobody can see.
+HAIR = 1e-5
 
 
 @dataclass(eq=False)
@@ -78,10 +81,15 @@ class ColorMap:
         """
         cyclic = self.kind == "cyclic"
         fraction = np.asarray(fraction) % 1 if cyclic else np.clip(fraction, 0, 1)
-        steps, colors = self._parts
-        if steps is None:
-            return colors[np.minimum((len(colors) * fraction).astype(int), len(colors) - 1)]
-        return steps[np.rint((len(steps) - 1) * fraction).astype(int)]
+        return self.table[self.rows(fraction)]
+
+    def rows(self, fraction):
+        """The rows of the table for fractions that lie from 0 to 1."""
+        count = len(self.table)
+        if self._parts[0] is not None:
+            return np.rint((count - 1) * fraction).astype(np.int16)
+        # Single colors have equal shares.
+        return np.minimum((count * (fraction + HAIR)).astype(np.int16), count - 1)
 
     def strip(self, count):
         """At most `count` colors for a preview: the first labels, or all of another map."""
