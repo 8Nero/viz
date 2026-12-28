@@ -97,15 +97,21 @@ def test_clock_attributes_are_checked_and_never_make_playback_jump(wall):
                 setattr(viewer, name, value)
 
 
-def test_a_closed_viewer_releases_its_data():
+def test_a_closed_viewer_releases_its_data_and_its_figure():
     signal = nap.Tsd(t=[0, 1], d=[0, 1])
     viewer = viz.show({"signal": signal}, center=0.5, span=1)
+    viewer.figure.add_animations(lambda figure, viewer=viewer: viewer.time)
     draw(viewer)
     viewer.close()
-    refs = weakref.ref(viewer), weakref.ref(signal)
+    figure = viewer.figure
+    refs = [weakref.ref(q) for q in (viewer, signal, figure, figure.canvas, figure.renderer)]
+    viewer.hide("signal")  # does no harm as long as somebody has the viewer
+    viewer.show("signal")
     del viewer, signal
     gc.collect()
-    assert [ref() for ref in refs] == [None, None]
+    del figure
+    gc.collect()
+    assert [ref() for ref in refs] == [None] * 5
 
 
 def test_the_figure_draws_again_after_a_frame_that_was_lost(monkeypatch):
