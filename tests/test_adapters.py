@@ -271,6 +271,13 @@ def test_a_time_that_is_not_finite_is_refused():
     assert Track("units", silent).bounds == (0, 5)
 
 
+def test_samples_that_are_no_numbers_are_refused():
+    for samples in (["left", "right"], np.array([1, 2], "datetime64[s]"), [None, "left"]):
+        with pytest.raises(TypeError, match="choice holds .* samples instead of numbers"):
+            Track("choice", nap.Tsd([0, 1], np.asarray(samples)))
+    assert Track("lick", nap.Tsd([0, 1], np.array([True, False]))).kind == "trace"
+
+
 def test_dense_channels_keep_both_extrema_in_time_order():
     frame = nap.TsdFrame(
         t=[0, 0.1, 0.4, 0.7, 0.8, 1.0],
