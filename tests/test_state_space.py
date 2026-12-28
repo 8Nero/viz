@@ -444,6 +444,22 @@ def test_a_path_takes_its_colors_from_the_time_or_from_a_slower_trace(spiral, wi
         assert state.graphic.visible and (colors(state) == rgba([v.palette.trace])).all()
 
 
+def test_the_key_of_a_path_by_time_ends_with_the_newest_point(spiral, monkeypatch):
+    tips = []
+    monkeypatch.setattr(imgui, "set_tooltip", tips.append)
+    with open_viewer({"path": spiral}, center=50, span=16) as v:
+        v.set_state_space("path", "x", "y")
+        v.set_color("path", by="time")
+        draw(v)
+        state = v.views["path"].state
+        np.testing.assert_allclose(colors(state)[-1], state.paint.map.table[-1])
+        assert state.data.times[-1] == 58 > v.time  # not the point of now
+        left, top, *_ = v.views["path"].subplot.viewport.rect
+        for x in range(40, 120, 10):  # over the name and the key
+            point(v, left + x, top + 17)
+        assert any("from the oldest point to the newest\n" in tip for tip in tips)
+
+
 def test_a_choice_that_is_taken_back_at_once_leaves_no_path_in_old_colors(spiral):
     objects = {"one": spiral, "same": spiral, "speed": nap.Tsd(t=spiral.t, d=spiral.t)}
     with open_viewer(objects, center=50, span=16) as v:

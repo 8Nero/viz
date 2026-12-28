@@ -382,7 +382,7 @@ class Legends:
         paint = layer.paint
         if panel.state is not None:
             if paint.by == TIME:
-                return f"{TIME}  ·  {paint.map.name}  ·  from the oldest point to now"
+                return f"{TIME}  ·  {paint.map.name}  ·  from the oldest point to the newest"
             name, unit = paint.by, self.viewer.views[paint.by].value_unit
         elif paint.field is not None:
             name, unit = paint.by, paint.field.unit
