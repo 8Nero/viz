@@ -55,6 +55,14 @@ def test_units_count_together_or_alone_and_keep_silent_ones():
     assert units.nearest(1, 5) is None  # a spike of which unit?
 
 
+def test_a_time_that_is_missing_in_a_file_is_refused(tmp_path):
+    group = nap.TsGroup({4: nap.Ts(t=[1, 2, 3]), 7: nap.Ts(t=[5, 6])})
+    units = stamps(on_disk(tmp_path, group))
+    np.memmap(tmp_path / "times", dtype="f8", mode="r+")[1] = np.nan
+    with pytest.raises(ValueError, match="NaN"):
+        units.read()
+
+
 def test_few_events_are_drawn_one_by_one():
     events = stamps(nap.Ts(t=[1, 1, 3]))
     assert events.few(10) and not events.few(9)  # fewer than a third of the columns

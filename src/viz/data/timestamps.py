@@ -62,6 +62,8 @@ class Timestamps:
         """Keep the timestamps of a group in a file, in order of time and by unit."""
         group = self.track.source
         events = group.to_tsd(np.arange(len(group)))
+        if not np.isfinite(events.t).all():
+            raise ValueError("One of them is NaN or infinite")
         units = events.d.astype(np.min_scalar_type(len(group)))  # small integers sort fast
         ends = np.cumsum(np.bincount(units, minlength=len(group)))
         self._units = np.split(events.t[units.argsort(kind="stable")], ends[:-1])
