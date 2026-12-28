@@ -51,10 +51,10 @@ SOURCES = {
 
 
 class Viewer:
-    """One shared clock in seconds. All graphics updates happen in the draw loop.
+    """An open figure, as `viz.show` returns it. All its views share one clock in seconds.
 
-    `viz.show` makes one. Its `figure` is the fastplotlib figure. On macOS, import viz before
-    fastplotlib.
+    Its `figure` is the fastplotlib figure. All graphics updates happen in the draw loop. On
+    macOS, import viz before fastplotlib.
     """
 
     def __init__(
@@ -231,7 +231,7 @@ class Viewer:
 
     @property
     def guides(self):
-        """In-plot guides for this figure: 'none', 'bars' or 'axes'."""
+        """What stays on screen in every plot: 'none', scale 'bars' or boxed 'axes'."""
         return self._guides
 
     @guides.setter
@@ -255,15 +255,19 @@ class Viewer:
 
     @property
     def maximized(self):
-        """The view that fills the figure, or None."""
+        """The view that fills the figure, or None. Its `name` is what `maximize` takes."""
         return self.views.get(self.layout.maximized)
 
     def set_layout(self, layout=None):
-        """Arrange the views. A list stacks and a tuple puts side by side, also in each other.
+        """Arrange the views. A list stacks them and a tuple puts them side by side.
 
-        A view is its name. `"position:path"` also chooses how it is drawn, as "traces", "image",
-        "areas" or "path", and `"units + speed"` puts speed on top of units. Views that are left
-        out are hidden. Without a layout every view is back in the default arrangement.
+        Either can hold the other. A view is its name. `"position:path"` also chooses how it is
+        drawn, as "traces", "image", "areas" or "path", and `"units + speed"` puts speed on top
+        of units. In `[2, "LFP", "units"]` the LFP has twice the room of the units, and
+        `"trials:60"` is 60 pixels high.
+
+        Views that are left out are hidden. Without a layout every view is back in the default
+        arrangement.
         """
         self._adopt(self._plan(layout))
 
@@ -412,9 +416,10 @@ class Viewer:
         return view.name in self.layout.shown
 
     def shade(self, name, visible=True):
-        """Tint the other time views wherever these intervals are, as long as they are shown.
+        """Tint the other time views wherever the intervals of `name` are.
 
-        By default the first IntervalSet does.
+        With visible=False the tint is gone, and also while their own view is hidden. At first
+        only the first IntervalSet has one.
         """
         self._panel(name, "intervals").shades = bool(visible)
         self._tint()
@@ -539,12 +544,15 @@ class Viewer:
     def set_color(self, name, color=None, *, by=None, cmap=None, limits=None):
         """Color an input wherever it is drawn. With only a name, viz decides again.
 
-        `color` is one color. A dict changes only what it names, and None takes a color back.
-        Its keys are columns, units or body parts, or with `by` the labels of that field. Those
-        of intervals are labels. `by` is what the colors follow: a metadata field, "each" row,
-        the "value" of a trace or, along a path, "time" or another trace. `cmap` is any color
-        map of the cmap package or your own list of colors, and `limits` are the (low, high)
-        values at its ends. An image, a path and traces keep separate choices.
+        `color` is one color, or a dict that changes only what it names. Its keys are columns,
+        units, body parts or the labels of intervals, or with `by` the labels of that field. The
+        value None takes a color back.
+
+        `by` is what the colors follow: a metadata field, "each" row, the "value" of a trace or,
+        along a path, "time" or another trace. `cmap` is any color map of the cmap package or
+        your own list of colors, and `limits` are the (low, high) values at its ends.
+
+        An image, a path and traces keep separate choices.
         """
         view = self._view(name)
         rule = self._color_rule(view, color, by, cmap, limits)
@@ -673,7 +681,7 @@ class Viewer:
                 layer.panel._plot_traces()  # steps can lie outside the range of the line
 
     def show_fields(self, name, *fields):
-        """Choose what the inspector tells about each row, the first one first.
+        """Choose the fields that the inspector tells about each row, in this order.
 
         Every metadata field has a name, and so have the facts that viz knows itself, such as
         the "length" of an interval or the value "now" of a column. Without fields viz chooses
@@ -729,7 +737,10 @@ class Viewer:
 
     @property
     def focused(self):
-        """The view that was clicked last, if it is still in sight. The keys act on it."""
+        """The view that was clicked last, or the first time plot if that is out of sight.
+
+        The keys act on it. Its `name` is what the calls of the viewer take.
+        """
         view = self._focused
         if view is not None and (self._on_screen(view) or self._in_sight(view)):
             return view
@@ -761,10 +772,10 @@ class Viewer:
         return tuple(map(float, view.track.support[view.picked]))
 
     def pin(self, *names):
-        """Keep up to three inputs on the folded timeline. Without a name it is empty.
+        """Keep up to three inputs in the bar while the session is folded. Without a name, none.
 
-        By default the first IntervalSet is there, else the first events or samples. L loops
-        the interval at the cursor of a pinned set before one of any other.
+        By default it has the first IntervalSet, else the first events or samples. The key L
+        prefers an interval of a pinned set to one of the others.
         """
         self.controls.timeline.pin(dict.fromkeys(self._view(name).name for name in names))
 
@@ -776,9 +787,10 @@ class Viewer:
         dest.selected = layer.name
 
     def group_intervals(self, name, field=None, *, separate=False, named=True):
-        """Choose one label per epoch, optionally displaying each category on its own row.
+        """Label the intervals by a metadata field. With only a name they lose their labels.
 
-        With named=False the texts or numbers on the intervals are left out.
+        With separate=True each label has a row of its own. With named=False the texts or
+        numbers on the intervals are left out.
         """
         if separate and field is None:
             raise ValueError("Name the field whose labels get rows of their own")
@@ -842,12 +854,12 @@ class Viewer:
         view.show_points, view.show_connections = bool(points), bool(links)
 
     def set_state_space(self, name, x, y, *, reference=None, trail=None, equal_aspect=True):
-        """Plot two TsdFrame column labels against each other on the shared clock.
+        """Plot one column of a TsdFrame against another, as a path that follows the clock.
 
-        By default the path covers the visible window. Set trail to a duration
-        in seconds, or zero for just the current point. An optional IntervalSet
-        supplies a fixed reference cloud. For columns measured in different
-        units, equal_aspect=False fits each axis independently.
+        `x` and `y` are the labels of the columns. The path covers the visible window, or with a
+        `trail` so many seconds before the cursor. A trail of zero leaves only the current point.
+        The samples inside of `reference`, an IntervalSet, lie behind the path as a faint cloud.
+        For columns in different units, equal_aspect=False fits each axis by itself.
         """
         dest = self._panel(name, spatial=True)
         reader = StateReader(dest.track, x, y, reference=reference, trail=trail)
@@ -855,14 +867,18 @@ class Viewer:
         self._relayout()
 
     def set_traces(self, name):
-        """Return to the time axis with the original trace settings and layers."""
+        """Draw a frame as lines over time again, with the settings and layers that they had."""
         dest = self._panel(name, "trace", spatial=True)
         if dest.state or dest.primary.fills:
             dest.set_traces()
             self._relayout()
 
     def set_columns(self, name, columns=None):
-        """Show these columns of a TsdFrame or units of a TsGroup. None brings all back."""
+        """Show these columns of a TsdFrame or units of a TsGroup. None brings all back.
+
+        The first one is on top, unless the rows are sorted. The view stops following the
+        contacts of its probe until the next `select_contacts`.
+        """
         dest = self._panel(name, "trace", "events")
         self._select_columns(dest, dest.track.column_indices(columns))
 
@@ -885,16 +901,19 @@ class Viewer:
         raise ValueError("Pass a Probe that you gave to viz.show(probes=...), or its name")
 
     def selected_contacts(self, probe):
-        """Selected IDs in probe order, before thinning frame rows."""
+        """The IDs of the kept contacts in probe order, also of those that a step skips."""
         link = self._linked(probe)
         return tuple(key for key, on in zip(link.probe.contact_ids, link.selected) if on)
 
     def select_contacts(self, probe, contact_ids=None, *, step=1, targets=None):
-        """Select contacts for linked panels. None restores all contacts or all targets.
+        """Keep only these contacts of a probe, and their rows in the views that follow it.
 
-        The probe is the object that viz.show got, or its name.
-        Step counts depth rows per shank for frames only. Omitted panels retain
-        their current rows until rechecked or included in another selection.
+        `probe` is the object that viz.show got, or its name. Without `contact_ids` all contacts
+        are back. With a `step` of 4 a TsdFrame shows only every fourth depth row of each shank,
+        while a TsGroup keeps the units of all these contacts.
+
+        `targets` are the views that follow, by default all that are linked to the probe. Others
+        keep the rows that they have.
         """
         link = self._linked(probe)
         selected = np.ones(len(link.selected), dtype=bool)
@@ -919,12 +938,15 @@ class Viewer:
         self._present()
 
     def set_heatmap(self, name, *, statistic="mean", columns=None, scale=None):
-        """Show a TsdFrame as time by channel, retaining the panel's selection and bands.
+        """Draw a TsdFrame as an image of time by column. Its intervals and row order stay.
 
-        Choose 'mean' or 'rms' and optionally supply column labels. The colors fit the first
-        finite window unless set_color gives them limits. With scale=True the columns are steps
-        along a scale, such as frequencies, with the highest on top. viz does that by itself for
-        a probability over one variable, unless scale is False.
+        Samples that share a pixel show their "mean", or as "rms" their root mean square.
+        `columns` are the labels to show, by default the present ones. The colors fit the first
+        window with finite values, unless `set_color` gives them limits.
+
+        With scale=True the columns lie along a scale, such as frequencies, with the highest on
+        top. Their labels must be numbers in even steps. viz does that by itself for a
+        probability over one variable, unless scale is False.
         """
         if statistic not in ("mean", "rms"):
             raise ValueError("Image statistic must be 'mean' or 'rms'")
@@ -957,10 +979,12 @@ class Viewer:
         self._relayout()
 
     def set_scale(self, name, mode="shared", *, locked=False, limits=None, gain=None):
-        """Use a shared range, independent stack fits or a fixed (low, high) range.
+        """Set the range of values that the rows of traces fill.
 
-        With locked=True the present range holds. Without it a locked or fixed one fits again.
-        A `gain` of 2 draws the traces twice as high as that range does.
+        The `mode` is "shared" for one range, or "independent" to fit each row for itself.
+        `limits` are a fixed (low, high) range for all rows. With locked=True the present range
+        holds. Without either one the range follows the data again. A `gain` of 2 draws the
+        traces twice as high as the range does.
         """
         dest = self._panel(name, "trace")
         if dest.primary.fills:
@@ -972,7 +996,10 @@ class Viewer:
             dest.set_gain(gain)
 
     def refit(self, name):
-        """Fit a video or path, the amplitude of traces or the colors of an image to what is visible."""
+        """Fit a video or path, the traces or the colors of an image to what is visible.
+
+        This drops limits, a lock and a gain that were set before.
+        """
         view = self._view(name)
         if not view.fits:
             raise ValueError(f"{view.name} has no range to fit")
@@ -988,7 +1015,7 @@ class Viewer:
         """Order the rows by metadata, or restore source order with field=None.
 
         With scale=True a raster places each unit at its value. `descending` tells whether the
-        highest value is on top. By default it is on a scale only.
+        highest value is on top. Without it that is so only on a scale.
         """
         dest = self._panel(name, "trace", "events")
         if dest.graded and (field, descending) != (None, None):
@@ -1158,7 +1185,8 @@ class Viewer:
     def error(self):
         """Why drawing or a visible source failed, or None.
 
-        A seek or a pause clears it until the next read is done.
+        A seek or the start of playback clears it and tries again. So does a pause of the
+        playback, but not after a fault in drawing.
         """
         if self._fault is not None:
             return self._fault
@@ -1175,7 +1203,10 @@ class Viewer:
 
     @property
     def frame_indices(self):
-        """The frame on display of each video, counted from zero. A missing or pending one is None."""
+        """A dict from the name of each video to its frame on display, counted from zero.
+
+        A missing or pending frame is None.
+        """
         return {
             k: cam.index if cam.index == cam.video.index_at(self.time) else None
             for k, cam in self.cameras.items()
@@ -1207,7 +1238,10 @@ class Viewer:
         self.figure.canvas.close()
 
     def quit(self):
-        """Close once the frame in progress is done. Its surface must outlive the draw."""
+        """Close after the frame in progress. Call this instead of `close` from inside a draw.
+
+        The surface of the figure must outlive the draw.
+        """
         import fastplotlib as fpl
 
         fpl.loop.call_soon(self.close)
@@ -1221,7 +1255,9 @@ class Viewer:
     def seek(self, time, span=None):
         """Move the cursor to a session time, optionally changing the visible duration.
 
-        The window holds still while the cursor stays inside of it and else comes along.
+        A time outside of the data goes to its nearest end. The window holds still while the
+        cursor stays inside of it and else comes along. With a `span` the cursor keeps its place
+        in the window.
         """
         self._clock.seek(time, span)
         self._after_seek()
@@ -1300,7 +1336,10 @@ class Viewer:
             self.seek(t)
 
     def play(self, speed=1.0):
-        """Play at a multiple of real time. At the end, restart from the loop or the start.
+        """Play at a multiple of real time, to the end of the data or around the loop.
+
+        Without a `speed` it is real time, whatever `Viewer.speed` was. From the end of the data
+        it starts over, at the loop or at the start.
 
         The window stays until the cursor gets to its usual place in it, and then moves along.
         A loop inside of the window keeps it still.
@@ -1309,7 +1348,7 @@ class Viewer:
         self._after_seek()
 
     def pause(self):
-        """Stop at the present time. Sources that failed are read again."""
+        """Stop playback at the present time, and give sources that failed another try."""
         if self.playing:
             self.loader.retry()
         self._clock.pause()
@@ -1446,15 +1485,18 @@ def show(
     probes=None,
     layout=None,
 ):
-    """Show named Pynapple objects and videos. Times are in seconds.
+    """Open a figure of named Pynapple objects and videos, and return its `Viewer`.
 
-    An object can bring its settings along, such as `viz.Traces(lfp, unit="µV")`. What you pass
-    here by name wins over them.
-    The window opens on the first 10 s unless you pass a center or a span.
-    Choose a dark or light theme and guides ('none', 'bars' or 'axes').
-    Units label traces without rescaling data.
-    Map frame and unit group names to a Probe in probes to link their rows. It is a view too.
-    A layout arranges the views as in `Viewer.set_layout`.
+    `objects` maps a name to each of them. An object can bring its settings along, such as
+    `viz.Traces(lfp, unit="µV")`. All times are in seconds. The window opens on the first 10 s
+    unless you pass a `center` or a `span`.
+
+    `units` maps the names of traces to the units of their values, which are not rescaled.
+    `probes` maps the names of frames and unit groups to a `Probe`. It links their rows and is
+    a view too. A `layout` arranges the views as in `Viewer.set_layout`. These three win over
+    what an object brings along.
+
+    The `theme` is "dark" or "light", and `guides` are "none", "bars" or "axes".
     """
     return Viewer(
         objects,
@@ -1469,7 +1511,10 @@ def show(
 
 
 def run():
-    """Run the desktop event loop once after opening the figures."""
+    """Keep the figures open until you close the last one. Call it once, at the end of a script.
+
+    A notebook needs no call.
+    """
     import fastplotlib as fpl
 
     fpl.loop.run()

@@ -19,11 +19,12 @@ _open_lock = Lock()
 
 @dataclass(frozen=True, eq=False)
 class Video:
-    """A timestamped movie with optional frame-aligned pose in top-left image pixels.
+    """A movie with the time of each of its frames, and the body parts to draw on it.
 
-    Pair `<name>_x` and `<name>_y` columns in a TsdFrame. Each connection names two
-    parts, e.g. ("snout", "ear"). Presentation times are in session seconds, as an
-    array or as the timestamps of a Ts or Tsd.
+    `t` has one time in session seconds per frame, as an array or as the timestamps of a Ts or
+    Tsd. `pose` is a TsdFrame with a row at each of these times and the columns `<name>_x` and
+    `<name>_y` for each body part, in pixels from the top left of the picture. `connections`
+    are the pairs of parts to link, such as ("snout", "ear").
     """
 
     path: Path | str
@@ -54,15 +55,15 @@ class Video:
         object.__setattr__(self, "connections", tuple(map(tuple, connections)))
 
     def index_at(self, time):
-        """Last frame at or before a session time, or None outside recorded coverage."""
+        """Index of the last frame at or before a session time, or None outside of the movie."""
         if time < self.t[0] or time > self.t[-1]:
             return None
         return int(self.t.searchsorted(time, side="right")) - 1
 
     def step(self, time, forward):
-        """Time of the next or the previous frame, or None.
+        """Time of the next frame, or of the previous one with forward=False, or None.
 
-        Going back skips the start of the frame on display, which would leave it there.
+        From the middle of a frame, going back leads to the one before it, not to its own start.
         """
         index = self.index_at(time)
         if not forward and index is not None:

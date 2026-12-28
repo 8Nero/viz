@@ -27,7 +27,7 @@ def load_session(project, sub, ses, *, allow_pickle=False):
     """Read one session of a NeuroBlueprint project as a dictionary for `viz.show`.
 
     A subject and a session are the numbers or the text in their folder names, so 23 finds
-    sub-023. Files are named after what they hold: sub-023_ses-02_data-units.npz is "units".
+    sub-023. The keys are the rest of the file names: sub-023_ses-02_data-units.npz is "units".
     A warning lists what could not be read. Pass `allow_pickle` only for files that you trust,
     such as your own from before Pynapple 0.12.
     """
@@ -57,7 +57,8 @@ def load_session(project, sub, ses, *, allow_pickle=False):
 def load_subject(project, sub, *, allow_pickle=False):
     """The sessions of a subject by the value in their folder names, such as "02".
 
-    Each one is read by `load_session` when it is first asked for, and then kept.
+    The number 2 finds "02" as well. Each one is read by `load_session` when it is first asked
+    for, and then kept. They do not share a clock, so show one at a time.
     """
     return Subject(project, sub, allow_pickle)
 

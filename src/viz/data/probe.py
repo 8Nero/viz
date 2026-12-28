@@ -21,10 +21,11 @@ def _ids(values, kind):
 
 @dataclass(frozen=True, eq=False)
 class Probe:
-    """Recording geometry shared by identity across named frames and unit groups.
+    """The contacts of a recording probe. It links the rows of all inputs recorded with it.
 
-    Supply one unique contact ID and (x, y) position in µm per contact.
-    Shank IDs default to zero. Larger y coordinates appear higher on the map.
+    Give each of these inputs the same object, not an equal one. The `name` is that of its view.
+    Each contact has a unique ID and an (x, y) position in µm, with larger y higher on the map.
+    Without `shank_ids` all are on one shank.
     Pass `shanks`, the IDs of all shanks in their order, to also show those without contacts.
     Inputs are copied into immutable tuples so figures can safely share a probe.
     """
