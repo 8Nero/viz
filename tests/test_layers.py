@@ -15,6 +15,7 @@ from tests._offscreen import (
     corner_menu,
     drag,
     draw,
+    hover,
     inspect,
     log_reads,
     menu,
@@ -197,6 +198,28 @@ def test_the_inspector_adds_a_layer_colors_it_and_takes_it_off(comparison, widge
     assert set(raw.layers) == {"raw"} and line not in raw.subplot.graphics
     assert filtered.primary.color == v.palette.labels[0]  # it is a color of the input
     assert v._window == window and not reads
+
+
+def test_the_only_column_keeps_a_color_of_its_own_in_another_plot(widgets):
+    t = np.arange(12) / 6
+    signals = {
+        "raw": nap.Tsd(t=t, d=np.sin(t)),
+        "filtered": nap.TsdFrame(t=t, d=np.cos(t)[:, None], columns=["theta"]),
+    }
+    with open_viewer(signals, center=1, span=2) as v:
+        v.add_layer("raw", source="filtered")
+        layer = v.views["raw"].layers["filtered"]
+        usual, color = layer.color, v.palette.labels[1]
+        inspect(v, widgets, "filtered")
+        menu(v, widgets, "swatch0")
+        hover(v, widgets[color])
+        assert layer.color == color
+        strike(v, "Escape")
+        draw(v)
+        assert layer.color == usual and not v.views["filtered"].rules
+        refresh(v, widgets)
+        menu(v, widgets, "swatch0", color)
+        assert layer.color == color and "filtered" in told(v, "raw")
 
 
 def test_layers_answer_a_click_whatever_their_names_hold(widgets):
