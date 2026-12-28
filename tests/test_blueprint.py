@@ -412,6 +412,23 @@ def test_units_link_to_the_probe_of_their_channel(project):
     assert "from units to probe-A: nearest_channel" in told
 
 
+@pytest.mark.parametrize("shank", [["2", "10", "10"], [2, 10, 10], [2.0, 10.0, 10.0]])
+def test_units_link_whatever_the_type_of_their_shank(project, shank):
+    join(project)
+    save = units(nearest_channel=[2, 0, 5], shank=shank).save
+    save(file(project, "ephys/data-units.npz"))
+    session = load(project)
+    assert session["units"].probe is session["probe-A_lfp"].probe
+
+
+def test_units_on_another_shank_than_their_contact_do_not_link(project):
+    join(project)
+    save = units(nearest_channel=[2, 0, 5], shank=[2, 10, 3]).save
+    save(file(project, "ephys/data-units.npz"))
+    session, told = load_part(project)
+    assert isinstance(session["units"], nap.TsGroup) and "shank metadata disagrees" in told
+
+
 def test_units_called_like_their_probe_get_the_folder_in_front(project):
     join(project)
     save = units(nearest_channel=[2, 0, 5]).save
