@@ -70,8 +70,11 @@ class Steps:
         viewer, step = self.viewer, share * self.viewer.span
         seen, center = viewer._window.in_view, viewer.center
         viewer.seek(viewer.time + step, viewer.span)
-        if not seen:  # do not go back to a cursor that the user has left behind
-            viewer._pan(center + step)
+        # The window waits until the cursor gets to its place, as in playback. It never goes
+        # further than the step, which would skip data, and never back. A window that the user
+        # has moved away from the cursor goes on from there.
+        low, high = sorted((center, center + step))
+        viewer._pan(min(high, max(low, viewer.center)) if seen else center + step)
 
     def choose(self, down):
         """Select the row below or above in the focused view, or its first or last one."""
