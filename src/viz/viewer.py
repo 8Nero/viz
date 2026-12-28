@@ -620,10 +620,12 @@ class Viewer:
             if look == "path" and by == TIME:
                 raise ValueError("The colors of time always span the whole trail")
             rule = rule.with_limits(by, increasing(limits))
+        new = replace(rule, own={})  # colors of labels from before can wait for another map
         for key, own in color.items() if is_dict else ():
-            owner, index = view.color_key(key, by or usual, chosen=named)
-            rule = rule.with_own(owner, index, None if own is None else hex_color(own))
-        view.check_colors(look, rule, limits)
+            place = view.color_key(key, by or usual, chosen=named)
+            own = None if own is None else hex_color(own)
+            rule, new = rule.with_own(*place, own), new.with_own(*place, own)
+        view.check_colors(look, new, limits)
         return rule
 
     def _set_rule(self, view, rule):

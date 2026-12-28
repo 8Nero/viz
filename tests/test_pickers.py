@@ -555,6 +555,26 @@ def test_a_map_for_labels_drops_the_limits(widgets):
         assert panel.paint.map.name == "tab10" and panel.preview is None
 
 
+def test_the_color_of_a_label_waits_while_a_map_goes_by_numbers(widgets):
+    with open_viewer({"units": raster(layer=[1, 2, 3] * 2)}, center=1, span=2) as v:
+        panel = v.panels[0]
+
+        def own_colors(name):
+            """The units with the color of the label or their own, once this map is chosen."""
+            menu(v, widgets, "color")
+            write(v, name)
+            strike(v, "Enter")
+            return np.flatnonzero((panel.paint.table == TOMATO).all(axis=1)).tolist()
+
+        v.set_color("units", {2: "tomato"}, by="layer")
+        inspect(v, widgets, "units")
+        assert own_colors("viridis") == []
+        v.set_color("units", {30: "tomato"})  # a unit can have a color of its own on any map
+        with pytest.raises(ValueError, match="number on a scale"):
+            v.set_color("units", {2: "tomato"}, by="layer")
+        assert own_colors("tab10") == [1, 3, 4]
+
+
 def test_auto_makes_whole_numbers_labels_again_whatever_their_limits(widgets):
     with open_viewer({"units": raster(shank=[0, 1, 2] * 2)}, center=1, span=2) as v:
         panel = v.panels[0]
