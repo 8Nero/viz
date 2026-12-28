@@ -223,7 +223,7 @@ def choices(kind, palette, text):
     groups = [(heading, [colormap(name, palette) for name in names])]
     for k in sorted(KINDS.values(), key=lambda k: order.index(k[0])):
         groups.append((k.capitalize(), [m for m in catalog() if m.kind == k]))
-    words = text.lower().replace(":", " ").split()
+    words = [_plain(word) for word in text.replace(":", " ").split()]
     if not words:
         return groups
     maps = dict.fromkeys(m for _, group in groups for m in group)

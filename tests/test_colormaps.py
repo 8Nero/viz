@@ -367,6 +367,7 @@ def test_choices_start_with_what_suits_the_values(kind, heading, order):
         ("signed", "RdBu", "colorbrewer:rdbu"),  # although rdbu_r is suggested
         ("signed", "colorbrewer:rdbu", "colorbrewer:rdbu"),
         ("angle", "Crameri vik", "vik"),  # although viko is cyclic
+        ("angle", "CET-C6", "cet_c6"),  # as colorcet writes it
         ("signed", "fir", "vispy:fire"),  # although icefire is suggested
         ("label", "tab", "tab10"),
         ("label", "viz", "viz"),
