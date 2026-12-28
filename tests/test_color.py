@@ -329,6 +329,27 @@ def test_a_path_with_a_trail_takes_its_colors_from_the_whole_window():
         assert path.paint.span == (3, 3)
 
 
+@pytest.mark.parametrize("dtype, top", [("int8", 100), ("int16", 20_000)])
+def test_whole_numbers_color_a_trail_like_the_same_numbers_with_a_fraction(dtype, top):
+    t = np.arange(400) / 20
+    objects = {
+        "pose": nap.TsdFrame(
+            t=t, d=np.column_stack((np.cos(t), np.sin(t))), columns=["x", "y"]
+        ),
+    }
+    wave = np.rint(top * np.sin(np.pi * t / 5))
+    objects |= {"whole": nap.Tsd(t=t, d=wave.astype(dtype)), "float": nap.Tsd(t=t, d=wave)}
+    with open_viewer(objects, center=10, span=20) as v:
+        v.set_state_space("pose", "x", "y", trail=1)  # both ends of the wave are outside
+        path, colors = v.panels[0].state, []
+        for name in ("whole", "float"):
+            v.set_color("pose", by=name)
+            draw(v)
+            colors.append(path.graphic.colors.value[: len(path.data.xy)].copy())
+    assert len(np.unique(colors[1], axis=0)) > 5
+    np.testing.assert_allclose(*colors, atol=1e-6)
+
+
 def test_a_path_follows_time_or_another_trace_without_blinking():
     t = np.arange(11)
     pose = nap.TsdFrame(t=t, d=np.column_stack((t, t**2)), columns=["x", "y"])

@@ -96,7 +96,8 @@ class StateData:
 def _ends(values):
     """The lowest and the highest finite value, or None."""
     known = values[np.isfinite(values)]
-    return (known.min(), known.max()) if known.size else None
+    # As floats, because the difference of two int16 can be too large for another one.
+    return (float(known.min()), float(known.max())) if known.size else None
 
 
 def values_at(trace, times, read=None):
