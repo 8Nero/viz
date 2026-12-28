@@ -1270,8 +1270,7 @@ class Viewer:
         """Move the cursor to a session time, optionally changing the visible duration.
 
         A time outside of the data goes to its nearest end. The window holds still while the
-        cursor stays inside of it and else comes along. With a `span` the cursor keeps its place
-        in the window.
+        cursor stays inside of it and else comes along. With a `span` it always comes along.
         """
         self._clock.seek(time, span)
         self._after_seek()
