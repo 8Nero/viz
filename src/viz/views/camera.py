@@ -175,6 +175,16 @@ class Camera(View):
                 upload(self.connections, lines)
         self.index = index
 
+    def accepts(self, index, time):
+        """Whether a frame that has arrived is closer to this time than the one on display.
+
+        A late one, as after a pause, would only flash up before the right one returns.
+        """
+        wanted = self.video.index_at(time)
+        if wanted is None or self.index is None:
+            return True
+        return abs(index - wanted) < abs(self.index - wanted)
+
     def sync(self, time):
         self.wanted = self.video.index_at(time)
         if self.wanted in (None, self.index):

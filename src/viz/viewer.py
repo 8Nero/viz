@@ -1392,10 +1392,13 @@ class Viewer:
         result = loader.poll(self._source_name)
         if result is None:
             return
-        self._show(result.frames)
         # A newer seek still displays the completed vertices at their true
         # times, but must never move the clock backwards.
-        if not loader.cancelled.is_set():
+        arrives = not loader.cancelled.is_set()
+        time = result.window.time if arrives else self.time
+        frames = result.frames.items()
+        self._show({k: f for k, f in frames if self.cameras[k].accepts(f[0], time)})
+        if arrives:
             self._arrive(result.window)
 
     def _show(self, frames):

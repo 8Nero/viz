@@ -1370,6 +1370,34 @@ def test_video_reads_only_changed_visible_frames(rgb_camera):
         assert viewer.frame_indices[0] is None and requests == [0, 1, 2]
 
 
+def test_a_late_frame_never_takes_the_place_of_a_closer_one(movie, wall, monkeypatch):
+    path, requests = movie(10)
+    video, trials = viz.Video(path, t=np.arange(10)), nap.IntervalSet(0, 9)
+    with open_viewer({"camera": video, "trials": trials}, center=4, span=2) as viewer:
+        draw(viewer)
+        camera, reader = viewer.cameras["camera"], asyncvideo.AsyncVideoReader()
+        monkeypatch.setattr(camera, "update", Mock(wraps=camera.update))
+        viewer.play()
+        wall[0] += 1
+        viewer.figure.canvas.draw()
+        viewer.loader.pending.result(timeout=5)  # frame 5 is there
+        viewer.pause()  # but not on display yet
+        draw(viewer)
+        assert viewer.time == 4 and camera.index == 4 and requests == [4, 5]
+
+        reader.instant = False
+        viewer.play()
+        wall[0] += 1
+        viewer.figure.canvas.draw()
+        viewer.pause()
+        viewer.loader.pending.result(timeout=5)
+        reader.futures[5].set_result(np.zeros((1, 12, 16, 3), dtype=np.uint8))
+        reader.instant = True
+        viewer.center = 3
+        draw(viewer)
+        assert [call.args[0] for call in camera.update.call_args_list] == [3]
+
+
 def test_refit_restores_a_zoomed_video_camera(rgb_camera, widgets):
     path, _ = rgb_camera
     video = viz.Video(path, t=[1, 1.3, 2])
