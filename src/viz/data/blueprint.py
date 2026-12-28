@@ -378,6 +378,11 @@ def _link_units(found, probes, problems):
                 if not channels.isin(range(len(contacts))).all():
                     raise ValueError("nearest_channel has channels that the probe lacks")
                 units.set_info(peak_contact=[contacts[int(i)] for i in channels])
+            if "shank" in units.metadata:  # often numbers, but always text in probe.json
+                known = {str(shank): shank for shank in probe.shanks}
+                shanks = units.metadata["shank"]
+                shanks = [known.get(str(s).removesuffix(".0"), s) for s in shanks]
+                units.set_info(shank=shanks)
             track = Track(name, units)
             ProbeSelection(probe).bind(track)
         except (TypeError, ValueError) as exc:
