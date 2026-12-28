@@ -35,7 +35,7 @@ An input can bring its settings along. Any other object is drawn as viz chooses.
 session = {
     "position": viz.Path(position, "x", "y", unit="cm", trail=4, color_by="speed"),
     "speed": viz.Traces(speed, unit="cm/s"),
-    "LFP": viz.Traces(lfp, unit="µV", probe=probe, sort_by="depth", color_by="shank"),
+    "LFP": viz.Traces(lfp, unit="µV", probe=probe, sort_by="y_um", color_by="shank"),
     "units": viz.Raster(units, probe=probe, color_by="region", cmap="tol:bright"),
     "trials": viz.Intervals(trials, label_by="choice"),
     "licks": licks,
