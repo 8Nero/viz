@@ -26,36 +26,6 @@ def head_direction(*, include_video=True):
     return inputs
 
 
-def lfp():
-    """Archived 1,250 Hz EEG from A2929, with the XML channel groups."""
-    traces = nap.load_binary_file(
-        ROOT / "lfp" / "A2929-200711.eeg", n_channels=16, frequency=1250
-    )
-    traces.set_info(channel=np.arange(16), group=np.repeat([0, 1], [10, 6]))
-    return {"lfp": traces}
-
-
-def dlc():
-    folder = ROOT / "dlc"
-    pose = nap.load_file(folder / "skeleton.npz")
-    # Keep the traces y-up. The original DLC image has its origin at the top left.
-    pixels = pose.copy()
-    y = pixels.columns.str.endswith("_y")
-    pixels[:, y] = 480 - pixels.d[:, y]
-    video = Video(
-        folder / "seekable.mp4",
-        pose.t,
-        pose=pixels,
-        connections=[
-            ("snout", "leftear"),
-            ("snout", "rightear"),
-            ("leftear", "tailbase"),
-            ("rightear", "tailbase"),
-        ],
-    )
-    return {"skeleton": pose, "video": video}
-
-
 def ibl(*, videos_only=False):
     """Use the same session clock for all three cameras, licks and trials."""
     folder = ROOT / "ibl"

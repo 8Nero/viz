@@ -279,7 +279,7 @@ viewer.set_layout()  # all views in the default arrangement
 
 Views that a layout leaves out are hidden. A layout with a mistake raises an error and changes nothing. `viewer.hide(name)` and `viewer.show(name)` close a view and bring it back to its place. `viewer.maximize(name)` fills the window with a visible view and `viewer.maximize()` brings the others back.
 
-`uv run --locked proto.py ibl` opens [three cameras above licks and trials](images/gallery-ibl-layout.png).
+By default, [three cameras lie above licks and trials](images/gallery-ibl-layout.png).
 
 ### Guides
 
@@ -544,7 +544,7 @@ viewer = viz.show({"camera": video}, center=frame_times[0], span=10)
 
 Omit `connections` for points alone. The viewer ignores extra columns such as likelihoods. Keep a row for every frame and use `NaN` for missing coordinates. A missing or out-of-image point hides just that point and its attached lines. While seeking, the overlay follows the displayed frame, even when decoding trails the cursor.
 
-Open the inspector of the video to switch **Points** and **Links** independently, as `viewer.show_pose` does, or to color a body part. Click the video, then press **←** and **→** to step through its frames. `uv run --locked proto.py dlc` opens the [DLC recording](https://github.com/8Nero/viz/blob/main/tests/data/README.md#restore-the-data) of the picture.
+Open the inspector of the video to switch **Points** and **Links** independently, as `viewer.show_pose` does, or to color a body part. Click the video, then press **←** and **→** to step through its frames. The picture is from an [example](examples.md#a-tracked-mouse), which also leaves out unlikely points.
 
 ## Python API
 
