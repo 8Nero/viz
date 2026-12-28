@@ -1,0 +1,145 @@
+"""The example scripts. One with a recording runs once the recording is in examples/data."""
+
+import hashlib
+from importlib import import_module
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from examples.recordings import fetch
+from tests._offscreen import closing_viewer, draw, inspect, inspect_all, menu
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+SCRIPTS = sorted({path.stem for path in EXAMPLES.glob("*.py")} - {"recordings"})
+
+pytestmark = pytest.mark.usefixtures("offscreen")
+
+
+@pytest.fixture
+def example(request, monkeypatch):
+    """The module of an example. A test never downloads what the example needs."""
+    monkeypatch.syspath_prepend(EXAMPLES)
+    recordings = import_module("recordings")
+
+    def refuse(*_):
+        pytest.skip(f"Run examples/{request.param}.py once to download its recording")
+
+    monkeypatch.setattr(recordings, "_excerpt", refuse)
+    monkeypatch.setattr(recordings, "fetch", lambda path, source: path.exists() or refuse())
+    return import_module(request.param)
+
+
+@pytest.mark.parametrize("example", SCRIPTS, indirect=True)
+def test_every_view_of_an_example_has_an_inspector(example, widgets):
+    with closing_viewer(example.demo()) as viewer:
+        draw(viewer)
+        # A layout hides what it leaves out. An input can also be drawn on top of another.
+        shown = {name for name, view in viewer.views.items() if view.visible}
+        shown |= {name for panel in viewer.panels if panel.visible for name in panel.layers}
+        assert shown == viewer.views.keys()
+        inspect_all(viewer, widgets)
+
+
+@pytest.mark.parametrize("example", ["head_direction"], indirect=True)
+def test_the_heading_is_decoded_from_spikes_that_the_curves_never_saw(example):
+    inputs = example.session()
+    posterior, heading = inputs["decoded"].data, inputs["heading"].data
+    wake = heading.time_support
+    awake = posterior.restrict(wake)
+    assert awake.t[0] > wake.start[0] + wake.tot_length() / 2
+    decoded = awake.columns.to_numpy()[awake.d.argmax(axis=1)]
+    error = decoded - awake.value_from(heading).d  # NaN where the camera lost an LED
+    error = abs((error + np.pi) % (2 * np.pi) - np.pi)
+    assert np.degrees(np.nanmedian(error)) < 10  # 90 by chance
+
+
+@pytest.mark.parametrize("example", ["grid_cells"], indirect=True)
+def test_grid_cells_tell_more_about_the_place_than_chance(example):
+    units = example.session()["units"].data
+    bits = units["bits_above_chance"]
+    assert (bits > 0).all()
+    assert np.argsort(-bits).tolist() == [3, 2, 1, 4, 5, 0]
+
+
+@pytest.mark.parametrize("example", ["ripples"], indirect=True)
+def test_cells_fire_together_in_the_detected_ripples(example):
+    inputs = example.session()
+    ripples, units, sleep = inputs["ripples"], inputs["units"].data, inputs["sleep"].data
+    assert len(ripples) == 72
+    others = sleep[sleep["state"] == "NREM"].set_diff(ripples)
+    for kind, least in ("pyramidal cell", 5), ("interneuron", 2):
+        cells = units[units["cell_type"] == kind]
+        inside, outside = (
+            sum(map(len, cells.restrict(epochs).values())) / epochs.tot_length()
+            for epochs in (ripples, others)
+        )
+        assert inside / outside > least
+
+
+@pytest.mark.parametrize("example", ["theta"], indirect=True)
+def test_a_running_rat_has_a_theta_rhythm_that_interneurons_follow(example):
+    inputs = example.session()
+    running = inputs["spectrogram"].data.restrict(inputs["laps"].data)
+    assert 8 <= running.columns[running.d.mean(axis=0).argmax()] <= 10
+    units = inputs["units"].data
+    assert set(units["cell_type"]) == {"interneuron"}
+    assert np.median(units["phase_locking"]) > 0.25
+
+
+@pytest.mark.parametrize("example", ["pose_video"], indirect=True)
+def test_the_pose_keeps_its_graphics_and_leaves_out_unlikely_parts(example, widgets):
+    with closing_viewer(example.demo()) as viewer:
+        draw(viewer)
+        traces, camera = viewer.views["pose"], viewer.cameras["video"]
+        assert traces.scale.independent and len(traces.labels) == 8
+        # An offset coordinate should use most of its row at the opening fit.
+        count = traces.graphic.data.buffer.draw_range[1]
+        y = traces.graphic.data.value[:count, 1].reshape(len(traces.labels), -1)
+        snout = y[list(traces.labels).index("snout_y")]
+        assert 0.85 < np.nanmax(snout) - np.nanmin(snout) < 1
+
+        original, points, lines = camera.graphic, camera.points, camera.connections
+        assert viewer.frame_indices == {"video": 1230}
+        assert points.visible and lines.visible
+        assert points.data.buffer.draw_range == (0, 4)
+        assert lines.data.buffer.draw_range == (0, 12)
+        inspect(viewer, widgets, "video")
+        menu(viewer, widgets, "points")
+        assert not points.visible and lines.visible
+        menu(viewer, widgets, "links", "points")
+        assert points.visible and not lines.visible
+
+        viewer.seek(5)
+        draw(viewer)
+        assert viewer.frame_indices == {"video": 150}
+        assert camera.graphic is original
+        assert points is camera.points and lines is camera.connections
+        assert points.visible and not lines.visible
+        # The traces go up where the image goes down. The tail base is unlikely here.
+        expected = traces.track.source.d[150].reshape(4, 2).copy()
+        expected[:, 1] = 480 - expected[:, 1]
+        assert np.isnan(expected[3]).all() and points.data.buffer.draw_range == (0, 3)
+        np.testing.assert_allclose(points.data.value[:3, :2], expected[:3])
+        np.testing.assert_allclose(expected[0], [620.18787, 84.67725])  # from the table
+        menu(viewer, widgets, "links")
+        assert lines.visible and lines.data.buffer.draw_range == (0, 6)
+        np.testing.assert_allclose(lines.data.value[:2, :2], expected[[0, 1]])
+
+
+def test_a_recording_arrives_once_and_is_checked(tmp_path):
+    original, path = tmp_path / "original", tmp_path / "data" / "copy"
+    original.write_bytes(bytes(range(256)) * 100)
+    content = original.read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
+    source = {"url": original.as_uri(), "bytes": len(content), "sha256": digest}
+    path.parent.mkdir()
+    path.with_name("copy.part").write_bytes(content[:1000])  # of an interrupted transfer
+    fetch(path, source)
+    assert path.read_bytes() == content and [*path.parent.iterdir()] == [path]
+    original.unlink()
+    fetch(path, source)
+    path.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        fetch(path, source)
+    assert path.read_bytes() == b"changed"

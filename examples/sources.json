@@ -1,0 +1,26 @@
+{
+  "Mouse32-140822.nwb": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/e8b/df6/e8bdf61a-1f91-4f99-a135-9928c3a84e6a",
+    "bytes": 26001037,
+    "sha256": "f6084efee5045f44544dc2c2801798d2d62d3cdd704647af55ef662bca688d92"
+  },
+  "10884-03080402.nwb": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/568/70d/56870d3a-f2a7-4632-8598-010481c07c24",
+    "bytes": 15911588,
+    "sha256": "89e1a1030565030d69bc061058403da8161ccaf103f20bdfeca56c37f4881501"
+  },
+  "Achilles-10252013": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/170/bca/170bca2e-c8ef-4a96-bb54-38a6e5dc6d8f",
+    "sha256": "cee5464c24f9b0896c73b223631a1590a3a6c80e646a8130cbf125c7fe0fea39"
+  },
+  "m3v1mp4.mp4": {
+    "url": "https://media.githubusercontent.com/media/pynapple-org/pynaviz/9dd5ef49584a101fa854833c856a8fcc1a9006f9/docs/examples/m3v1mp4.mp4",
+    "bytes": 2216380,
+    "sha256": "e2394b4221821cdb7206910a6efcec9db338cb497d1f880bd5a0ef2fd087ce59"
+  },
+  "m3v1mp4DLC_Resnet50_openfieldOct30shuffle1_snapshot_best-70.h5": {
+    "url": "https://media.githubusercontent.com/media/pynapple-org/pynaviz/9dd5ef49584a101fa854833c856a8fcc1a9006f9/docs/examples/m3v1mp4DLC_Resnet50_openfieldOct30shuffle1_snapshot_best-70.h5",
+    "bytes": 151341,
+    "sha256": "ac8afde8540446aadd22ad4dc2a51f4d51cf3e462c200a6de352619e6c1a82b1"
+  }
+}

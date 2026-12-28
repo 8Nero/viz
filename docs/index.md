@@ -8,5 +8,6 @@ Explore Pynapple signals, events, intervals and timestamped videos in one fastpl
 </picture>
 
 - The [README](https://github.com/8Nero/viz/blob/main/README.md) tells how to install viz and open a first session.
+- The [examples](examples.md) are sessions to try, most of them with published recordings.
 - The [viewer guide](viewer.md) explains the controls, layouts, colors and kinds of views.
 - The API reference lists every public call: [open a session](reference/index.md), [inputs](reference/inputs.md) and [the viewer](reference/viewer.md).

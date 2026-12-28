@@ -323,6 +323,17 @@ def inspect(viewer, widgets, name):
     refresh(viewer, widgets)
 
 
+def inspect_all(viewer, widgets):
+    """Open the inspector of every visible view. None of them moves the window or reads."""
+    shown = [name for name, view in viewer.views.items() if view.visible]
+    inspect(viewer, widgets, shown[0])  # makes the plots narrower, once
+    window, reads = viewer._window, log_reads(viewer)
+    for name in shown:
+        inspect(viewer, widgets, name)
+        assert "close" in widgets
+    assert viewer._window == window and not reads
+
+
 def hold(viewer, view, *stops):
     """Press on the name of a view and drag it over these places, without letting go."""
     left, top, _, height = view.subplot.viewport.rect
