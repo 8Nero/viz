@@ -327,20 +327,24 @@ def values_for(frame, rows, indices):
         return np.asarray(frame.d[rows, list(indices)])
     # HDF5 picks columns one by one, which takes much longer than reading all in between.
     between = np.asarray(frame.d[rows, first : last + 1])
-    return between[..., np.subtract(indices, first)]  # a pose reads a single row
+    # A list in the brackets takes much longer. A pose reads a single row.
+    return between.take(np.subtract(indices, first), axis=-1)
 
 
-def _blocks(frame, rows, indices, window):
+def _blocks(frame, rows, indices, window, whole=False):
     """Read rows in blocks of (first row, values), for as long as somebody waits for them.
 
     A compressed file decodes all of a chunk for any part of it, so each one is read once.
+    Only one with more than CHUNK_VALUES is divided, unless `whole` is true.
     """
     columns = len(indices) if indices is not None else math.prod(frame.shape[1:])
     most = max(1, BLOCK_VALUES // columns)
     chunks = getattr(frame.d, "chunks", None)
     chunk = chunks[0] if chunks and isinstance(chunks[0], int) else 1  # Dask has tuples there
     # As many whole chunks as fit in a block, or a larger one by itself.
-    step = min(max(chunk, most - most % chunk), max(most, CHUNK_VALUES // columns))
+    step = max(chunk, most - most % chunk)
+    if not whole:
+        step = min(step, max(most, CHUNK_VALUES // columns))
     for start in range(rows.start - rows.start % step, rows.stop, step):
         window.check()
         first = max(start, rows.start)
@@ -356,7 +360,8 @@ def _values_of(frame, rows, indices, window):
         return values_for(frame, rows, None)  # a view, which reads nothing yet
     columns = frame.shape[1:] if indices is None else (len(indices),)
     values = np.empty((rows.stop - rows.start, *columns), dtype=frame.dtype)
-    for first, block in _blocks(frame, rows, indices, window):
+    # They are all kept, so a large chunk takes no more memory than they do.
+    for first, block in _blocks(frame, rows, indices, window, whole=True):
         values[first - rows.start :][: len(block)] = block
     return values
 
@@ -369,7 +374,7 @@ def adds_up(frame):
     follow if there is nothing else, as in a decoder that only ran during short events.
     """
     columns = len(frame.columns)
-    if frame.dtype.kind != "f" or columns < 2:
+    if np.dtype(frame.dtype).kind != "f" or columns < 2:
         return False
     # Shares that were saved with two or three decimals add up only roughly.
     most = min(0.1, max(0.02, 0.005 * columns)) + 1e-6
