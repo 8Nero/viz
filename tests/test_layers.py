@@ -726,7 +726,7 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         assert panel.scale.independent and panel.primary.paint.by == "group"
         assert v.loader.loaded is loaded and panel.graphic is graphic
         assert list(panel.labels) == ["x", "y", "z"]
-        assert told(v, "pose", 1).endswith("x  30 a.u.")
+        assert told(v, "pose", 1).endswith("x  30.00 a.u.")
         xy = graphic.data.value[:12, :2].reshape(3, 4, 2)
         np.testing.assert_allclose(xy[:, 0, 1], -np.arange(3) - 1 / 2.2)
         colors = graphic.colors.value

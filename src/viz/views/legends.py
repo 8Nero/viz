@@ -232,15 +232,16 @@ class Legends:
             yield Run(panel.track.row_names[panel.order[row]], c.bright, 10, True)
         values = self._values(panel.primary)
         if values is not None and np.isfinite(values[row]):
-            yield from self._number(panel, panel.primary, values[row])
+            yield from self._number(panel, panel.primary, values[row], row)
 
-    def _number(self, panel, layer, value):
-        """A value with its unit, and room for the longest one in view."""
+    def _number(self, panel, layer, value, row=0):
+        """A value with its unit, and room for the longest one of its row in view."""
         data, own = layer.data, layer is panel.primary
-        low, high = data.limits if layer.fills else (data.low, data.high)
+        low, high = (end[panel.rows.loaded[row] if own else 0] for end in data.extent)
         unit = panel.value_unit if own else layer.owner.unit or panel.value_unit
         texts = [
-            panel.write_live(x) if own else within(x, high - low) for x in (value, low, high)
+            panel.write_live(x, panel.order[row]) if own else within(x, high - low)
+            for x in (value, low, high)
         ]
         size, *others = map(text_width, texts)
         return _quantity(texts[0], unit, self.colors.text, spare=max(size, *others) - size)
@@ -333,7 +334,7 @@ class Legends:
             yield Run(name, ink, 5 if shown else 14, tied=shown, mark=mark, **words)
             if shown:
                 ink = c.bright if row == lit else c.hint
-                yield Run(panel.write_live(values[row]), ink, **words)
+                yield Run(panel.write_live(values[row], i), ink, **words)
 
     def _place(self, panel, hover):
         """The value under the pointer, or the most likely place on the scale at the cursor."""
@@ -352,7 +353,7 @@ class Legends:
         yield Run(f"{float(panel.labels[row]):.{digits}f}", c.bright, 5, True, tied=True)
         yield Run(axis.unit, gap=10)
         if np.isfinite(values[row]):
-            yield from self._number(panel, panel.primary, values[row])
+            yield from self._number(panel, panel.primary, values[row], row)
 
     def _fitting(self, runs, room):
         """The first runs that fit. No word stands without the value that it is for."""

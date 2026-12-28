@@ -75,13 +75,19 @@ class Facts:
         if name not in self.live:
             field = self.view.fields[name]
             return field.summary if i is None else field.text(i)
-        values, write = self.live[name], self.view.write_live
-        if i is not None:
-            return write(values[i]) if np.isfinite(values[i]) else ""
-        values = values[np.isfinite(values)]
-        if not len(values):
-            return ""
-        return " to ".join(dict.fromkeys((write(values.min()), write(values.max()))))
+        if i is None:
+            return " to ".join(dict.fromkeys(self._ends(name)))
+        value = self.live[name][i]
+        return self.view.write_live(value, i) if np.isfinite(value) else ""
+
+    def _ends(self, name):
+        """The texts of the lowest and the highest value among all rows, if there are any."""
+        values = self.live[name]
+        known = np.flatnonzero(np.isfinite(values))
+        if not len(known):
+            return []
+        ends = values[known].argmin(), values[known].argmax()
+        return [self._value(name, known[k]) for k in ends]
 
     def _unit(self, name):
         return self.view.value_unit if name in self.live else self.view.fields[name].unit
@@ -381,10 +387,7 @@ class Facts:
         texts, field = (), self.view.fields.get(name)
         key = (self.view.name, name) if field is None else field
         if field is None:
-            values = self.live[name]
-            values = values[np.isfinite(values)]
-            if len(values):
-                texts = map(self.view.write_live, (values.min(), values.max()))
+            texts = self._ends(name)
         elif key not in self._widths:
             texts = field.samples
         # It never shrinks, so that the columns stay in place during playback.
@@ -514,7 +517,12 @@ class Facts:
             elif self._leans_left(name):
                 w.text(start + 10, y, fit(self._value(name, i), room - 16), ink)
             else:
-                text = fit(self._value(name, i), room - 10)
+                text = self._value(name, i)
+                if name in self.live:  # small values can need more room than the highest one
+                    key = view.name, name
+                    self._widths[key] = max(self._widths[key], text_width(text))
+                else:
+                    text = fit(text, room - 10)
                 w.text(start + room - 6, y, text, ink, right=True)
         if clicked:
             self._pick(i)
