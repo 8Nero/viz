@@ -283,9 +283,8 @@ class StateReader:
         pairs = self._pairs(rows)
         valid = np.isfinite(pairs).all(axis=1)
         if not valid.any():
-            return StateData.from_points(np.empty((0, 2), dtype=np.float32), np.empty(0))
-        xy = pairs.astype(np.float32)
-        xy[~valid] = np.nan
+            return StateData.from_points(np.empty((0, 2)), np.empty(0))
+        xy = np.where(valid[:, None], pairs, np.nan)
         times = self.frame.t[rows]
         ages = (times - lo) / (hi - lo)
         shade = span = None
@@ -307,15 +306,14 @@ class StateReader:
 
     def read_reference(self, window):
         """Read only the requested epochs, once for this pair of columns."""
-        pieces, times = [np.empty((0, 2))], [np.empty(0)]
+        pieces, times = [np.empty((0, 2), dtype=np.float32)], [np.empty(0)]
         for start, end in self.reference.values:
             rows = self.frame.get_slice(start, end)
             pairs = self._pairs(rows)
             valid = np.isfinite(pairs).all(axis=1)
             pieces.append(pairs[valid])
             times.append(self.frame.t[rows][valid])
-        xy = np.concatenate(pieces, dtype=np.float32, casting="same_kind")
-        return StateData.from_points(xy, np.concatenate(times))
+        return StateData.from_points(np.concatenate(pieces), np.concatenate(times))
 
 
 @dataclass(frozen=True)

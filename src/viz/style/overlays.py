@@ -49,10 +49,10 @@ def scale_bar(draw, start, end, colors):
     draw.add_line(start, end, u32(colors.bright), 1.5)
 
 
-def on_screen(subplot, points):
-    """Where the points of a path lie on the canvas."""
-    left, top, width, height = subplot.viewport.rect
-    (x0, x1), (y0, y1) = subplot.x_range, subplot.y_range
+def on_screen(path, points):
+    """Where points of a path lie on the canvas."""
+    left, top, width, height = path.subplot.viewport.rect
+    (x0, x1), (y0, y1) = path.ranges
     x, y = np.asarray(points, dtype=float).T
     return np.column_stack(
         (left + (x - x0) / (x1 - x0) * width, top + (y1 - y) / (y1 - y0) * height)
@@ -131,7 +131,7 @@ def box(draw, panel):
     draw.push_clip_rect((left, top), (right, bottom))
     draw.add_rect((left, top), (right, bottom), ink)
     if path:
-        low, high = panel.subplot.x_range
+        low, high = panel.state.ranges[0]
         last = left + 4
         for dx, label in ticks((low + high) / 2, high - low, width, 76):
             if not 3 <= dx <= width - 3:
@@ -158,7 +158,7 @@ def _side_marks(panel):
     _, top, _, height = panel.subplot.viewport.rect
     bottom = top + height
     if panel.state is not None:
-        low, high = panel.subplot.y_range
+        low, high = panel.state.ranges[1]
         marks = ticks((low + high) / 2, high - low, height, 40)
         return [(bottom - dy, label + panel.state.suffix) for dy, label in marks]
     if panel.axis is not None or panel.has_trace and len(panel.labels) == 1:

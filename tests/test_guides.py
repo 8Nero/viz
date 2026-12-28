@@ -329,8 +329,9 @@ def test_dense_stack_bar_follows_gain_without_a_gutter(labels, monkeypatch):
         assert rect == v.panels[0].subplot.viewport.rect
 
 
-def test_path_axes_follow_the_spatial_camera(labels):
-    data = nap.TsdFrame(t=[0, 1, 2], d=[[1, 1], [2, 2], [3, 4]])
+@pytest.mark.parametrize("start", [1, 5_248_321])
+def test_path_axes_follow_the_spatial_camera(labels, start):
+    data = nap.TsdFrame(t=[0, 1, 2], d=start + np.array([[0, 0], [1, 1], [2, 3]]))
     with open_viewer({"xy": data}, center=1, span=2, guides="axes") as v:
         v.set_state_space("xy", 0, 1)
         draw(v)
@@ -342,8 +343,10 @@ def test_path_axes_follow_the_spatial_camera(labels):
         h = area.viewport.rect[3]
         bottom = [(s, x) for s, x, y in labels if y > h - 20]
         assert bottom
+        ends = v.panels[0].state.graphic.data.value[[0, 2], 0]
+        first, last = (area.map_world_to_screen((x, 0, 0))[0] for x in ends)
         for text, x in bottom:
-            assert x == pytest.approx(area.map_world_to_screen((float(text), 0, 0))[0])
+            assert x == pytest.approx(first + (last - first) * (float(text) - start) / 2)
 
 
 def test_one_plate_holds_the_whole_name_line_in_its_colors(labels):
