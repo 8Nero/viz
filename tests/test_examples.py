@@ -5,6 +5,7 @@ from importlib import import_module
 from pathlib import Path
 
 import numpy as np
+import pynapple as nap
 import pytest
 
 from examples.recordings import fetch
@@ -52,6 +53,56 @@ def test_the_heading_is_decoded_from_spikes_that_the_curves_never_saw(example):
     error = decoded - awake.value_from(heading).d  # NaN where the camera lost an LED
     error = abs((error + np.pi) % (2 * np.pi) - np.pi)
     assert np.degrees(np.nanmedian(error)) < 10  # 90 by chance
+
+
+@pytest.mark.parametrize("example", ["ring"], indirect=True)
+def test_the_activity_goes_around_one_ring_awake_and_in_rem_sleep(example):
+    inputs = example.session()
+    activity, heading, units, sleep = (view.data for view in inputs.values())
+    wake, rem = inputs["activity"].reference, sleep[sleep["label"] == "REMstate"]
+    awake, asleep = activity.restrict(wake), activity.restrict(rem)
+    facing = np.degrees(awake.value_from(heading).d)  # NaN where the camera lost an LED
+
+    def learn(part):
+        return np.array([awake.d[part & (facing // 10 == i)].mean(axis=0) for i in range(36)])
+
+    def nearest(states, ring):
+        away = np.linalg.norm(states[:, None] - ring, axis=2)
+        return away.argmin(axis=1), away.min(axis=1)
+
+    first = awake.t < wake.start[0] + wake.tot_length() / 2
+    place, _ = nearest(awake.d[~first], learn(first))
+    error = abs((10 * place + 5 - facing[~first] + 180) % 360 - 180)
+    assert np.nanmedian(error) < 12  # 90 by chance
+    ring = learn(np.isfinite(facing))
+    close = np.quantile(nearest(awake.d, ring)[1], 0.95)
+
+    # Headings 60° apart or more never meet, though two of them do on the first two axes.
+    steps = abs(np.subtract.outer(range(36), range(36)))
+    far = np.minimum(steps, 36 - steps) >= 6
+    apart = [np.linalg.norm(ring[:, None, :n] - ring[:, :n], axis=2) for n in (2, 3)]
+    flat, solid = (between[far].min() / between.max() for between in apart)
+    assert flat < 0.05 and solid > 0.1
+
+    # REM sleep is as close to the ring, but not with each axis at a time of its own.
+    shifted = np.column_stack([np.roll(axis, 5000 * i) for i, axis in enumerate(asleep.d.T)])
+    assert (nearest(asleep.d, ring)[1] < close).mean() > 0.7
+    assert (nearest(shifted, ring)[1] < close).mean() < 0.5
+
+    # There each unit fires at the same part of the ring as awake.
+    def rates(epochs):
+        part = nearest(activity.restrict(epochs).d, ring)[0] // 3
+        fired = units.count(0.1).restrict(epochs).d
+        return np.array([fired[part == i].mean(axis=0) for i in range(12)]).T
+
+    assert min(np.corrcoef(*unit)[0, 1] for unit in zip(rates(wake), rates(rem))) > 0.9
+
+    # At the time in the docs the head is still, and the activity visits the whole ring.
+    shown = nap.IntervalSet(7425, 7525)
+    assert np.degrees(np.ptp(heading.restrict(shown).d)) < 15
+    place, away = nearest(activity.restrict(shown).d, ring)
+    visits = np.bincount(place[away < close] // 3, minlength=12)
+    assert visits.min() > 20  # of 0.1 s to each 30°
 
 
 @pytest.mark.parametrize("example", ["grid_cells"], indirect=True)

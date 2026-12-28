@@ -51,6 +51,18 @@ The first three make their own data. The others open published recordings, which
 
 Data: Mouse32-140822 of [Peyrache et al. 2015](https://doi.org/10.1038/nn.3968) from [DANDI 000056](https://doi.org/10.48324/dandi.000056/0.261106.1949), 26 MB. After the tutorial [Analysing head-direction cells](https://pynapple.org/examples/tutorial_HD_dataset.html).
 
+## A ring of activity
+
+![A path around a closed ring in a box, in the colors of the heading, with a gray cloud of the whole exploration behind it and a gray shadow on the floor. Beside it the heading in the same colors, the spikes of 20 units sorted by the direction they prefer, and the sleep state.](images/example-ring.png)
+
+[ring.py](https://github.com/8Nero/viz/blob/main/examples/ring.py) follows the rates of 49 units in the same mouse, 23 of them head-direction cells by the test of the lab, along their first three principal components, which hold 67 % of the variance. As the mouse turns, the [path](viewer.md#a-path-in-3d) goes around one closed ring. The components know nothing of the heading. Yet once the first half of the exploration tells which heading belongs to which place on the ring, the place tells the heading in the second half, with a median error of 9°.
+
+- Click **PC3** beside the box to look along it. On PC1 and PC2 alone the ring crosses itself, so one spot stands for two headings 110° apart. Click it again to see them come apart.
+- Click unit **7** to see the part of the ring where it fires.
+- Press **/**, type `7475` and press **Enter** to go to REM sleep. The mouse lies still and the path keeps one color, but the activity goes on around the whole ring, and the unit fires at the same part of it. By the distance that holds 95 % of the exploration, 77 % of all REM sleep is on the ring and 68 % of the other time awake, against 40 % of REM sleep when each unit is shifted in time by itself.
+
+Data: the same recording. After [Chaudhuri et al. 2019](https://doi.org/10.1038/s41593-019-0460-x).
+
 ## Grid cells
 
 ![The path of a rat in a square arena with the spikes of one unit on it in separate clusters, beside the raster of six units](images/example-grid-cells.png)
