@@ -86,6 +86,11 @@ class Facts:
     def _unit(self, name):
         return self.view.value_unit if name in self.live else self.view.fields[name].unit
 
+    def _told(self, name, i):
+        """The value with its unit, or nothing at all if it is missing."""
+        value = self._value(name, i)
+        return f"{value} {self._unit(name)}".rstrip() if value else ""
+
     def _tinted(self):
         """Whether each row has a color of its own in the plot."""
         return self.view.has_rows and not self.view.heatmap
@@ -171,7 +176,7 @@ class Facts:
 
         items = []
         for name in self._known():
-            hint = f"{self._value(name, i)} {self._unit(name)}".strip()
+            hint = self._told(name, i)
             curve = None if name in self.live or i is None else view.fields[name].array(i)
             items.append(Item(name, partial(tick, name), name in shown, hint, curve=curve))
         return search(items, text)
@@ -456,8 +461,7 @@ class Facts:
                 text = fit(name or self.view.noun, width - 10)
                 extent = text_width(text)
             if name and hot:  # what all rows span
-                span = f"{self._value(name, None)} {self._unit(name)}".strip()
-                w.tip(f"{name}\n{span}".strip())
+                w.tip(f"{name}\n{self._told(name, None)}".strip())
             right = name is not None and not self._leans_left(name)
             x = left + width - 6 - extent if right else left + 10 * (name is not None)
             w.text(x, y, text, ink, bold=True)

@@ -1017,6 +1017,19 @@ def test_fields_whose_names_end_alike_after_hashes_sort_on_their_own(widgets):
             assert v.panels[0].sort_field == name
 
 
+def test_a_missing_value_has_no_unit_in_the_list_of_fields(widgets):
+    values = np.column_stack((np.full(11, np.nan), np.arange(11.0)))
+    fields = {"depth": [1, 2], "area": [3, 4]}
+    lfp = nap.TsdFrame(np.arange(11) / 10, values, columns=["dead", "live"], metadata=fields)
+    with open_viewer({"lfp": lfp}, center=0.5, span=1, units={"lfp": "mV"}) as v:
+        inspect(v, widgets, "lfp")
+        for row, told in (("row0", "✓ | now"), ("row1", "✓ | now | 5.0 mV")):
+            menu(v, widgets, row, "fields")
+            assert told in lines(v, "##Popup")
+            strike(v, "Escape")
+            refresh(v, widgets)
+
+
 def test_missing_values_are_blank_and_dates_and_yes_or_no_are_words(widgets):
     fields = {
         "region": ["CA1", None, "CA3"],
