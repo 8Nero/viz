@@ -1,10 +1,12 @@
 """Numerical checks that require neither graphics nor the gallery files."""
 
+import h5py
 import numpy as np
 import pynapple as nap
 import pytest
 
 from viz.data.adapters import (
+    PoseReader,
     StateReader,
     Track,
     interval_window,
@@ -554,6 +556,35 @@ def test_only_text_is_the_unit_of_the_values(name):
         # The units that take part in a ripple, for one, are not what it is measured in.
         ripples = nap.IntervalSet([0, 2], [1, 3], metadata={name: given})
         assert Track("ripples", ripples).unit == unit
+
+
+@pytest.fixture
+def filed(tmp_path, monkeypatch):
+    """A recording in a file with chunks of 400 rows, the same in memory and the reads of it."""
+    values = np.random.default_rng(0).normal(0, 100, (1000, 4)).astype("i2")
+    names, times = ["a_x", "a_y", "b", "c"], np.arange(len(values)) / 100
+    reads, read = [], h5py.Dataset.__getitem__
+    monkeypatch.setattr(
+        h5py.Dataset, "__getitem__", lambda d, key: reads.append(key) or read(d, key)
+    )
+    with h5py.File(tmp_path / "lfp.h5", "w") as file:
+        data = file.create_dataset("lfp", data=values, chunks=(400, 2), compression="gzip")
+        frame = nap.TsdFrame(times, data, columns=names, load_array=False)
+        yield frame, nap.TsdFrame(times, values, columns=names), reads
+
+
+def test_a_file_hands_over_all_columns_up_to_the_last_one(filed):
+    frame, loaded, reads = filed
+    for statistic, part in ((None, "xy"), ("mean", "values")):
+        readers = [Track("LFP", f).frame_reader((0, 1, 3), statistic) for f in (frame, loaded)]
+        reads.clear()
+        read, want = (getattr(reader.read(Window(5, 9, 20)), part) for reader in readers)
+        np.testing.assert_allclose(read, want)
+        assert reads and all(columns == slice(0, 4) for _, columns in reads)
+    # A pose reads the single row of a video frame.
+    poses = [PoseReader(f, frame.t, []).read(7, (400, 400)) for f in (frame, loaded)]
+    for read, want in zip(*poses):
+        np.testing.assert_array_equal(read, want)
 
 
 def test_frame_selection_preserves_mixed_labels_and_rejects_ambiguous_ones():

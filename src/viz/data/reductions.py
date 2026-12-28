@@ -302,9 +302,14 @@ class Trace:
 
 def values_for(frame, rows, indices):
     """Select in source order, including on disk-backed arrays with sorted-index I/O."""
-    if indices is not None:
+    if indices is None:
+        return np.asarray(frame.d[rows])
+    first, last = indices[0], indices[-1]
+    if isinstance(frame.d, np.ndarray) or last - first >= 8 * len(indices):
         return np.asarray(frame.d[rows, list(indices)])
-    return np.asarray(frame.d[rows])
+    # HDF5 picks columns one by one, which takes much longer than reading all in between.
+    between = np.asarray(frame.d[rows, first : last + 1])
+    return between[..., np.subtract(indices, first)]  # a pose reads a single row
 
 
 def adds_up(frame):
