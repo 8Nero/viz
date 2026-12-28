@@ -674,6 +674,28 @@ def test_alt_scroll_sizes_what_lies_under_the_pointer_without_zooming():
         assert v.span < 10
 
 
+def test_a_modifier_that_changed_in_another_window_is_known_here():
+    """A notebook sees only the keys that go down or up while its figure has them."""
+    speed = nap.Tsd(t=np.arange(20.0), d=np.arange(20.0))
+    with open_viewer({"speed": speed}, center=10, span=4) as v:
+        draw(v)
+        view = v.views["speed"]
+        x, y = spot(view)
+        send(v, "key_down", key="Alt", modifiers=("Alt",))
+        scroll(v, view, -4)
+        assert v.span == 8 and view.scale.gain == 1
+        send(v, "key_down", key="Shift", modifiers=("Shift",))
+        drag(v, y, x, x - 100)
+        assert v.range is None and v.center > 10
+        send(v, "wheel", x=x, y=y, dx=0, dy=100, modifiers=("Alt",))
+        assert v.span == 8 and view.scale.gain != 1
+        send(v, "key_down", key="Control", modifiers=("Control",))
+        strike(v, "/", "/")
+        draw(v)
+        strike(v, "s", "s")
+        assert v.controls.find._text == "s"
+
+
 def test_alt_scroll_leaves_an_angle_its_whole_turn():
     phase = np.linspace(0, 6.28, 50)
     frame = nap.TsdFrame(t=np.arange(50), d=np.c_[phase, phase[::-1]])

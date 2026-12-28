@@ -123,6 +123,12 @@ ARROWS = {
     "ArrowUp": imgui.Key.up_arrow,
     "ArrowDown": imgui.Key.down_arrow,
 }
+MODIFIERS = {
+    "Shift": imgui.Key.mod_shift,
+    "Control": imgui.Key.mod_ctrl,
+    "Alt": imgui.Key.mod_alt,
+    "Meta": imgui.Key.mod_super,
+}
 REPEAT = 0.25, 0.1  # seconds before a held arrow repeats, and between its steps
 # GLFW's keypad + and keypad Enter arrive under this one name. Only + also types a character.
 KEYPAD_ENTER = chr(335)
@@ -225,6 +231,9 @@ class Controls(ImguiWindow):
             "key_down",
             "resize",
             order=-100,
+        )
+        figure.canvas.add_event_handler(
+            self._modifiers, "pointer_down", "wheel", "key_down", order=-100
         )
         figure.canvas.add_event_handler(self._key, "key_down")
         # Before ImGui, which keeps the characters of a text field to itself.
@@ -558,6 +567,15 @@ class Controls(ImguiWindow):
             imgui.set_current_context(self._imgui)
             imgui.internal.clear_active_id()
             event["stop_propagation"] = True
+
+    def _modifiers(self, event):
+        """Tell ImGui which modifiers are down now.
+
+        By itself it follows their keys, but a notebook never sees one that goes down or up in
+        another cell, tab or window.
+        """
+        for name, key in MODIFIERS.items():
+            self._imgui.io.add_key_event(key, name in event["modifiers"])
 
     def draw(self):
         """Report a failing widget and keep the window drawing.
