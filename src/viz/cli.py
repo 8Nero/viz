@@ -70,8 +70,7 @@ def main(argv=None):
         with warnings.catch_warnings():
             warnings.simplefilter("always")
             warnings.showwarning = tell
-            options = {"allow_pickle": args.allow_pickle}
-            session = load_session(project, args.sub, args.ses, **options)
+            session = load_session(project, args.sub, args.ses, allow_pickle=args.allow_pickle)
     except (OSError, ValueError) as exc:
         sys.exit(f"viz: {exc}")
     unknown = set(args.only or ()) - set(session)

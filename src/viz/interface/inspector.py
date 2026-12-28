@@ -104,7 +104,7 @@ class Inspector(ImguiWindow):
             self.close()
             return
         view = view or self.viewer.focused
-        if view is not None and self.viewer._on_screen(view):
+        if view is not None and self.viewer._has_plot(view):
             self.open(view)
         else:
             self.ui.tell_hidden()
@@ -129,7 +129,7 @@ class Inspector(ImguiWindow):
 
     def show(self):
         """Draw the open inspector within the bar's pass."""
-        if self.view is not None and not self.viewer._on_screen(self.view):
+        if self.view is not None and not self.viewer._has_plot(self.view):
             # Go along with a view that takes up the whole figure.
             full = self.viewer.maximized
             self.open(full) if full is not None else self.close()

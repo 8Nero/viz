@@ -127,7 +127,7 @@ def _facing(node, across, last):
     """The views of a group that touch the border after it, or before it."""
     if isinstance(node, str):
         return [node]
-    kids = [node.kids[-last]] if node.across == across else node.kids
+    kids = [node.kids[-1 if last else 0]] if node.across == across else node.kids
     return [name for kid in kids for name in _facing(kid, across, last)]
 
 
@@ -143,7 +143,7 @@ def _join(kind, kids):
 
 def _without(node, name):
     """Take a view out and close the gap, in a new split."""
-    if node == name or not isinstance(node, Split):
+    if not isinstance(node, Split):
         return None if node == name else node
     kids = [_without(kid, name) for kid in node.kids]
     left = [i for i, kid in enumerate(kids) if kid is not None]
@@ -182,7 +182,7 @@ def _allot(room, fixed, least, feet, shares):
 class Tree:
     """The present arrangement. Hidden views keep their place in it."""
 
-    automatic = False  # whether nobody has chosen another arrangement than the default
+    automatic = False  # whether this is still the default arrangement
 
     def __init__(self, views):
         self.views = views  # shapes by name

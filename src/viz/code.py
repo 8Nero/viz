@@ -107,8 +107,8 @@ def selection(viewer):
 class Settings(NamedTuple):
     """What an input can open with: the calls that set it, also to what viz chooses itself."""
 
+    path: bool  # whether it is drawn as one
     drawn: str
-    look: str
     labels: str
     order: str
     scale: str
@@ -119,7 +119,7 @@ def settings(viewer):
     """The settings of every panel now. A look only tells what differs from the first ones."""
     return {
         panel.name: Settings(
-            panel.view_type.lower(),
+            panel.state is not None,
             _drawn(viewer, panel),
             _labels(panel),
             _order(panel),
@@ -239,35 +239,35 @@ def _contacts(link):
 def _rows(viewer, panel):
     """Which columns or units are on show, how they are drawn and in what order."""
     name, track, opened = panel.name, panel.track, viewer.opened[panel.name]
-    drawn, look = panel.view_type.lower(), _drawn(viewer, panel)
-    before = opened.look
-    if opened.drawn == "path" != drawn:
+    is_path, drawn = panel.state is not None, _drawn(viewer, panel)
+    before = opened.drawn
+    if opened.path and not is_path:
         before = _call("set_traces", name)
         yield before  # only a plot over time has rows to choose and to sort
     link = viewer._probe_for.get(name)
     usual = tuple(range(len(track.labels)))
     if link is not None and name in link.targets:
         usual = link.source_rows(name)  # which can still be in an order of their own
-    if panel.columns not in (None, usual) and not opened.drawn == drawn == "path":
+    if panel.columns not in (None, usual) and not (opened.path and is_path):
         yield _try(_columns, panel)
-    if look != before:
-        yield look
-    if drawn != "path" and not panel.graded and (order := _order(panel)) != opened.order:
+    if drawn != before:
+        yield drawn
+    if not is_path and not panel.graded and (order := _order(panel)) != opened.order:
         yield order
 
 
 def _drawn(viewer, panel):
     """How a frame is drawn."""
-    drawn, name = panel.view_type.lower(), panel.name
-    if drawn == "path":
+    look, name = panel.view_type.lower(), panel.name
+    if look == "path":
         columns = panel.state.reader.columns
         return _call("set_state_space", name, *columns, **_path(viewer, panel))
-    if drawn == "image":
+    if look == "image":
         options = {} if panel.statistic == "mean" else {"statistic": panel.statistic}
         if panel.scale_choice is not None:
             options["scale"] = panel.scale_choice
         return _call("set_heatmap", name, **options)
-    return _call("set_areas" if drawn == "areas" else "set_traces", name)
+    return _call("set_areas" if look == "areas" else "set_traces", name)
 
 
 def _order(panel):

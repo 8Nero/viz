@@ -479,7 +479,7 @@ class Pickers:
         viewer, view = self.viewer, popup.view
         # A probe shows the colors of its rows even while their own view is hidden.
         places = view, *(probe for probe in viewer.probe_views if probe.host is view)
-        stale = popup.look != view.look or not any(map(viewer._on_screen, places))
+        stale = popup.look != view.look or not any(map(viewer._has_plot, places))
         stale |= not popup.valid()
         leave = imgui.is_key_pressed(imgui.Key.escape) and not self.ui.widgets.typing
         if not stale:

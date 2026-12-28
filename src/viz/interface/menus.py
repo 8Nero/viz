@@ -38,7 +38,7 @@ class Menus:
 
     def _view(self, view):
         v = self.viewer
-        if not v._on_screen(view):
+        if not v._has_plot(view):
             return False
         hint, fill = (self.ui.shortcuts[name].label for name in ("inspect", "fill"))
         opened = self.ui.inspector.view is view

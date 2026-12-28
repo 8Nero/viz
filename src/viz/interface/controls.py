@@ -865,7 +865,7 @@ class Controls(ImguiWindow):
     def focus(self, view):
         """Let the keys act on a view, and an open inspector tell about it if it can."""
         self.viewer._focused = view
-        if self.inspector.view is not None and self.viewer._on_screen(view):
+        if self.inspector.view is not None and self.viewer._has_plot(view):
             self.inspector.open(view)
 
     def _resize_marks(self, panel, wheel, sideways):
