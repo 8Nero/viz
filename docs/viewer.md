@@ -136,10 +136,11 @@ Each input has a view with its name at the top left. The strong line through the
 | Click | Move the cursor there and select what is under the pointer: a channel, unit, area, event, interval, contact or body part. The other rows step back. A click on nothing lets go. |
 | Drag | Move the window. The cursor stays at its time, even out of view. Over a video or a path this moves the picture, and a [path in 3D](#a-path-in-3d) turns. |
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
-| Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. It stays until **Esc** or the next selection. Over a path in 3D this moves the picture. |
+| Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
 | Alt + scroll | Change the amplitude of traces, the range of image colors or the height of ticks. With Shift it is the width of lines or ticks. |
 | Double-click | Frame an interval in its own row, or fit a trace, a video or a path. |
 | Click a name | Open or close the [inspector](#the-inspector), which has every setting of that view. |
+| Click the name of an axis | Look along it in a [path in 3D](#a-path-in-3d). Click it again to turn back. |
 | Drag a name | [Move the view](#arrange-the-views), or put a trace on top of another view. |
 | Right-click | A name offers **Inspect**, **Fit to the data**, **Fill the window**, **Hide** and [**Copy as Python**](#copy-as-python). An interval offers **Fit interval** and **Copy as Python**. |
 | Drag a border | Resize the views on both sides. |
@@ -294,7 +295,7 @@ The view under the pointer always shows its row names and scale. Guides keep the
 
 - **None** is the Python default.
 - **Scale bars** give traces with a shared range an amplitude bar, rows on a scale their ticks and a path in 3D the names of its axes. The [examples](examples.md) start in this mode.
-- **Boxed axes** frame each time plot and path. A single trace has numeric ticks, a stack has the ID of each channel, and the ticks of a path follow its zoom. In 3D they stand along the edges of its box.
+- **Boxed axes** frame each time plot and path. A single trace has numeric ticks, a stack has the ID of each channel, and the ticks of a path follow its zoom. In 3D they stand along the edges of its box, each at a line of a grid on the walls.
 
 Pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`.
 
@@ -509,10 +510,11 @@ viewer.set_state_space("Path", "x", "y", "z", trail=3, angle=(-60, 25))
 
 ![A flight in a box, colored by its speed, with a gray shadow on the floor and the spikes of the selected unit on the path. The pointed sample has a line to the floor, and its x, y and z stand beside the name.](images/path-3d.png)
 
-- **Turn** the box with a drag and move it with Shift + drag. Scroll zooms at the pointer, and the next turn goes around the sample that was there. A fit keeps the angle.
-- **Angle** in the inspector does the same with two numbers. **Turn** is the azimuth and **Tilt** the elevation of the viewer in degrees, in the order of `angle`. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
+- **Turn** the box with a drag. Click the name of an axis to look along it, and again to turn back. A fit keeps the angle.
+- **Zoom and move.** The box is the frame of this path. Scroll for a closer look at the sample closest to the pointer, and Shift + drag to see what lies beside it. The box stays where it is, and its walls cut the rest. Outside, a thin gray line shows where the path goes on, and the current point is a small dot. Seen along an axis, a zoom keeps what lies in front and behind, as on a flat path. Scroll back to see the whole path again, or double-click.
+- **Angle** in the inspector turns it with two numbers. **Turn** is the azimuth and **Tilt** the elevation of the viewer in degrees, in the order of `angle`. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
 - **Depth.** The shadow of the path lies on the floor, right below it, and a line joins the current point to it. Where the path crosses itself, the part in front covers the other one. The current point and the spikes are never covered. There is no perspective, so a length along an axis looks the same anywhere in the box. From below there is no shadow.
-- **Box.** It holds what the last fit saw, grows where the path leaves it and shows only the edges behind the path. Point at the view to see the names of its axes. [Guides](#guides) keep them on screen, and boxed axes add a scale.
+- **Box.** It holds what the last fit saw, and makes room for a path that leaves it. A side that a zoom has cut waits with this until you scroll back. Only the edges behind the path are drawn. Point at the view to see the names of its axes. [Guides](#guides) keep them on screen, and boxed axes add numbers and a grid.
 
 ### Interval labels and lengths
 

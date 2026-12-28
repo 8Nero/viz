@@ -48,6 +48,7 @@ class Panel(View):
         self.shades = False  # whether these intervals tint the other time views
         self.state = None
         self.path_options = {}
+        self.angle = None  # of the last path in 3D
         self.statistic = "mean"  # of the next image
         self._limits = {}  # color limits of the statistic that is not on show
         self.named = True  # whether intervals show their labels, in every plot of intervals

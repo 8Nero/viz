@@ -519,13 +519,14 @@ class Inspector(ImguiWindow):
             held = now[axis] if axis < len(now) else None
             if axis == 2:
                 yield Item("None", partial(apply, z=None, angle=None), held is None)
+            angle = {"angle": view.angle} if axis == 2 and held is None else {}
             for i in columns:
                 if held is None and i in now:
                     continue  # there is nothing to swap it for
                 new = [held if k == i else k for k in now]
                 new[axis:] = [i, *new[axis + 1 :]]
-                labels = (view.track.labels[k] for k in new)
-                yield Item(names[i], partial(apply, **dict(zip("xyz", labels))), i == held)
+                labels = dict(zip("xyz", (view.track.labels[k] for k in new)))
+                yield Item(names[i], partial(apply, **labels, **angle), i == held)
 
         for axis, word in enumerate("XYZ"[: len(columns)]):
             text = names[reader.indices[axis]] if axis < len(reader.indices) else "None"

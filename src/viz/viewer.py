@@ -1453,6 +1453,8 @@ class Viewer:
                 row = site if other is probe else probe.link.row(other, site)
                 if other is not view and other.picked != row:
                     self._pick(other, row)
+        for panel in self.spatial_panels:
+            panel.state.settle(self.guides)
         half = self.span / 2
         bounds = self._offset - half, self._offset + half
         for panel in self.time_panels:

@@ -11,7 +11,7 @@ class Palette:
     raised: str  # menus, tooltips and Find
     hover: str  # the menu row under the pointer
     divider: str
-    rail: str  # the line of a row of the session, and frames of plates
+    rail: str  # the line of a row of the session, frames of plates, a path outside of its box
     text: str
     bright: str  # the cursor, the name of the view under the pointer, and scale bars
     path: str  # the whole path behind its trail

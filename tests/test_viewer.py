@@ -1326,6 +1326,19 @@ def test_refit_restores_a_zoomed_video_camera(rgb_camera, widgets):
         assert (camera.zoom, camera.local.x) == fitted
 
 
+def test_a_drag_moves_the_picture_of_a_camera(rgb_camera):
+    path, _ = rgb_camera
+    with open_viewer({"camera": viz.Video(path, t=[1, 1.3, 2])}, center=1, span=1) as v:
+        draw(v)
+        view = v.views["camera"]
+        view.subplot.controller.damping = 0
+        left, top, width, height = view.subplot.viewport.rect
+        x, y, camera = left + width / 2, top + height / 2, view.subplot.camera
+        before = camera.local.x
+        drag(v, y, x, x + width / 4)
+        assert camera.local.x < before - camera.width / 5
+
+
 def test_pose_points_alone_need_no_extra_panel_or_connections(rgb_camera, widgets):
     path, requests = rgb_camera
     pose = nap.TsdFrame(t=[1, 1.3, 2], d=[[2, 5], [4, 1], [3, 7]], columns=["paw_x", "paw_y"])

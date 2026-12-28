@@ -13,6 +13,9 @@ from .layers import tint, upload
 class StateSpace:
     """A fixed reference, a moving path and a cursor in one spatial camera."""
 
+    axis = None  # of a path in 3D, with its name under the pointer
+    turning = False
+
     def __init__(self, panel):
         self.panel = panel
         self.subplot = panel.subplot
@@ -192,7 +195,7 @@ class StateSpace:
         parts = self.cloud, self.data, around
         bounds = [part.bounds for part in parts if part is not None and part.bounds]
         if self.current is not None:
-            bounds.append((self.current[1:],) * 2)
+            bounds.append((np.float32(self.current[1:]),) * 2)  # as it is drawn
         if not bounds:
             return
         low = np.minimum.reduce([b[0] for b in bounds], dtype=float)
@@ -201,6 +204,9 @@ class StateSpace:
         with self.subplot.controller.pause():
             self.subplot.camera.set_state(self._around(low, high))
         self._fit_pending = False
+
+    def settle(self, guides):
+        """Before each frame. A flat picture holds its place, whatever the size of the view."""
 
     @property
     def _share(self):
@@ -229,27 +235,55 @@ class StateSpace:
         return overlays.on_screen(self.subplot, points)
 
     @property
+    def axes(self):
+        """The name of each axis."""
+        return [self.panel.track.row_names[i] for i in self.reader.indices]
+
+    @property
     def spans(self):
         """What each axis shows, which tells how finely to write its values."""
         return np.ptp((self.subplot.x_range, self.subplot.y_range), axis=1)
+
+    def _holds(self, points):
+        """Which of these points a pointer can mean."""
+        return np.ones(len(points), dtype=bool)
 
     def _nearest(self, away, points):
         """Which of these points is meant, by how far they are from the pointer."""
         return int(away.argmin())
 
-    def hover_at(self, x, y):
-        """The drawn sample within 14 px of a place on the canvas, on the path or else around it."""
-        for part in (self.data, self.cloud):
-            if part is None or not part.bounds:
-                continue
-            every = max(1, len(part.xy) // 100_000)  # so that a long session stays quick
-            points = part.xy[::every]
+    def _closest(self, x, y):
+        """The drawn sample closest to a place on the canvas, on the path and then around it.
+
+        Each comes with its part and how many pixels it is away.
+        """
+
+        def search(some):
+            points = part.xy[rows[some]]
             away = np.hypot(*(self.on_screen(points) - (x, y)).T)
             away[~np.isfinite(away)] = np.inf
             i = self._nearest(away, points)
-            if away[i] <= 14:
-                t = float(part.times[i * every])
-                return Hover(t, None, tuple(part.xy[i * every].tolist()), snap=t)
+            return range(len(rows))[some][i], away[i]
+
+        for part in (self.data, self.cloud):
+            if part is None or not part.bounds:
+                continue
+            rows = np.flatnonzero(self._holds(part.xy))
+            if not len(rows):
+                continue
+            # A long session stays quick with some of its samples, and then all beside the best.
+            every = max(1, len(rows) // 100_000)
+            i, away = search(slice(None, None, every))
+            if every > 1:
+                i, away = search(slice(max(0, i - every), i + every))
+            yield part, int(rows[i]), away
+
+    def hover_at(self, x, y):
+        """The drawn sample within 14 px of a place on the canvas."""
+        for part, i, away in self._closest(x, y):
+            if away <= 14:
+                t = float(part.times[i])
+                return Hover(t, None, tuple(part.xy[i].tolist()), snap=t)
         return Hover(None, None)
 
     @property

@@ -655,6 +655,8 @@ class Controls(ImguiWindow):
             waiting, problem = viewer._view_waiting(view), viewer._problem(view)
             if view in viewer.spatial_panels:
                 view.state.overlay(here, waiting, problem, viewer.guides)
+                if here is not None and view.state.axis is not None:
+                    self.legends.point((view, view.state.axis), view.state.tip)
             else:
                 view.overlay(here, waiting, problem)
             over_title = self.legends.draw(view, here)
@@ -762,6 +764,8 @@ class Controls(ImguiWindow):
             self.scroll(hovered, hover.time)
         if over_key:
             return
+        if hovered in viewer.spatial_panels and hovered.state.turning:
+            return  # what was meant is no longer under the pointer
         if hovered in viewer.probe_views:
             self._item = hover.item
         if timed:
@@ -851,6 +855,10 @@ class Controls(ImguiWindow):
     def _click(self, view, hover):
         """Take the cursor there and select what was hit. Nothing there lets go."""
         viewer, io = self.viewer, imgui.get_io()
+        if view in viewer.spatial_panels and view.state.axis is not None:
+            view.state.look_along(view.state.axis)
+            self.focus(view)
+            return
         shank = view.shank_at(*io.mouse_pos) if view in viewer.probe_views else None
         if shank is not None:
             self.keep_shank(view, shank, more=io.key_shift)

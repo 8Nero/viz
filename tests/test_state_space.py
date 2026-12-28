@@ -511,6 +511,28 @@ def test_a_fit_of_a_path_includes_the_colors_that_follow_a_trace(spiral, widgets
         assert state.paint.limits == (68, 72)
 
 
+@pytest.mark.parametrize("columns", ["xy", "xyz"])
+def test_the_pointer_finds_the_exact_sample_in_a_long_session(columns):
+    places = np.zeros((350_000, 3))  # of which only every third is looked at first
+    steps, alone = np.arange(200_000, 200_010), np.arange(100_001, 108_001, 1000)
+    places[steps] = np.linspace(0.5, 1.4, 10)[:, None]
+    places[alone] = 0, -1, -1
+    places[alone, 0] = 0.4, 0.8, 0.5, 0.9, 0.6, 1.0, 0.7, 1.1  # each far from the one before
+    frame = nap.TsdFrame(np.arange(len(places)), places, columns=[*"xyz"])
+    with open_viewer({"path": frame}, center=5, span=10) as v:
+        v.set_state_space("path", *columns, trail=1, reference=frame.time_support)
+        draw(v)
+        state = v.panels[0].state
+        shown = state.on_screen(places[steps][:, : len(columns)])
+        assert np.hypot(*np.diff(shown, axis=0).T).min() > 8
+        assert [state.hover_at(*spot).time for spot in shown] == steps.tolist()
+        if len(columns) == 3:
+            # A zoomed box holds so few that none of them is left out.
+            state._choose(np.array([0.3, -1, -1]), np.array([1.2, -0.8, -0.8]))
+            spots = state.on_screen(places[alone])
+            assert [state.hover_at(*spot).time for spot in spots] == alone.tolist()
+
+
 def test_the_spikes_of_a_selected_unit_lie_on_the_path_in_its_color():
     t = np.arange(0, 20, 0.5)
     frame = nap.TsdFrame(

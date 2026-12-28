@@ -36,9 +36,10 @@ The first three make their own data. The others open published recordings, which
 
 [flight.py](https://github.com/8Nero/viz/blob/main/examples/flight.py) flies a figure eight through a room. Each of its 16 units fires around one place, and the [path](viewer.md#a-path-in-3d) has three columns.
 
-- Drag the path to turn it.
+- Drag the path to turn it, and scroll for a closer look at what is under the pointer.
+- Click **z** beside the box to look from above, and again to turn back.
 - Click a unit to see where in the room it fires, and turn again to tell how high.
-- Click the name **flight**. **Tilt → 90** is the view from above, and **Z → None** the flat path.
+- Click the name **flight** and choose **Z → None** for the flat path.
 
 ## Head direction
 

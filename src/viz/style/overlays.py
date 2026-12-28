@@ -7,7 +7,7 @@ from time import perf_counter
 import numpy as np
 from imgui_bundle import imgui
 
-from .scales import ticks
+from .scales import multiples, tick_label, ticks
 from .theme import mix, u32, veil
 from .widgets import FONT_SIZE, NAME, text_width, typeset
 
@@ -177,53 +177,118 @@ def box(draw, panel):
     draw.pop_clip_rect()
 
 
-def box_axes(draw, panel, edges, middle, ticked):
-    """Name each axis of a box at its high end, and with `ticked` put a scale beside it.
+def _half(text):
+    """Half of the width and of the height of a label with its plate."""
+    size = imgui.calc_text_size(typeset(text))
+    return size.x / 2 + 3, size.y / 2 + 1
 
-    An edge is a name, the values at its ends and their places on the canvas. No text covers
-    another one: a name then stands beside its edge, and a number is left out.
+
+def _numbered(step, low, high, apart, along):
+    """The values that get a number, as text, and half of the size of each of these texts.
+
+    Every line of a grid has a number, or every second, fifth or tenth. They keep `apart` pixels
+    from one to the next `along` their edge on the canvas. One number alone would be no scale,
+    so rather the first and the last line have one.
+    """
+    values = multiples(step, low, high)
+    texts = [tick_label(value, step) for value in values]
+    sizes = np.array([_half(text) for text in texts]).reshape(-1, 2)
+    room = ((2 * sizes.max(axis=0, initial=0) + (16, 6)) / np.maximum(abs(along), 1e-9)).min()
+    first = round(values[0] / step) if values else 0
+    chosen = [0, len(values) - 1] if (len(values) - 1) * apart >= room else [-1][: len(values)]
+    for n in (1, 2, 5, 10):
+        some = range(-first % n, len(values), n)
+        if n * apart >= room and len(some) > 1:
+            chosen = list(some)
+            break
+    texts = [texts[i] for i in chosen]
+    # As short as these allow. The lines between them can need one more digit.
+    while texts and all("." in text and "e" not in text and text[-1] in ".0" for text in texts):
+        texts = [text[:-1] for text in texts]
+    sizes = np.array([_half(text) for text in texts]).reshape(-1, 2)
+    return np.array(values)[chosen], texts, sizes
+
+
+def box_axes(draw, panel, edges, middle, steps, lit):
+    """Name each axis of a box beside an edge, and put a scale there if the box has a grid.
+
+    An edge is a name, the values at its ends, their places on the canvas and the place where a
+    line of the grid comes from that ends at its start. No text covers another one. An axis that
+    points at the viewer has its name at a corner. The one that is `lit` is bright. Return the
+    two corners of a rectangle around each name, in which a pointer means this axis.
     """
     left, top, width, height = panel.subplot.viewport.rect
-    corner, opposite = np.array([left + 1, top + 1]), np.array([left + width, top + height]) - 1
+    # The name of the view and its readings have the first line for themselves.
+    first = top + (1 if height < SLIM else 28)
     colors, unit = panel.colors, panel.state.suffix.strip()
-    taken = []
+    taken, names, scales, edges = [], {}, [], list(edges)
 
-    def write(text, ink, *spots):
-        """Each spot is a place, the direction from it to the text and the gap between."""
-        size = imgui.calc_text_size(typeset(text))
-        half = np.array([size.x, size.y]) / 2 + (3, 1)  # with its plate
-        for place, away, gap in spots:
-            center = place + away * (gap + abs(away) @ half)
-            center = np.clip(center, corner + half, opposite - half)
-            if not any((abs(center - other) < half + room).all() for other, room in taken):
-                taken.append((center, half))
-                _tick_label(draw, colors, text, *center.tolist(), 0.5, ink)
-                return
+    def write(text, ink, centers):
+        """At the first of these places that no other text has. All of it stays in the view."""
+        wide, tall = _half(text)
+        for x, y in centers:
+            # Rounded, or the middle of the view would jump from one pixel to the next and back.
+            x = round(min(max(x, left + 1 + wide), left + width - 1 - wide), 3)
+            y = round(min(max(y, first + tall), top + height - 1 - tall), 3)
+            if all(abs(x - u) >= wide + w or abs(y - v) >= tall + h for u, v, w, h in taken):
+                taken.append((x, y, wide + 8, tall))
+                _tick_label(draw, colors, text, x, y, 0.5, ink)
+                return (x - wide - 3, y - tall - 5), (x + wide + 3, y + tall + 5)
+        return None
 
     draw.push_clip_rect((left, top), (left + width, top + height))
-    scales = []
-    for name, (low, high), (start, stop) in edges:
-        length = math.dist(start, stop)
-        if length < 24:
-            continue  # it points at the viewer
+    lengths = [math.dist(*edge[2].tolist()) for edge in edges]
+    for axis in sorted(range(3), key=lambda i: lengths[i] < 24):
+        name, (low, high), ends, inside = edges[axis]
+        if steps is not None and unit:
+            name = f"{name} ({unit})"
+        half, ink = np.array(_half(name)), colors.bright if axis == lit else colors.text
+        others = [i for i in range(3) if i != axis and lengths[i] >= 24]
+        others = np.concatenate([edges[i][2] for i in others] or [ends])
+        (start, stop), length = ends, lengths[axis]
+        if length < 24:  # it points at the viewer. Where the other two meet, or at any corner
+            apart = np.linalg.norm(others[:, None] - others, axis=2)
+            corners = others[np.argsort(np.sort(apart)[:, 1].round(3), kind="stable")]
+            # The opposite one comes next, as the names of the other two can be at their ends.
+            corners = np.concatenate((corners[:1], 2 * middle - corners[:1], corners[2:]))
+            ways = corners - middle
+            ways /= np.maximum(1, np.linalg.norm(ways, axis=1, keepdims=True))
+            spots = corners + ways * (6 + abs(ways) @ half)[:, None]
+            names[axis] = write(name, ink, spots.tolist())
+            continue
         along = (stop - start) / length
         out = np.array([along[1], -along[0]])
-        out *= math.copysign(1, out @ ((start + stop) / 2 - middle))
-        if ticked and unit:
-            name = f"{name} ({unit})"
-        # Beside the edge a name leaves room for the numbers, or else takes their place.
-        gaps = (10 + abs(out) @ (30, 13), 6) if ticked else (6,)
-        beside = [
-            (start + k * (stop - start), out, gap) for gap in gaps for k in (0.5, 0.8, 0.2)
-        ]
-        write(name, colors.bright if ticked else colors.text, (stop, along, 8), *beside)
-        apart = 40 + 30 * abs(along[0])  # words need more room side by side
-        for at, label in ticks((low + high) / 2, high - low, length, apart) if ticked else ():
-            scales.append((label, start + along * at, out))
-    for label, place, out in scales:
-        draw.add_line(tuple(place), tuple(place + 5 * out), u32(colors.muted))
-        write(label, colors.text, (place, out, 7))
+        out *= math.copysign(1, out @ (start + stop - 2 * middle))
+        beyond, centers = 6, ends[:0]
+        if steps is not None:
+            # A tick goes on where a line of the grid ends, unless that leads along the edge.
+            tick = (start - inside) / max(1, math.dist(start, inside))
+            tick = 5 * (tick if tick @ out > 0.4 else out)
+            pixels, step = length / (high - low), steps[axis]
+            values, texts, sizes = _numbered(step, low, high, step * pixels, along)
+            places = start + np.outer((values - low) * pixels, along)
+            centers = places + tick + out * (2 + sizes @ abs(out))[:, None]
+            scales += zip(texts, places.tolist(), (places + tick).tolist(), centers.tolist())
+            beyond = (
+                3 + tick @ out + 2 * sizes.max(axis=0, initial=0) @ abs(out) + 8 * abs(out[0])
+            )
+        # Beside the middle of the edge, or beyond the end that no other shares and clear of the
+        # last number. An upright edge with numbers has its name rather there.
+        beside = ((start + stop) / 2 + out * (beyond + abs(out) @ half)).tolist()
+        apart = np.linalg.norm(ends[:, None] - others, axis=2).min(axis=1).round()
+        free, other = ends[np.lexsort((ends[:, 1], -apart))]  # or else beyond the upper one
+        if free[1] > other[1]:
+            y = centers[:, 1].max(initial=free[1] + 5 - half[1]) + 2 * half[1]
+        else:
+            y = centers[:, 1].min(initial=free[1] - 5 + half[1]) - 2 * half[1]
+        end = float(free[0] + math.copysign(7 + half[0], out[0])), float(y)
+        upright = steps is not None and abs(along[0]) < 0.1
+        names[axis] = write(name, ink, (end, beside) if upright else (beside, end))
+    for text, place, tip, center in scales:
+        if write(text, colors.hint, [center]):
+            draw.add_line(place, tip, u32(colors.muted))
     draw.pop_clip_rect()
+    return {axis: place for axis, place in names.items() if place is not None}
 
 
 def stem(draw, panel, point, foot):

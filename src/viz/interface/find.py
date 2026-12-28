@@ -64,7 +64,7 @@ class Find(Lines):
             left -= len(rows[:left])
         if more:
             yield Item(f"{grouped(more)} more rows. Type more of a name or a label")
-        for name, key, action in (*self._actions(), *self._pins()):
+        for name, key, action in (*self._actions(), *self._for_views()):
             if all(word in name.lower() for word in words):
                 yield Item(name, action, hint=key)
 
@@ -159,8 +159,15 @@ class Find(Lines):
         yield "Reset the layout", "", viewer.reset_layout
         yield "Reset sizes, ranges and colors to automatic", "", viewer.reset_style
 
-    def _pins(self):
-        """One for each input, so only once something is typed."""
+    def _for_views(self):
+        """Some for each input, so only once something is typed."""
+        for view in self.viewer.spatial_panels:
+            state = view.state
+            for axis, name in enumerate(state.titles) if len(state.axes) == 3 else ():
+                text = f"Look along {name} of {view.name}"
+                if state.looks_along(axis):
+                    text = f"Turn {view.name} back"
+                yield text, "", partial(self._look_along, view, axis)
         timeline = self.ui.timeline
         for name in timeline.stamps:
             pinned = name in timeline.pins
@@ -182,6 +189,10 @@ class Find(Lines):
             self.viewer.show(view.name)
         self.ui.focus(view)
         self.ui.inspector.open(view)
+
+    def _look_along(self, view, axis):
+        self.ui.focus(view)
+        view.state.look_along(axis)
 
     def _select(self, view, i, start):
         """Select a row where it can be seen, and go to the start of an interval."""
@@ -303,7 +314,8 @@ def gestures(viewer):
         yield "Click", "Go there and select what is under the pointer"
     yield "Drag", "Move the window or the picture" if count else "Move the window in the bar"
     if any(len(panel.state.reader.columns) == 3 for panel in viewer.spatial_panels):
-        yield "Drag a path in 3D", "Turn it. With Shift it moves"
+        yield "Drag a path in 3D", "Turn it. With Shift it moves, once zoomed in"
+        yield "Name of an axis", "Click to look along it in 3D. Again turns back"
     if panels:
         yield "Drag the ruler", "Move the cursor. Click its time to type another"
     if count:

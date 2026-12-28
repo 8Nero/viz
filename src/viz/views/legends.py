@@ -58,7 +58,7 @@ class Legends:
 
     def settle(self):
         """Notice after all names are drawn on which one the pointer rests."""
-        if self._pointed is not self._rest[0]:
+        if self._pointed != self._rest[0]:
             self._rest = self._pointed, perf_counter()
         self._pointed = None
 
@@ -264,7 +264,7 @@ class Legends:
     def _sample(self, view, hover):
         """The columns of a path, if it had a choice, or their values at a pointed sample."""
         c, state = self.colors, view.state
-        names = [view.track.row_names[i] for i in state.reader.indices]
+        names = state.axes
         if hover is None or hover.cell is None:
             if len(view.track.state_columns) > len(names):
                 yield Run(", ".join(names))
@@ -291,18 +291,23 @@ class Legends:
             yield Run(view.row_name(i), self.colors.bright, 10, True)
             yield from _quantity(f"{view.link.xy[i, 1]:g}", "µm", self.colors.text)
 
+    def point(self, target, text):
+        """Show a hand on what takes a click, and tell what that does once the pointer rests."""
+        imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
+        self._pointed = target
+        if self._rest[0] == target and perf_counter() - self._rest[1] > REST:
+            imgui.set_tooltip(text)
+
     def _hit(self, view, target, left, right, middle):
         """Give a piece of the line that the pointer is on its click and its tooltip."""
         mx, my = imgui.get_io().mouse_pos
         if not (left <= mx < right and abs(my - middle) <= 10):
             return False
-        imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
         if target is not view and target is view.primary:
+            imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
             self._color_key(view, left, middle)
             return True
-        self._pointed = target
-        if self._rest[0] is target and perf_counter() - self._rest[1] > REST:
-            imgui.set_tooltip("Click to inspect, drag to move")
+        self.point(target, "Click to inspect, drag to move")
         if imgui.is_mouse_clicked(0):
             self.ui.moving.take(self.ui.hovered, target)
         elif imgui.is_mouse_clicked(1):

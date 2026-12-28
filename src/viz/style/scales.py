@@ -20,6 +20,22 @@ def tick_step(span, pixels, separation):
     return 1 / nice_distance(pixels / (separation * span))
 
 
+def multiples(step, low, high):
+    """The whole multiples of a step from a low to a high value."""
+    return [i * step for i in range(math.ceil(low / step), math.floor(high / step) + 1)]
+
+
+def tick_label(value, step):
+    """A multiple of a step, as finely as this tells it from the next one."""
+    label = f"{value:.{max(0, -math.floor(math.log10(step)))}f}"
+    if len(label) > 12 and value:
+        precision = max(0, math.floor(math.log10(abs(value))) - math.floor(math.log10(step)))
+        shorter = f"{value:.{precision}e}"
+        if len(shorter) < len(label):
+            label = shorter
+    return label
+
+
 def ticks(center, span, pixels, separation):
     """Round ticks at least `separation` pixels apart, anchored at data zero.
 
@@ -29,21 +45,8 @@ def ticks(center, span, pixels, separation):
     if pixels < separation or span <= 0:
         return
     step = tick_step(span, pixels, separation)
-    first = math.ceil((center - span / 2) / step)
-    last = math.floor((center + span / 2) / step)
-    digits = max(0, -math.floor(math.log10(step)))
-    for i in range(first, last + 1):
-        value = i * step
-        offset = (0.5 + (value - center) / span) * pixels
-        label = f"{value:.{digits}f}"
-        if len(label) > 12 and value:
-            precision = max(
-                0, math.floor(math.log10(abs(value))) - math.floor(math.log10(step))
-            )
-            shorter = f"{value:.{precision}e}"
-            if len(shorter) < len(label):
-                label = shorter
-        yield offset, label
+    for value in multiples(step, center - span / 2, center + span / 2):
+        yield (0.5 + (value - center) / span) * pixels, tick_label(value, step)
 
 
 @dataclass(frozen=True)
