@@ -891,11 +891,17 @@ class Inspector(ImguiWindow):
         w, viewer, link = self.w, self.viewer, view.link
         if len(link.shanks) > 1:
             x, y, width = self._row("Shanks")
-            step = min(34, width / len(link.shanks))
+            # Each is as wide as the longest name. Those that do not fit go to further lines.
+            longest = max(w.width(str(key), bold=True) for key in link.shanks)
+            step = min(width, max(longest + 11, min(34, width / len(link.shanks))))
+            across = int(width / step + 1e-6)
             for k, (key, sites) in enumerate(link.shanks.items()):
+                down, right = divmod(k, across)
+                place = x + right * step, y + down * 28
                 on = bool(link.selected[sites].any())
-                if w.button(str(key), f"shank{k}", x + k * step, y, step - 3, on=on):
+                if w.button(str(key), f"shank{k}", *place, step - 3, on=on):
                     self.ui.keep_shank(view, key, more=True)
+            self.at += (len(link.shanks) - 1) // across * 28
         if link.frames:
             x, y, width = self._row("Every")
             now = STEPS.index(link.step) if link.step in STEPS else -1
