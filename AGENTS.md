@@ -12,7 +12,7 @@ uv run --locked pytest -q -rs
 uv run --locked examples/quickstart.py
 ```
 
-Use synthetic data for [examples](examples/README.md) and regression tests. Gallery tests skip missing [recordings](tests/data/README.md) individually. Keep presets in [proto.py](proto.py) and loaders in [tests/data/gallery.py](tests/data/gallery.py). Run a prepared session with `uv run --locked proto.py ibl`.
+Use synthetic data for regression tests. An [example](examples/README.md) makes its own data or gets a small published recording through [recordings.py](examples/recordings.py). Its docstring credits the data and the tutorial it follows, and [the docs](docs/examples.md) show a picture and something to try. Tests never download. They skip each missing recording. Those of the [gallery](tests/data/README.md) have presets in [proto.py](proto.py) and loaders in [tests/data/gallery.py](tests/data/gallery.py). Run a prepared one with `uv run --locked proto.py ibl`.
 
 For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)`](tests/_offscreen.py) to wait for the requested window. In standalone checks, set `RENDERCANVAS_FORCE_OFFSCREEN=1` before importing fastplotlib. See [testing](docs/viewer.md#testing) for image captures, CPU-only runs and desktop checks.
 

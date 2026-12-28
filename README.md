@@ -16,6 +16,8 @@ uv add git+https://github.com/8Nero/viz        # in a uv project
 pip install git+https://github.com/8Nero/viz   # in any other environment
 ```
 
+On Linux without a GPU, install a software renderer too, such as `mesa-vulkan-drivers` on Debian and Ubuntu.
+
 ## Run locally
 
 Clone the repository and open a synthetic session.
@@ -30,7 +32,7 @@ uv run examples/quickstart.py
 - Click the name of a plot to change how it looks, or drag the name to move the plot.
 - **D** shows the whole session. **/** finds anything and lists all keys.
 
-There are more [examples](examples/README.md), and [recordings](tests/data/README.md) with video and neural data.
+There are more [examples](docs/examples.md), with published recordings of head-direction cells, grid cells, ripples, theta and a tracked mouse.
 
 ## Open a viewer from Python
 

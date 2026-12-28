@@ -1,0 +1,83 @@
+# Examples
+
+Each example is a script. Run it from the root of a [local copy](https://github.com/8Nero/viz/blob/main/README.md#run-locally).
+
+```sh
+uv run examples/quickstart.py
+```
+
+The first two make their own data. The others open published recordings, which arrive on the first run, are checked and stay in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Every data type
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="images/viewer-light.png">
+  <img src="images/viewer-dark.png" alt="A figure-eight path above a speed trace with colored bands, six stacked signals, spikes of twelve units and single events, all at one cursor">
+</picture>
+
+[quickstart.py](https://github.com/8Nero/viz/blob/main/examples/quickstart.py) follows a figure-eight path. The speed, six signals, twelve units, events and intervals all depend on it.
+
+- Press **L**, then **Space** to loop one side of the path. The units fire in turn as the dot moves, and the signals grow with speed.
+- Click a unit to see its spikes on the path, and the name **units** to change the colors.
+
+## A shared probe
+
+![A probe with four shanks beside the LFP traces and the raster, each shank in its own shade of blue. The contact of the selected unit is white.](images/linked-probe.png)
+
+[linked_probe.py](https://github.com/8Nero/viz/blob/main/examples/linked_probe.py) links the LFP of 384 channels and the units to the contacts of one [probe](viewer.md#shared-probes).
+
+- Point at the left contact on shank 0 at 240 µm to light its trace and unit.
+- Drag a box on the probe to keep other contacts, and double-click to bring all back.
+- Click the name **Probe A** and choose **Every → 4** to double the traces while keeping all 64 units.
+
+## Head direction
+
+![Spikes of 20 units, each at the height of the direction it prefers, above the decoded heading as an image with the measured heading as a line on top](images/example-head-direction.png)
+
+[head_direction.py](https://github.com/8Nero/viz/blob/main/examples/head_direction.py) learns how 20 cells fire for each heading of a mouse that explores for 16 minutes. From their spikes alone it decodes the next 16 minutes, with a median error of 10°, and REM sleep.
+
+- Press **/**, type `13320` and press **Enter** to go to REM sleep. The mouse lies still, but its cells go on as if it turned its head, and so does the decoded heading.
+
+Data: Mouse32-140822 of [Peyrache et al. 2015](https://doi.org/10.1038/nn.3968) from [DANDI 000056](https://doi.org/10.48324/dandi.000056/0.261106.1949), 26 MB. After the tutorial [Analysing head-direction cells](https://pynapple.org/examples/tutorial_HD_dataset.html).
+
+## Grid cells
+
+![The path of a rat in a square arena with the spikes of one unit on it in separate clusters, beside the raster of six units](images/example-grid-cells.png)
+
+[grid_cells.py](https://github.com/8Nero/viz/blob/main/examples/grid_cells.py) ranks six units by how much a spike tells about the place. Few spikes in many squares look informative by chance alone, so only the bits above the mean of 100 shifted copies count.
+
+- Click a unit to see where it fires. The fields of unit 3, at the top, lie clearly apart. Those of unit 0, at the bottom, run into each other.
+- Scroll over the raster to zoom in. The path then has just the spikes of the shorter window.
+
+Data: 10884-03080402 of [Sargolini et al. 2006](https://doi.org/10.1126/science.1125572) from [DANDI 000582](https://doi.org/10.48324/dandi.000582/0.251111.2151), 16 MB. After the tutorials [Streaming data from DANDI](https://pynapple.org/examples/tutorial_pynapple_dandi.html) and [Null distributions to test spatial firing](https://pynapple.org/examples/tutorial_null_distributions.html).
+
+## Ripples
+
+![Three ripples in the LFP and in its ripple band, whose envelope lies on top. Many units below fire during each of them. The first one is selected.](images/example-ripples.png)
+
+[ripples.py](https://github.com/8Nero/viz/blob/main/examples/ripples.py) finds 72 ripples in the CA1 of a rat during six minutes of NREM sleep. The interneurons are above the pyramidal cells, which fire six times as much in ripples as between them.
+
+- Click a ripple in its row. **→** goes to the next one.
+
+Data: 14 minutes of Achilles_10252013 of [Grosmark & Buzsáki 2016](https://doi.org/10.1126/science.aad1935) from [DANDI 000044](https://doi.org/10.48324/dandi.000044/0.261106.0236), 75 MB of 9.75 GB. After the tutorial [Detecting sharp-wave ripples](https://pynapple.org/examples/tutorial_ripple_detection.html).
+
+## Theta
+
+![One run on a track. From top to bottom a spectrogram with a bright band near 9 Hz, the LFP with its theta rhythm on top, the phase of theta, the spikes of 17 interneurons in the colors of the phase, and the position.](images/example-theta.png)
+
+[theta.py](https://github.com/8Nero/viz/blob/main/examples/theta.py) opens a run along a track, minutes after those ripples. The interneurons are sorted by the phase of theta at which they fire, in the colors of the phase above them.
+
+- Click the lap and press **L**, then **Space** to loop the run. **[** slows it down.
+- Click a unit to read the phase that it prefers. The peaks of theta are at 0 and its troughs at π.
+
+Data: the same 14 minutes. After the tutorials [Wavelet transform](https://pynapple.org/examples/tutorial_wavelet_decomposition.html) and [Spikes-phase coupling](https://pynapple.org/examples/tutorial_phase_preferences.html).
+
+## A tracked mouse
+
+![A movie of a mouse with points on its snout, ears and tail base, above the path of the snout and beside the coordinates of all points](images/example-pose-video.png)
+
+[pose_video.py](https://github.com/8Nero/viz/blob/main/examples/pose_video.py) puts the [body parts](viewer.md#video-pose-overlays) that DeepLabCut tracked on the movie, and leaves out points less likely than 0.6.
+
+- Click the movie. **←** and **→** step through its frames.
+
+Data: the open-field movie of [Mathis et al. 2018](https://doi.org/10.1038/s41593-018-0209-y) with its tracking, 2.4 MB. After the [pynaviz example](https://pynapple-org.github.io/pynaviz/examples.html).

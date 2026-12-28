@@ -8,6 +8,7 @@ repo_name: 8Nero/viz
 
 nav:
   - Home: index.md
+  - Examples: examples.md
   - Guide: viewer.md
   - API reference:
       - Open a session: reference/index.md

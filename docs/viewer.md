@@ -1,6 +1,6 @@
 # Viewer guide
 
-Start with [local setup](https://github.com/8Nero/viz/blob/main/README.md#run-locally), try a [synthetic example](https://github.com/8Nero/viz/blob/main/examples/README.md) or [open a gallery recording](https://github.com/8Nero/viz/blob/main/tests/data/README.md).
+Start with [local setup](https://github.com/8Nero/viz/blob/main/README.md#run-locally) and try one of the [examples](examples.md).
 
 ## Show a session
 
@@ -286,7 +286,7 @@ Views that a layout leaves out are hidden. A layout with a mistake raises an err
 The view under the pointer always shows its row names and scale. Guides keep them on screen in every view, without changing the size of the plots.
 
 - **None** is the Python default.
-- **Scale bars** give traces with a shared range an amplitude bar, and rows on a scale their ticks. The examples and the gallery start in this mode.
+- **Scale bars** give traces with a shared range an amplitude bar, and rows on a scale their ticks. The [examples](examples.md) start in this mode.
 - **Boxed axes** frame each time plot and path. A single trace has numeric ticks, a stack has the ID of each channel, and the ticks of a path follow its zoom.
 
 Pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`.
@@ -628,6 +628,7 @@ Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run 
 | Tests | Requirements |
 |---|---|
 | `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_docs.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_row_order.py tests/test_scales.py tests/test_structure.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps, decoding, the API reference and the folders. |
+| `tests/test_examples.py` | Offscreen WGPU adapter. An [example](examples.md) with a recording skips until you have run it once. |
 | `tests/test_gallery.py` | Offscreen WGPU adapter and [local recordings](https://github.com/8Nero/viz/blob/main/tests/data/README.md). Missing sessions skip individually. |
 | All other tests | Offscreen WGPU adapter and synthetic inputs. |
 

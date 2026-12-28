@@ -1,4 +1,4 @@
-"""The API reference lists each public name once, and each has a text of its own."""
+"""The docs list each public name once, with a text of its own, and every example."""
 
 import inspect
 import re
@@ -32,3 +32,11 @@ def test_a_public_name_is_described(name):
 def test_links_to_the_repository_lead_to_files(page):
     links = re.findall(r"github\.com/8Nero/viz/blob/main/([^)#\s]+)", page.read_text())
     assert not [path for path in links if not (ROOT / path).exists()]
+
+
+@pytest.mark.parametrize("page", ["docs/examples.md", "examples/README.md"])
+def test_every_example_is_listed(page):
+    listed = set(re.findall(r"\[(\w+\.py)\]\(", (ROOT / page).read_text()))
+    assert listed | {"recordings.py"} == {
+        path.name for path in (ROOT / "examples").glob("*.py")
+    }
