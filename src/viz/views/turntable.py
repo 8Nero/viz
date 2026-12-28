@@ -1,25 +1,8 @@
-"""How a drag and the wheel move, zoom and turn a picture, and how to look from an angle."""
-
-import math
+"""How a drag and the wheel move, zoom and turn a picture."""
 
 from pygfx import PanZoomController
 
 SPEED = 0.4  # degrees per pixel, half a turn in 450 pixels
-
-
-def rotation(azimuth, elevation):
-    """The quaternion of a camera that looks from this angle in degrees, with the third axis up.
-
-    From -90 and 90 it looks straight down, with the first axis to the right as in a flat plot.
-    """
-    turn, tilt = math.radians(azimuth + 90) / 2, math.radians(90 - elevation) / 2
-    side, up = math.sin(tilt), math.cos(tilt)
-    return (
-        math.cos(turn) * side,
-        math.sin(turn) * side,
-        math.sin(turn) * up,
-        math.cos(turn) * up,
-    )
 
 
 class Turntable(PanZoomController):

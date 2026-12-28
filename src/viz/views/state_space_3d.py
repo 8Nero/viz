@@ -8,9 +8,23 @@ from ..style import overlays
 from ..style.theme import mix
 from .layers import upload
 from .state_space import StateSpace
-from .turntable import rotation
 
 ANGLE = -60.0, 25.0  # azimuth and elevation of the camera in degrees, until someone turns it
+
+
+def rotation(azimuth, elevation):
+    """The quaternion of a camera that looks from this angle in degrees, with the third axis up.
+
+    From -90 and 90 it looks straight down, with the first axis to the right as in a flat plot.
+    """
+    turn, tilt = math.radians(azimuth + 90) / 2, math.radians(90 - elevation) / 2
+    side, up = math.sin(tilt), math.cos(tilt)
+    return (
+        math.cos(turn) * side,
+        math.sin(turn) * side,
+        math.sin(turn) * up,
+        math.cos(turn) * up,
+    )
 
 
 class StateSpace3D(StateSpace):

@@ -34,7 +34,6 @@ from .views.camera import Camera
 from .views.layers import AreaLayer, HeatmapLayer, Marks
 from .views.panel import Panel
 from .views.probe_view import ProbeView
-from .views.turntable import Turntable
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +148,7 @@ class Viewer:
 
         # Import imgui-bundle before fastplotlib to select a single GLFW on macOS.
         from .interface.controls import Controls
+        from .views.turntable import Turntable
 
         # isort: split
         import fastplotlib as fpl

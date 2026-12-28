@@ -1818,11 +1818,12 @@ def test_a_notebook_shows_the_canvas_and_a_menu_names_the_public_type():
 
 
 def test_viz_loads_imgui_before_a_script_loads_fastplotlib():
-    code = "import sys, viz; print('imgui_bundle' in sys.modules, 'fastplotlib' in sys.modules)"
+    names = "imgui_bundle", "fastplotlib", "pygfx"
+    code = f"import sys, viz; print(*(name in sys.modules for name in {names}))"
     out = subprocess.run(
         [sys.executable, "-c", code], check=True, capture_output=True, text=True
     )
-    assert out.stdout.split() == ["True", "False"], out.stderr
+    assert out.stdout.split() == ["True", "False", "False"], out.stderr
 
 
 def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
