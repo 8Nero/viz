@@ -998,7 +998,7 @@ class Viewer:
         The `mode` is "shared" for one range, or "independent" to fit each row for itself.
         `limits` are a fixed (low, high) range for all rows. With locked=True the present range
         holds. Without either one the range follows the data again. A `gain` of 2 draws the
-        traces twice as high as the range does.
+        traces twice as high as the range does. It stays between 1/32 and 32.
         """
         dest = self._panel(name, "trace")
         if dest.primary.fills:
