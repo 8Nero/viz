@@ -253,6 +253,24 @@ def test_complex_samples_are_refused_and_their_magnitude_is_drawn():
     assert Track("Power", np.abs(wave)).kind == "trace"
 
 
+@pytest.mark.filterwarnings("ignore")  # Pynapple tells about most of them too
+def test_a_time_that_is_not_finite_is_refused():
+    epoch, endless = nap.IntervalSet(0, 5), nap.IntervalSet(0, np.inf)
+    for data in (
+        nap.Ts([0.4, np.nan, 2]),
+        nap.Ts([0.4, np.nan, 2], time_support=epoch),
+        nap.Ts([-np.inf, 1]),
+        nap.Tsd([0, 1, np.nan], [1, 2, 3]),
+        nap.TsdFrame([0, 1], np.zeros((2, 2)), time_support=endless),
+        nap.TsGroup({3: nap.Ts([1, 3]), 5: nap.Ts([1, np.nan])}, time_support=epoch),
+        endless,
+    ):
+        with pytest.raises(ValueError, match="licks has a time that is NaN or infinite"):
+            Track("licks", data)
+    silent = nap.TsGroup({3: nap.Ts([]), 5: nap.Ts([1, 3])}, time_support=epoch)
+    assert Track("units", silent).bounds == (0, 5)
+
+
 def test_dense_channels_keep_both_extrema_in_time_order():
     frame = nap.TsdFrame(
         t=[0, 0.1, 0.4, 0.7, 0.8, 1.0],

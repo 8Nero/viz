@@ -616,12 +616,23 @@ class Track:
         self.groups = self.lengths = self.visible = None
         if self.kind == "intervals":
             self.group_intervals(self.usual_labels())  # which also sets self.read
+        # All timestamps in order, those of a group merged. A subclass reads them from a file,
+        # which takes too long here.
+        self.times = None
+        if type(obj) is nap.TsGroup:
+            self.times = obj.to_tsd(np.zeros(len(obj))).t
+        elif self.kind != "intervals" and not self.is_group:
+            self.times = obj.t
         self.bounds = None
         if len(support):
             self.bounds = support.start[0], support.end[-1]
-        elif isinstance(obj, (nap.Ts, nap.Tsd, nap.TsdFrame)) and len(obj):
+        elif self.times is not None and len(self.times):
             # A single timestamp has no duration and hence no IntervalSet row.
-            self.bounds = obj.t[0], obj.t[-1]
+            self.bounds = self.times[0], self.times[-1]
+        # A NaN sorts last, and Pynapple keeps it whatever the support.
+        last = () if self.times is None else self.times[-1:]
+        if not np.isfinite([*(self.bounds or ()), *last]).all():
+            raise ValueError(f"{name} has a time that is NaN or infinite. Leave it out first")
 
     def column_indices(self, labels):
         """Resolve labels of columns or units before any sorting, selection or reduction."""
