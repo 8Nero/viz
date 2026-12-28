@@ -671,7 +671,9 @@ def test_a_video_gets_brighter_and_more_contrast_leaves_middle_grey(camera):
         def grey():
             draw(v)
             left, top, width, height = v.cameras["camera"].subplot.viewport.rect
-            return v.figure.export_numpy()[int(top + height / 2), int(left + width / 2), 0]
+            row, column = int(top + height / 2), int(left + width / 2)
+            # As a plain number, since the difference of two bytes wraps around below zero.
+            return int(v.figure.export_numpy()[row, column, 0])
 
         v.set_marks("camera", brightness=1.5)  # while the first picture is on its way
         assert grey() == pytest.approx(150, abs=1)
