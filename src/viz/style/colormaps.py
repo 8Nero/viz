@@ -65,6 +65,11 @@ class ColorMap:
         """The rows to take one by one, None for a smooth map."""
         return self._parts[1]
 
+    @property
+    def single(self):
+        """Whether values also take these colors one by one, without a gradient between them."""
+        return self._parts[0] is None
+
     def each(self, count):
         """The colors of `count` things in order."""
         i = np.arange(count)
@@ -86,10 +91,9 @@ class ColorMap:
     def rows(self, fraction):
         """The rows of the table for fractions that lie from 0 to 1."""
         count = len(self.table)
-        if self._parts[0] is not None:
-            return np.rint((count - 1) * fraction).astype(np.int16)
-        # Single colors have equal shares.
-        return np.minimum((count * (fraction + HAIR)).astype(np.int16), count - 1)
+        if self.single:  # which have equal shares
+            return np.minimum((count * (fraction + HAIR)).astype(np.int16), count - 1)
+        return np.rint((count - 1) * fraction).astype(np.int16)
 
     def strip(self, count):
         """At most `count` colors for a preview: the first labels, or all of another map."""
@@ -101,7 +105,7 @@ class ColorMap:
     @cached_property
     def smooth(self):
         """For lines, which go through this map between two values."""
-        steps = "nearest" if self._parts[0] is None else "linear"
+        steps = "nearest" if self.single else "linear"
         return cmap.Colormap(self.table, interpolation=steps)
 
     @cached_property

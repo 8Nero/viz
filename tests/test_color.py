@@ -19,7 +19,7 @@ from tests._offscreen import (
     told,
 )
 from viz.data.adapters import StateReader
-from viz.style.theme import palette, rgba
+from viz.style.theme import pack, palette, rgba
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -484,6 +484,25 @@ def test_the_key_in_the_corner_lists_the_labels(monkeypatch):
             v.figure.canvas.draw()
             assert said == [field, *names, "Click to change the colors"]
             point(v, 600, 300)
+
+
+@pytest.mark.parametrize("cmap, count", [("set2", 8), ("tab20", 20), ("glasbey", 256)])
+def test_the_key_of_an_image_has_all_single_colors_and_marks_that_of_the_cell(cmap, count):
+    codes = nap.TsdFrame(t=np.arange(count), d=np.repeat(np.arange(count)[:, None], 2, axis=1))
+    with open_viewer({"codes": codes}, center=count / 2, span=count) as v:
+        v.set_heatmap("codes")
+        v.set_color("codes", cmap=cmap, limits=(0, count))
+        draw(v)
+        colors = pack(v.views["codes"].primary.paint.map.table)
+        for code in (1, count // 2, count - 1):
+            point(v, *place(v, "codes", code, 0.75))
+            calls = overlaid(v)
+            fills = [args[:3] for name, args in calls if name == "add_rect_filled"]
+            assert set(colors) <= {color for *_, color in fills}
+            lines = [args[:2] for name, args in calls if name == "add_line"]
+            ((x, top),) = [a for a, b in lines if b[1] - a[1] == pytest.approx(12)]
+            under = [c for a, b, c in fills if a[0] < x < b[0] and a[1] < top + 6 < b[1]]
+            assert under[-1] == colors[code]
 
 
 def test_states_of_one_color_have_no_other_colors_to_offer(states, monkeypatch):
