@@ -528,6 +528,24 @@ def test_the_command_explains_a_mistake(project, shown, capsys, words, reason):
     assert reason in f"{stop.value} {capsys.readouterr().err}" and not shown
 
 
+def test_the_command_explains_what_the_window_refuses(project, monkeypatch):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    monkeypatch.chdir(project)
+    with pytest.raises(SystemExit, match="viz: Span must be positive and finite"):
+        cli.main(["7", "2", "--window", "0", "inf"])
+
+
+def test_the_command_tells_only_what_concerns_the_user(project, shown, capsys, monkeypatch):
+    def load(*args, **options):
+        for kind in (UserWarning, DeprecationWarning, UserWarning):
+            warnings.warn(f"A {kind.__name__}", kind, stacklevel=2)
+        return {"speed": SPEED}
+
+    monkeypatch.setattr(cli, "load_session", load)
+    cli.main(["7", "2"])
+    assert capsys.readouterr().err == "viz: A UserWarning\n" * 2
+
+
 def test_the_command_needs_a_project(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit, match="Pass --project"):

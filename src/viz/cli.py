@@ -69,13 +69,16 @@ def main(argv=None):
             return
         with warnings.catch_warnings():
             warnings.simplefilter("always")
+            # Only the developers of other packages can act on theirs.
+            warnings.simplefilter("ignore", DeprecationWarning)
             warnings.showwarning = tell
             session = load_session(project, args.sub, args.ses, allow_pickle=args.allow_pickle)
+        unknown = set(args.only or ()) - set(session)
+        if unknown or not session:
+            problem = f"There is no {' or '.join(sorted(unknown))}. " if unknown else ""
+            told = ", ".join(session) or "nothing to show"
+            sys.exit(f"viz: {problem}The session has: {told}")
+        show({name: session[name] for name in args.only or session}, **window)
     except (OSError, ValueError) as exc:
         sys.exit(f"viz: {exc}")
-    unknown = set(args.only or ()) - set(session)
-    if unknown or not session:
-        problem = f"There is no {' or '.join(sorted(unknown))}. " if unknown else ""
-        sys.exit(f"viz: {problem}The session has: {', '.join(session) or 'nothing to show'}")
-    show({name: session[name] for name in args.only or session}, **window)
     run()
