@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from viz.clock import Clock
+from viz.data.reductions import Window
 
 
 def view(clock):
@@ -46,6 +47,18 @@ def test_the_cursor_moves_aside_at_the_ends_of_the_session():
     assert view(clock) == (50, 50, 10)  # back at its usual place
     clock.put(100)  # the middle itself may be at an end
     assert view(clock) == (100, 100, 10)
+
+
+@pytest.mark.parametrize("start", [0, 1.7e9])
+def test_a_cursor_at_an_edge_stays_in_view_while_zooming(start):
+    for span in np.linspace(1, 50, 30):
+        clock = Clock(start, start + 1000, start + 500 + span / 7, span)
+        for edge in clock.bounds:
+            clock.point(edge)
+            for factor in [0.5] * 14 + [2] * 14:
+                clock.zoom(factor, clock.time)
+                window = Window(clock.center, clock.span, 1280, time=clock.time)
+                assert clock.in_view and window.in_view
 
 
 def test_a_session_shorter_than_the_window_stays_in_its_middle(wall):
