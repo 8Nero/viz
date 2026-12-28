@@ -78,7 +78,7 @@ class Find(Lines):
             t = min(viewer.stop, max(viewer.start, typed))
             end = "end" if t < typed else "start"
             hint = "time" if t == typed else f"{end} of the data"
-            yield Item(f"Go to {t:.9g} s", partial(viewer.jump, t), hint=hint)
+            yield Item(f"Go to {t:.13g} s", partial(viewer.jump, t), hint=hint)
 
     def _matches(self, view, words):
         """Source positions of the rows with every word, those that a word names first.
