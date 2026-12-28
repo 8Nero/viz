@@ -552,3 +552,20 @@ def test_pointing_at_a_row_of_the_session_does_not_shorten_its_name(monkeypatch)
         )  # on the first interval
         draw(v)
         assert names[0] in said[-6:], said
+
+
+def test_every_pixel_of_a_slow_unit_tells_the_rate_of_the_mark_that_is_there():
+    start = 1.7e9  # where times have the fewest digits
+    support = nap.IntervalSet(start, start + 1800)
+    units = nap.TsGroup({0: nap.Ts(start + np.r_[100, 101, 800:1000:9])}, time_support=support)
+    with open_viewer({"units": units}) as v:
+        show_rows(v)
+        v._select(v.views["units"], 0)
+        draw(v)
+        bar = v.controls.timeline
+        counts, _ = bar.stamps["units"].columns(bar._columns, 0)
+        told = [bar._words(bar._aim("units", bar.left + x)) for x in range(bar.width)]
+        marks = counts[np.arange(bar.width) * bar._columns // bar.width]
+        rates = {0: "0", 1: "0.3", 2: "0.5"}  # each column is 3.7 s wide
+        assert told == [f"unit 0  {rates[count]} spikes/s" for count in marks]
+        assert set(marks) == {0, 1, 2}
