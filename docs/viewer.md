@@ -510,9 +510,9 @@ viewer.set_state_space("Path", "x", "y", "z", trail=3, angle=(-60, 25))
 ![A flight in a box, colored by its speed, with a gray shadow on the floor and the spikes of the selected unit on the path. The pointed sample has a line to the floor, and its x, y and z stand beside the name.](images/path-3d.png)
 
 - **Turn** the box with a drag and move it with Shift + drag. Scroll zooms at the pointer, and the next turn goes around the sample that was there. A fit keeps the angle.
-- **Angle** in the inspector has the same as two numbers: the azimuth and the elevation of the viewer in degrees. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
+- **Angle** in the inspector does the same with two numbers. **Turn** is the azimuth and **Tilt** the elevation of the viewer in degrees, in the order of `angle`. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
 - **Depth.** The shadow of the path lies on the floor, right below it, and a line joins the current point to it. Where the path crosses itself, the part in front covers the other one. The current point and the spikes are never covered. There is no perspective, so a length along an axis looks the same anywhere in the box. From below there is no shadow.
-- **Box.** It holds what the last fit saw, grows where the path leaves it and shows only the edges behind the path. Its axes have names under the pointer. [Guides](#guides) keep them on screen, and boxed axes add a scale.
+- **Box.** It holds what the last fit saw, grows where the path leaves it and shows only the edges behind the path. Point at the view to see the names of its axes. [Guides](#guides) keep them on screen, and boxed axes add a scale.
 
 ### Interval labels and lengths
 
