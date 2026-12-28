@@ -56,6 +56,21 @@ def search(items, text):
     )
 
 
+def with_numbers(words, told):
+    """Join digits to the words before them where a row tells both, such as "layer 5".
+
+    `told` says whether a label or a text of any row has this. Other digits stay on their own,
+    and mean the number of a row.
+    """
+    joined = []
+    for word in words:
+        if joined and word.isdigit() and told(both := f"{joined[-1]} {word}"):
+            joined[-1] = both
+        else:
+            joined.append(word)
+    return joined
+
+
 def used_colors(paint, most=24):
     """The colors in use, packed for a preview: one per label or row, or some of a map."""
     if paint.color is not None:

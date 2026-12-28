@@ -530,6 +530,21 @@ def test_a_search_for_a_label_can_leave_only_its_units_in_the_plot(widgets):
         assert rows(widgets) == [] and "found" not in widgets
 
 
+def test_a_search_for_a_label_with_a_number_leaves_only_its_units(widgets):
+    layer = [f"Layer {i}" for i in (1, 5, 4, 6) * 10]
+    side = ["5 left", "right"] * 20
+    fifth = tuple(range(1, 40, 4))
+    with open_viewer({"units": raster(40, layer=layer, side=side)}, center=1, span=2) as v:
+        v.show_fields("units", "layer", "side")
+        inspect(v, widgets, "units")
+        click(v, widgets["##rows"])
+        write(v, "layer 5")
+        refresh(v, widgets)
+        assert rows(widgets) == list(fifth)
+        menu(v, widgets, "found")
+        assert v.panels[0].columns == fifth
+
+
 def test_a_search_starts_at_its_first_match(widgets):
     with open_viewer({"units": raster(80)}, center=1, span=2) as v:
         inspect(v, widgets, "units")

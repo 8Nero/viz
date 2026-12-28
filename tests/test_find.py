@@ -96,6 +96,22 @@ def test_a_row_that_was_left_out_comes_back_when_it_is_chosen():
         assert not search(v, "lfp 12")
 
 
+def test_digits_after_a_word_find_the_label_that_has_both():
+    objects = session(count=12)
+    objects["units"]["layer"] = [f"Layer {i}" for i in (1, 5, 4) * 4]
+    with open_viewer(objects) as v:
+        draw(v)
+        for text in "layer 5", "units layer 5", "LAYER  5":
+            found = {f"units {i}": "layer Layer 5" for i in (1, 4, 7, 10)}
+            assert search(v, text) == found
+            press(v, "Escape")
+        assert [*search(v, "layer 5 10")] == ["units 10"]  # the other number is of a row
+        press(v, "Escape")
+        assert [*search(v, "layer 7")] == ["units 7"]  # there is no such layer
+        press(v, "Escape")
+        assert [*search(v, "units 5")] == ["units 5"]
+
+
 def test_opening_the_list_ends_a_drag():
     with open_viewer(session(), center=20, span=4) as v:
         draw(v)

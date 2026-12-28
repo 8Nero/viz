@@ -10,7 +10,7 @@ from imgui_bundle import imgui
 
 from ..style.scales import grouped
 from ..style.widgets import FONT_SIZE, NAME, fit, text_width
-from .pickers import Item, Lines
+from .pickers import Item, Lines, with_numbers
 
 WIDTH, HEAD = 460, 44  # of the list, and height of the line to type in
 MOST = 40  # rows and intervals that one search lists
@@ -58,8 +58,8 @@ class Find(Lines):
                 yield Item(view.name, partial(self._show, view), hint=view.type_name + hidden)
         left, more = MOST, 0
         for view in views:
-            rows = self._matches(view, words)
-            yield from self._rows(view, rows[:left], words)
+            rows, known = self._matches(view, words)
+            yield from self._rows(view, rows[:left], known)
             more += len(rows[left:])
             left -= len(rows[:left])
         if more:
@@ -83,15 +83,18 @@ class Find(Lines):
     def _matches(self, view, words):
         """Source positions of the rows with every word, those that a word names first.
 
-        Digits mean a label such as 12 and not a text with them, such as the region CA1.
+        Digits mean a label such as 12 and not a text with them, such as the region CA1, unless
+        a text has them after the word before, such as layer 5. The words come back so joined.
         """
         spans = _spans(view)
         # A path is made of samples and has no rows to select.
         if not (spans or view.has_rows) or view.look == "path":
-            return np.empty(0, np.intp)
+            return np.empty(0, np.intp), words
         if view.name not in self._known:
             self._known[view.name] = _texts(view)
         ids, fields = self._known[view.name]
+        texts = ids, *(labels for labels, _ in fields)
+        words = with_numbers(words, lambda text: any(_has(t, text).any() for t in texts))
         title = f"{view.name} {view.noun}".lower()
         found, named = np.ones(len(ids), dtype=bool), np.zeros(len(ids), dtype=bool)
         if spans and view.track.visible is not None:
@@ -100,11 +103,12 @@ class Find(Lines):
             named |= ids == word
             if not word.isdigit() and word in title:
                 continue
-            has = np.char.find(ids, word) >= 0
+            has = _has(ids, word)
             for labels, codes in fields if not word.isdigit() else ():
-                has |= (np.char.find(labels, word) >= 0)[codes]
+                has |= _has(labels, word)[codes]
             found &= has
-        return np.concatenate((np.flatnonzero(found & named), np.flatnonzero(found & ~named)))
+        rows = np.flatnonzero(found & named), np.flatnonzero(found & ~named)
+        return np.concatenate(rows), words
 
     def _rows(self, view, rows, words):
         # An image colors values and not rows.
@@ -266,6 +270,11 @@ class Find(Lines):
 
 def _spans(view):
     return view.view_type == "Intervals"
+
+
+def _has(texts, word):
+    """Which of the texts have this in them."""
+    return np.char.find(texts, word) >= 0
 
 
 def _texts(view):

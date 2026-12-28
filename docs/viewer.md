@@ -220,7 +220,7 @@ Rest the pointer on the line below the name for the time that the data covers. E
 - Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the count, such as **6 of 41**, to search and tick others. Fields that hold an array, such as a waveform, are drawn for the selected row.
 - **now** is the value at the cursor. For intervals and events viz adds their times and lengths.
 - Click a column head, or a field of the selected row, to sort by it, again to turn the order around and once more for the original order. The rows of the plot follow.
-- Tables of more than 12 columns, units or body parts have a search field. It finds a row by its name, or by a text in one of the fields on show, such as `CA1`. The eye beside it leaves only the rows that were found in the plot.
+- Tables of more than 12 columns, units or body parts have a search field. It finds a row by its name, or by a text in one of the fields on show, such as `CA1` or `layer 5`. The eye beside it leaves only the rows that were found in the plot.
 - Click a row to select it. An interval or event also moves the cursor to its start.
 
 ```python
@@ -234,7 +234,7 @@ viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the
 **/** opens one list over the plots. With nothing typed it has all keys, the actions without a key and what the pointer does. Type to search, then take a line with Enter or a click. **Esc** or a click beside the list closes it.
 
 - **A name** finds a view, also a hidden one, and opens it with its inspector.
-- **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Digits stand for the number of a row. Taking one selects it, shows it again if it was left out and goes to the start of an interval. The list has 40 rows at most and tells how many more there are.
+- **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Digits stand for the number of a row, unless a label has them after the word before, as in `layer 5`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. The list has 40 rows at most and tells how many more there are.
 - **A number** goes to that time in seconds.
 - **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, [guides](#guides), the kept contacts of a probe, a pin for each input, and the resets of time, of the layout, and of sizes, ranges and colors.
 

@@ -10,7 +10,7 @@ from imgui_bundle import imgui
 from ..style.coloring import ONE
 from ..style.scales import counted, grouped
 from ..style.widgets import NAME, SHORT_LIST, fit, text_width
-from .pickers import Item, search, used_colors
+from .pickers import Item, search, used_colors, with_numbers
 
 LINE = 21  # height of a field
 TITLE = 43  # and of the name of the row above its fields
@@ -341,7 +341,8 @@ class Facts:
         if not (words := text.lower().split()):
             return order
         rows, names = self._searched(), view.row_name
-        # Digits mean a label such as 12 and not a text with them, such as the region CA1.
+        words = with_numbers(words, lambda text: any(text in row for row in rows))
+        # Other digits mean a label such as 12 and not a text with them, such as the region CA1.
         found = [
             all(word in (names(i) if word.isdigit() else rows[i]) for word in words)
             for i in order
@@ -361,7 +362,8 @@ class Facts:
         fields = [field for field in fields if field.texts]
         if self._words.get(view.name, (None,))[0] != fields:
             rows = range(view.count)
-            found = [" ".join((view.row_name(i), *(f.text(i) for f in fields))) for i in rows]
+            # A break between two texts keeps a phrase from going on in the next one.
+            found = ["\n".join((view.row_name(i), *(f.text(i) for f in fields))) for i in rows]
             self._words[view.name] = fields, [text.lower() for text in found]
         return self._words[view.name][1]
 
