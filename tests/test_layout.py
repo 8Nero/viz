@@ -325,13 +325,13 @@ def test_parse_reads_looks_pixels_shares_and_views_on_top():
     views = {name: Shape("time") for name in names} | {"sides": Shape("time", height=26)}
     tree = Tree(views)
     tree.set(parse(["sides:60", ("units", "a:b + c")], names))
-    code = tree.format({"units": "image"}, {"units": ["speed"]})
-    assert code == '["sides:60", ("units:image + speed", "a:b + c")]'
+    code = tree.format({"units": ["speed"]})
+    assert code == '["sides:60", ("units + speed", "a:b + c")]'
     # Pixels of a view that shares the space by now would be refused.
     views["sides"].height = None
     assert tree.format() == '["sides", ("units", "a:b + c")]'
     again = parse(ast.literal_eval(code), names)
-    assert again.looks == {"units": "image"} and again.over == {"units": ["speed"]}
+    assert again.pixels == {"sides": 60} and again.over == {"units": ["speed"]}
 
 
 @pytest.mark.parametrize(
