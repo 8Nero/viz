@@ -178,6 +178,7 @@ class Controls(ImguiWindow):
         self.hovered = None  # view under the pointer
         self._outside = False  # whether the pointer has left the window
         self._place = 0, 0  # where it was last
+        self._turned = 0  # when it last pressed, let go, came or left
         self._pressed_view = None  # where the last press began, unless on a name
         self._grab = None  # the time plot where a drag began, and its time if that measures
         self._box = None  # the probe where a drag began, its place and that of the probe
@@ -219,6 +220,7 @@ class Controls(ImguiWindow):
             "pointer_down",
             "pointer_move",
             "pointer_up",
+            "pointer_enter",
             "pointer_leave",
             "key_down",
             "resize",
@@ -538,8 +540,18 @@ class Controls(ImguiWindow):
         ImGui keeps the keys while the pointer holds one of its widgets, so Esc lets go here.
         """
         io, kind = self._imgui.io, event["event_type"]
-        if kind == "pointer_move" and io.mouse_down[0] and not event["buttons"]:
-            io.add_mouse_button_event(0, False)  # the release went to another window
+        # A notebook holds a move back for up to 20 ms and sends all else at once. So a press and
+        # a release bring their own place, and a move from before the last change is left out.
+        if kind == "pointer_move":
+            if event["time_stamp"] < self._turned:
+                event["stop_propagation"] = True
+                return
+            if io.mouse_down[0] and not event["buttons"]:
+                io.add_mouse_button_event(0, False)  # the release went to another window
+        elif kind.startswith("pointer"):
+            self._turned = event["time_stamp"]
+            if kind in ("pointer_down", "pointer_up"):
+                io.add_mouse_pos_event(event["x"], event["y"])
         self.moving.handle(event)
         held = io.mouse_down[0] and self._imgui.active_id and not io.want_text_input
         if kind == "key_down" and event["key"] == "Escape" and held:
