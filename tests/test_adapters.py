@@ -528,6 +528,18 @@ def test_no_cell_is_narrower_than_a_pixel():
     assert kinds[0] is None and (kinds[1][:-1] >= 0).all()
 
 
+@pytest.mark.parametrize("name", ["unit", "units"])
+def test_only_text_is_the_unit_of_the_values(name):
+    lists = np.empty(2, dtype=object)
+    lists[:] = [3, 5], [8]
+    for given, unit in ((["µV", "µV"], "µV"), (["µV", "cm"], ""), ([3, 3], ""), (lists, "")):
+        frame = nap.TsdFrame(t=[0, 1], d=np.zeros((2, 2)), metadata={name: given})
+        assert Track("LFP", frame).unit == unit
+        # The units that take part in a ripple, for one, are not what it is measured in.
+        ripples = nap.IntervalSet([0, 2], [1, 3], metadata={name: given})
+        assert Track("ripples", ripples).unit == unit
+
+
 def test_frame_selection_preserves_mixed_labels_and_rejects_ambiguous_ones():
     frame = nap.TsdFrame(t=[0, 1], d=np.arange(8).reshape(2, 4), columns=[5, "x", "x", "5"])
     track = Track("mixed", frame)

@@ -681,7 +681,7 @@ class Track:
         """The unit of the values, such as µV, if the metadata gives all columns the same one."""
         units = set()
         for name in ("unit", "units"):
-            if name in self.fields:
+            if name in self.fields and self.fields[name].texts:  # they could be lists too
                 units.update(self.fields[name].values)
         unit = units.pop() if len(units) == 1 else ""
         return unit if isinstance(unit, str) else ""
