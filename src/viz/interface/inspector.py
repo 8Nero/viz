@@ -42,8 +42,10 @@ def _rate(times):
     steps = np.diff(times[:1000])
     if len(steps):
         step = np.median(steps)
-        if step > 0 and np.mean(abs(steps - step) < 0.1 * step) > 0.8:
-            return 1 / step
+        away = abs(steps - step)
+        if step > 0 and np.mean(away < 0.1 * step) > 0.8:
+            # Rounded times take turns, such as 33 and 34 ms at 30 Hz. Gaps do not count.
+            return 1 / steps[away < 0.5 * step].mean()
     return None
 
 
