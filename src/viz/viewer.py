@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
 from time import perf_counter
+from weakref import finalize
 
 import numpy as np
 
@@ -1250,9 +1251,12 @@ class Viewer:
         self._clock.pause()
         self.loader.close()
         # fastplotlib keeps closed figures. Let go of the callbacks that hold the data.
-        self.figure.clear_animations()
+        for callbacks in self.figure.animations.values():
+            callbacks.clear()  # clear_animations() of fastplotlib 0.7 leaves every second one
         for location in tuple(self.figure.imgui_windows):
             self.figure.remove_imgui_window(location)
+        # The graphics go later, together with the viewer. Until then its calls still find them.
+        finalize(self, _release, self.figure).atexit = False
 
     def close(self):
         """Close the figure and release its readers, including during a seek."""
@@ -1501,6 +1505,16 @@ class Viewer:
                 row = site if other is probe else probe.link.row(other, site)
                 if other is not view and other.picked != row:
                     self._pick(other, row)
+
+
+def _release(figure):
+    """Let the garbage collector have a closed figure, with some 40 MB of buffers and textures.
+
+    fastplotlib lists every graphic until it is deleted. The collector cannot look into its array
+    of subplots, which lead back to the figure.
+    """
+    figure.clear()
+    figure._subplots[...] = None
 
 
 def show(
