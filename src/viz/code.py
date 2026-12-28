@@ -312,7 +312,12 @@ def _layout(viewer):
     layout = viewer.layout
     # A look without room for a layer keeps it for the others, but no call puts it there or
     # hides it.
-    layers_on = {p.name: p.time_layers for p in viewer.panels if p.state is None}
+    # Lines come by the number of their color, because a new figure counts them again.
+    layers_on = {
+        p.name: sorted(p.time_layers, key=lambda q: q.slot if q.track.kind == "trace" else -1)
+        for p in viewer.panels
+        if p.state is None
+    }
     over = {
         name: [layer.name for layer in layers if layer is not viewer.views[name].primary]
         for name, layers in layers_on.items()

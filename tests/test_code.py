@@ -227,6 +227,22 @@ def test_the_code_of_a_path_also_runs_on_its_own_viewer():
         assert v.code() == text == 'viewer.set_state_space("pose", "x", "y")'
 
 
+def test_lines_on_top_keep_their_colors_in_the_code():
+    given = dict.fromkeys("abcd", nap.Tsd(T, T)) | {"laps": nap.IntervalSet(1, 3)}
+    with open_viewer(given) as one, open_viewer(given) as other:
+        for name in "bcd":
+            one.add_layer("a", source=name)
+        one.remove_layer("a", "b")
+        one.add_layer("a", source="laps")
+        one.add_layer("a", source="b")  # takes the color back that is free again
+        run(one.code(), other, given)
+        colors, twins = (
+            {name: line.color for name, line in v.views["a"].layers.items() if name != "laps"}
+            for v in (one, other)
+        )
+        assert colors == twins and len(set(colors.values())) == 4
+
+
 def test_no_call_hides_every_row():
     given, links = session(), probes()
     with open_viewer(given, probes=links) as v:
