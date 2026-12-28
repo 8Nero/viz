@@ -108,6 +108,8 @@ class Paint:
         self._own = {i: color for (owner, i), color in rule.own.items() if owner is None}
         self.plain = (rule.color or base) if by == ONE else None  # of rows without their own
         self.color = None if self._own else self.plain  # of all rows, if they share one
+        if count == 1:
+            self.color = self._own.get(0, self.plain)  # which may be its own
         if by != ONE:
             self._follow(rule, palette)
 
