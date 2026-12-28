@@ -10,7 +10,7 @@ from imgui_bundle import imgui
 from ..style.coloring import TIME
 from ..style.overlays import PLATE, corner
 from ..style.scales import grouped, lasting, within
-from ..style.theme import u32
+from ..style.theme import pack, u32
 from ..style.widgets import FONT_SIZE, ICON, NAME, SHORT_LIST, text_width, typeset
 from .panel import LOW
 
@@ -183,7 +183,7 @@ class Legends:
             return runs
         if by_label:
             return [*runs, Run(paint.by, target=target)]
-        strip = self._gradient(paint.map.strip(10), self._mark(panel, hover))
+        strip = self._gradient(paint.map, self._mark(panel, hover))
         return [*runs, Run("", mark=strip, target=target)]
 
     def readings(self, view, hover):
@@ -320,10 +320,15 @@ class Legends:
         return True
 
     def _mark(self, panel, hover):
-        """Where the cell under the pointer lies along the colors of an image."""
+        """Where the cell under the pointer lies along the colors of an image, and its color."""
         if not panel.heatmap or hover is None or hover.cell is None:
             return None
-        return panel.primary.paint.fraction(panel.primary.data.values[hover.cell])
+        paint = panel.primary.paint
+        cmap, at = paint.map, paint.fraction(panel.primary.data.values[hover.cell])
+        row = cmap.rows(at)
+        if cmap.single:  # to its middle, since many values lie on the border of two colors
+            at = (row + 0.5) / len(cmap.table)
+        return at, u32(cmap.table[row])
 
     def _states(self, panel, hover):
         """Each stacked share with its color and its value."""
@@ -417,17 +422,24 @@ class Legends:
             draw.add_rect_filled((x + i * step, y - 4), (x + (i + 1) * step, y + 5), u32(color))
         draw.add_rect((x - 1, y - 5), (x + 10, y + 6), u32(self.colors.muted))
 
-    def _gradient(self, colors, at=None):
-        """A small color map, with a line at the value under the pointer."""
+    def _gradient(self, cmap, mark=None):
+        """A small color map, with a line on the color of the cell under the pointer."""
+        # Single colors are all there. Many of them share the width of ten.
+        colors = pack(cmap.table if cmap.single else cmap.strip(10))
+        step = min(5, 50 / len(colors))
+        width = step * len(colors)
 
         def paint(draw, x, y):
             for i, color in enumerate(colors):
-                draw.add_rect_filled((x + 5 * i, y - 3), (x + 5 * i + 5, y + 3), u32(color))
-            if at is not None:
-                place = x + 5 * at * len(colors)
+                left = x + step * i
+                draw.add_rect_filled((left, y - 3), (left + step, y + 3), color)
+            if mark is not None:
+                place, color = x + width * mark[0], mark[1]
+                # This one is always wide enough to be seen beside the line.
+                draw.add_rect_filled((place - 2.5, y - 3), (place + 2.5, y + 3), color)
                 draw.add_line((place, y - 6), (place, y + 6), u32(self.colors.bright), 1.5)
 
-        return 5 * len(colors), paint
+        return width, paint
 
     def _labels(self, panel):
         """The field that colors these intervals, with its labels or its ends."""
@@ -437,7 +449,7 @@ class Legends:
         if paint.swatches is None:
             low, high = (within(value, np.ptp(paint.limits)) for value in paint.limits)
             ends = _quantity(f"{low} – {high}", paint.field.unit, "", 8)
-            strip = Run("", mark=self._gradient(paint.map.strip(10)))
+            strip = Run("", mark=self._gradient(paint.map))
             runs = [Run(paint.by, gap=8), *ends, strip]
             return [run._replace(target=panel) for run in runs]
         names = paint.field.groups[1]
