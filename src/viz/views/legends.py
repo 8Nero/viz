@@ -154,8 +154,7 @@ class Legends:
                 told = self._number(panel, layer, values[0])
             ink = c.text if layer.color is None else layer.color
         else:
-            window, ink = self.viewer._window, c.text
-            i = layer.active(window.time) if window.in_view else None
+            i, ink = layer.active(self._time), c.text
             colors, groups = layer.key(i), layer.track.groups
             told = [Run(groups.names[layer.data.codes[i]])] if i is not None and groups else ()
         mark = self._bands(colors) if len(colors) else (0, None)
@@ -209,10 +208,15 @@ class Legends:
             told = self._item(view, hover)
         return list(told)
 
-    def _values(self, layer):
-        """All rows of a trace or an image at the pointer, wherever it is, or at the cursor."""
+    @property
+    def _time(self):
+        """The time that all lines tell about: the pointer's, wherever it is, or the cursor's."""
         t = self.ui.pointer
-        return layer.values_at(self.viewer.time if t is None else t)
+        return self.viewer.time if t is None else t
+
+    def _values(self, layer):
+        """All rows of a trace or an image at this time."""
+        return layer.values_at(self._time)
 
     def _row(self, panel, hover):
         """The row that the line tells about: the pointed or the selected one, or None."""
