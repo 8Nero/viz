@@ -39,9 +39,8 @@ class Window:
 
     @property
     def in_view(self):
-        """Whether the cursor is in the window."""
-        lo, hi = self.bounds
-        return lo <= self.time <= hi
+        """Whether the cursor is in the window. A zoom can round one at an edge to just outside."""
+        return abs(self.time - self.center) <= 0.501 * self.span
 
     def check(self):
         """Stop a long read as soon as nobody waits for it."""
