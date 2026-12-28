@@ -192,6 +192,18 @@ def test_thousands_of_ticks_get_shorter_and_keep_the_sizes_of_the_user():
         assert (ticks.sizes, ticks.edge_width, ticks.alpha) == (27, 1.5, 1)
 
 
+def test_ticks_of_very_low_rows_are_as_high_after_a_resize_as_before():
+    session = nap.IntervalSet(0, 3)
+    units = nap.TsGroup({i: nap.Ts([i / 100], time_support=session) for i in range(300)})
+    with open_viewer({"units": units}, center=1.5, span=3) as v:
+        sizes = []
+        for height in 800, 1600, 800:
+            v.figure.canvas.set_logical_size(1280, height)
+            draw(v)
+            sizes.append(v.panels[0].primary.graphic.sizes)
+        assert sizes[0] == sizes[-1]
+
+
 def test_sizes_hold_wherever_an_input_is_drawn():
     t = np.arange(50) / 10
     objects = {"raw": nap.Tsd(t=t, d=np.sin(t)), "speed": nap.Tsd(t=t, d=np.cos(t))}
