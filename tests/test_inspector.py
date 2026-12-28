@@ -723,6 +723,21 @@ def test_every_layer_has_buttons_of_its_own_whatever_its_name(widgets, names):
             assert widgets["close"][1].x <= 1280
 
 
+def test_an_image_of_one_column_offers_no_color_where_it_is_a_line(widgets):
+    t = np.arange(12) / 6
+    signals = {
+        "raw": nap.Tsd(t=t, d=np.sin(t)),
+        "filtered": nap.TsdFrame(t=t, d=np.cos(t)[:, None], columns=["theta"]),
+    }
+    with open_viewer(signals, center=1, span=2) as v:
+        v.add_layer("raw", source="filtered")
+        inspect(v, widgets, "raw")
+        assert "layer filtered" in widgets
+        v.set_heatmap("filtered")
+        refresh(v, widgets)
+        assert "layer filtered" not in widgets and "open filtered" in widgets
+
+
 def test_a_double_click_takes_off_one_layer_only(widgets):
     with inspected(widgets, {name: wave() for name in "abcd"}, "a") as v:
         for name in "bcd":
