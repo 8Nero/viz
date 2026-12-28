@@ -393,6 +393,15 @@ def test_units_link_to_the_probe_of_their_channel(project):
     assert "from units to probe-A: nearest_channel" in told
 
 
+def test_units_called_like_their_probe_get_the_folder_in_front(project):
+    join(project)
+    save = units(nearest_channel=[2, 0, 5]).save
+    save(file(project, "ephys/sub-007_ses-02_probe-A.npz"))
+    session = load(project)
+    assert set(session) == {"ephys/probe-A", "probe-A_lfp"}
+    assert session["ephys/probe-A"].probe is session["probe-A_lfp"].probe
+
+
 def test_a_subject_reads_a_session_when_asked(project, monkeypatch):
     file(project, "behav", ses="ses-10").mkdir(parents=True)
     SPEED.save(file(project, "behav/data-speed.npz"))
