@@ -86,6 +86,7 @@ def fit(text, room):
     text = " ".join(text.splitlines())
     if text_width(text) <= room:
         return text
+    # The index of the first length that is too wide is also the last length that fits.
     lengths = range(1, len(text))
     cut = bisect_left(lengths, True, key=lambda n: text_width(text[:n] + "…") > room)
     return text[: max(1, cut)].rstrip() + "…"
@@ -180,7 +181,8 @@ class Widgets:
 
     def card(self, x, y, width, height, rounding, draw=None):
         """The ground of what lies above the rest, with an edge around it."""
-        draw, corners = draw or imgui.get_window_draw_list(), ((x, y), (x + width, y + height))
+        draw = draw or imgui.get_window_draw_list()
+        corners = (x, y), (x + width, y + height)
         draw.add_rect_filled(*corners, u32(self.colors.raised), rounding)
         draw.add_rect(*corners, u32(self.colors.rail), rounding)
 
@@ -249,7 +251,8 @@ class Widgets:
         colors = self.colors
         _, hot = self.target(name or text, role, x, y, width)
         if imgui.is_item_activated():
-            self._held, self._moved = value if held is None else held, False
+            self._held = value if held is None else held
+            self._moved = False
         self.face(x, y, width, hot)
         if name:
             self.text(x + 7, y, name, colors.text if hot or own else colors.hint)
@@ -281,7 +284,7 @@ class Widgets:
             return new != value, new
         return False, value
 
-    def ends(self, role, limits, x, y, width, *, names=("", ""), own, known=True):
+    def knobs(self, role, limits, x, y, width, *, names=("", ""), own, known=True):
         """Two knobs for a range. Return whether it changed and the new one, None for auto.
 
         Before it is `known`, an end can only be typed. Ends that would cross change nothing.
@@ -303,8 +306,10 @@ class Widgets:
             )
             if moved and end is None:
                 changed, new = True, None
-            elif moved and (low < end if i else end < high):
-                changed, new = True, (low, end) if i else (end, high)
+            elif moved:
+                asked = (low, end) if i else (end, high)
+                if asked[0] < asked[1]:
+                    changed, new = True, asked
         return changed, new
 
     def _entry(self, role, text, value, x, y, width):
@@ -341,7 +346,7 @@ class Widgets:
         )
         return x + low * width, max(2, (high - low) * width)
 
-    def spread(self, text, role, counts, ends, limits, x, y, width, *, handles=True):
+    def histogram(self, text, role, counts, ends, limits, x, y, width, *, handles=True):
         """A histogram with a handle at each limit. Return the limits, or None for automatic.
 
         `y` is the middle of the bars. The handles never meet and never leave the ends. The
@@ -360,7 +365,8 @@ class Widgets:
         drag, whole = "Drag an end, double-click for auto", "An angle spans its whole turn"
         imgui.set_item_tooltip(drag if handles else whole)
         if handles and imgui.is_item_activated():
-            self._ends = role, ends, abs(mouse - left) > abs(mouse - left - room), limits
+            upper = abs(mouse - left) > abs(mouse - left - room)  # which handle is closer
+            self._ends = role, ends, upper, limits
         if hovered and imgui.is_mouse_double_clicked(0):
             self._ends = new = None
         elif active and self.held_ends(role):
@@ -457,21 +463,22 @@ class Widgets:
             else:
                 draw.add_polyline(points[start:stop].tolist(), u32(ink), 1.3, 0)
 
-    def rows(self, name, x, y, width, height, count, row, reveal, *, still=False):
+    def rows(self, name, x, y, width, height, count, row_height, reveal, *, still=False):
         """Yield the position and the middle of each row in view of a scrolling list.
 
         `reveal` is a row to bring into view. The wheel does not move a `still` list. Read the
         generator to its end.
         """
         scroll = self._scrolled.get(name, 0.0)
-        if reveal is not None and not scroll <= reveal * row <= scroll + height - row:
-            # Just into view after a small step, or else into the middle.
-            ends = reveal * row, (reveal + 1) * row - height
-            near = min(ends, key=lambda end: abs(end - scroll))
-            far = abs(near - scroll) > 2 * row
-            scroll = (reveal + 0.5) * row - height / 2 if far else near
+        seen = reveal is None or scroll <= reveal * row_height <= scroll + height - row_height
+        if not seen:
+            # Just into view, at the upper or the lower edge, or into the middle if it is far.
+            edges = reveal * row_height, (reveal + 1) * row_height - height
+            near = min(edges, key=lambda edge: abs(edge - scroll))
+            far = abs(near - scroll) > 2 * row_height
+            scroll = (reveal + 0.5) * row_height - height / 2 if far else near
             imgui.set_next_window_scroll((-1, max(0.0, scroll)))
-        imgui.set_next_window_content_size((0, count * row))
+        imgui.set_next_window_content_size((0, count * row_height))
         imgui.set_cursor_screen_pos((x, y))
         imgui.push_style_var(imgui.StyleVar_.scrollbar_size, 6)
         imgui.push_style_color(imgui.Col_.scrollbar_bg, 0)
@@ -483,7 +490,7 @@ class Widgets:
         imgui.pop_style_var()
         if shown:
             self._scrolled[name] = scroll = imgui.get_scroll_y()
-            first = int(scroll // row)
-            for i in range(first, min(count, first + math.ceil(height / row) + 1)):
-                yield i, y - scroll + (i + 0.5) * row
+            first = int(scroll // row_height)
+            for i in range(first, min(count, first + math.ceil(height / row_height) + 1)):
+                yield i, y - scroll + (i + 0.5) * row_height
         imgui.end_child()

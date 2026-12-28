@@ -17,8 +17,7 @@ from ..style.widgets import FONT_SIZE, NAME, dragged, fit, text_width, typeset
 
 logger = logging.getLogger(__name__)
 
-BAR = 30  # pixels of the bar, and of one row of the session
-ROW = 24
+BAR, ROW = 30, 24  # pixels of the bar, and of one row of the session
 LANES = {1: (12, 0), 2: (7, 3), 3: (5, 2)}  # height and gap of the pinned rows in the bar
 SPEEDS = [0.25, 0.5, 1.0, 2.0, 4.0]
 LIGHT = 0.13  # share of the bright color in what lies in the window
@@ -83,15 +82,16 @@ class Timeline:
 
     def toggle_pin(self, name):
         """Pin an input, in the place of the oldest one if there is no room, or take it off."""
-        others = [pin for pin in self._pins if pin != name]
-        added = len(others) == len(self._pins)
-        self._pins = [*others, name][-len(LANES) :] if added else others
+        if name in self._pins:
+            self._pins = [pin for pin in self._pins if pin != name]
+        else:
+            self._pins = [*self._pins, name][-len(LANES) :]
 
     def shows(self, name):
         """Whether the timestamps of an input are on screen."""
         return self.open or name in self._pins
 
-    def marks(self, name):
+    def shows_picked(self, name):
         """Whether what is selected of an input stands out here. A row of samples has no marks."""
         return self.shows(name) and name in self.stamps and self.stamps[name].kind != "samples"
 
@@ -150,7 +150,7 @@ class Timeline:
         self._read()
         ui, colors, size = self.ui, self.ui.colors, imgui.get_io().display_size
         flags = imgui.WindowFlags_
-        self.right, self.low, self.top = size.x, size.y, size.y - ui.size
+        self.right, self.bottom, self.top = size.x, size.y, size.y - ui.size
         imgui.set_next_window_pos((0, self.top))
         imgui.set_next_window_size((size.x, ui.size))
         imgui.push_style_var(imgui.StyleVar_.window_padding, (0, 0))
@@ -175,25 +175,26 @@ class Timeline:
         elif self.open:
             list(self._rows())
         with ui.widgets.font(size=NAME):
-            self._bar(self.low - BAR / 2)
+            self._bar(self.bottom - BAR / 2)
         imgui.end()
 
     def _lanes(self):
-        """The pinned rows share the height of the bar."""
+        """The pinned rows share the height of the bar, around its middle."""
         pins = self.pins
         if not pins:
             return
         height, gap = LANES[len(pins)]
-        y = self.low - (BAR + len(pins) * (height + gap) - gap - height) / 2
+        step = height + gap
+        y = self.bottom - (BAR + (len(pins) - 1) * step) / 2
         for name in pins:
             yield Lane(name, y, height)
-            y += height + gap
+            y += step
 
     def _rows(self):
         """The name, the count, the pin and the eye of each input. Yield where its times go."""
         viewer, colors, w = self.viewer, self.ui.colors, self.ui.widgets
         views, mouse = list(viewer.views.values()), imgui.get_io().mouse_pos
-        height = self.low - BAR - self.top - 8
+        height = self.bottom - BAR - self.top - 8
         rows = w.rows("##session", 0, self.top + 6, self.right, height, len(views), ROW, None)
         for i, y in rows:
             view = views[i]
@@ -209,11 +210,13 @@ class Timeline:
             words = self._words(self._spot) if here and self._spot else None
             with w.font(bold=True, size=NAME):  # the name is worth more than what follows it
                 room = min(self.left - 38 - text_width(name), self.left - 80)
-            kind = words or (view.type_name if here else "")
-            kind = fit(kind, room) if text_width(kind) <= room or words and room > 40 else ""
+            about = words or (view.type_name if here else "")
+            # Words on the pointer can be cut. A type is there as a whole or not at all.
+            whole = text_width(about) <= room
+            about = fit(about, room) if whole or words and room > 40 else ""
             ink = colors.text if words else colors.hint
-            w.text(self.left - 14, y, kind, ink, right=True)
-            self._name(i, view, y, shown, here, self.left - 38 - text_width(kind))
+            w.text(self.left - 14, y, about, ink, right=True)
+            self._name(i, view, y, shown, here, self.left - 38 - text_width(about))
             if timed:
                 w.text(self.right - 62, y, self.counts.get(name, ""), colors.hint, right=True)
                 self._pin(i, name, y, here)
@@ -265,7 +268,10 @@ class Timeline:
         """The event or the interval next to the pointer in a row, or else only the time."""
         t, stamps = self._time_at(x), self.stamps.get(name)
         found = stamps and stamps.ready and stamps.nearest(t, 5 * self.length / self.width)
-        return Spot(name, found[1], found[0], found[1] != t) if found else Spot(name, t)
+        if not found:
+            return Spot(name, t)
+        position, time = found
+        return Spot(name, time, position, exact=time != t)  # else t lies within an interval
 
     def _times(self, i, name, y):
         """Click to go to a timestamp and select it, drag to move the cursor."""
@@ -288,7 +294,10 @@ class Timeline:
             self._go(self._aim(name, x))
 
     def _drags(self):
-        """Whether the pointer drags the last item, also in the draw that lets it go."""
+        """Whether the pointer drags the last item, also in the draw that lets it go.
+
+        A press first forgets the grip of the drag before.
+        """
         if imgui.is_item_activated():
             self._grip = None
         return (imgui.is_item_active() or imgui.is_item_deactivated()) and dragged()
@@ -307,7 +316,7 @@ class Timeline:
         """The bar's part of the session. Drag the window here, or click a pinned row."""
         viewer, x = self.viewer, imgui.get_io().mouse_pos.x
         clicked, _ = self.ui.widgets.target(
-            "", "strip", self.left - 4, self.low - BAR / 2, self.width + 8, BAR
+            "", "strip", self.left - 4, self.bottom - BAR / 2, self.width + 8, BAR
         )
         spot = None
         if imgui.is_item_hovered():
@@ -319,7 +328,7 @@ class Timeline:
             self.ui.scroll(None, viewer._anchor_time)
         if self._drags():
             if self._grip is None:
-                low, high = self._window()
+                low, high = self._window_edges()
                 press = x - imgui.get_mouse_drag_delta(0, 0).x
                 held = low - 3 <= press <= high + 3
                 self._grip = self._x(viewer.center) - press if held else 0.0
@@ -331,7 +340,7 @@ class Timeline:
         elif clicked and spot is not None and not dragged():
             self._go(spot)
 
-    def _window(self):
+    def _window_edges(self):
         """The left and the right edge of the window on the session, wide enough to find."""
         low, high = (self._x(t) for t in self.viewer._window.bounds)
         end = self.left + self.width
@@ -344,8 +353,8 @@ class Timeline:
 
     def _session(self, lanes):
         viewer, colors, draw = self.viewer, self.ui.colors, imgui.get_window_draw_list()
-        low, high = self._window()
-        end = self.low - BAR if self.open else self.low
+        low, high = self._window_edges()
+        end = self.bottom - BAR if self.open else self.bottom
         top, bottom = self.top + 2, end - 2
         above = self.top + 6 if self.open else top  # where rows that scroll are cut
         if self.open:
@@ -355,7 +364,7 @@ class Timeline:
             self._lane(draw, lane, 0)
         draw.pop_clip_rect()
         if not lanes:
-            y = self.low - BAR / 2
+            y = self.bottom - BAR / 2
             draw.add_rect_filled(
                 (self.left, y), (self.left + self.width, y + 1), u32(colors.rail)
             )
@@ -474,7 +483,7 @@ class Timeline:
                 x0 = round(self._x(start))
                 yield x0, max(x0 + 1, round(self._x(end))), height / 2, *inks[key]
         else:
-            color = view.primary.color if not view.has_rows else view.chosen.color
+            color = view.chosen.color if view.has_rows else view.primary.color
             color = color or view.probe_color or colors.stack
             inks = self._inks(color, 0.72 if row is None else 0.24)
             yield from self._crowd(stamps, None, height, inks)
@@ -519,7 +528,8 @@ class Timeline:
             return f"{view.row_name(i)}  {label}{lasting(end - start)}"
         near = stamps.spans[:, 1].searchsorted(t)
         inside = near < len(stamps.spans) and stamps.spans[near, 0] <= t
-        if stamps.kind != "samples" and not (inside and view.has_rows) or not inside:
+        # Without a position there is no event or interval here. A group tells its rate.
+        if not inside or stamps.kind != "samples" and not view.has_rows:
             return "none here"
         if stamps.kind == "events":
             row, count = view.picked, self._columns
@@ -548,7 +558,7 @@ class Timeline:
             w.card(place, end + 5, size, 18, 3)
             w.text(place + 7, end + 14, time, colors.bright, bold=True)
             return
-        draw.add_rect_filled((x, self.top + 1), (x + 1, self.low - 3), line)
+        draw.add_rect_filled((x, self.top + 1), (x + 1, self.bottom - 3), line)
         words = spot.name and self._words(spot)
         about = "  ".join(filter(None, (spot.name, words)))
         wide = size + (text_width(about) + 10 if about else 0)
@@ -568,7 +578,7 @@ class Timeline:
         digits = max(0, -math.floor(math.log10(step) + 1e-9))
         first = math.ceil(self.start / step - 1e-9)
         last = math.floor((self.start + self.length) / step + 1e-9)
-        spot = self._spot and self._x(self._spot.time)
+        flag = self._spot and self._x(self._spot.time)
         room = self._spot and w.width(self._written(self._spot), bold=True) / 2 + 12
         for k in range(first, last + 1):
             x = self._x(k * step)
@@ -577,22 +587,22 @@ class Timeline:
             w.rect(math.floor(x), y + 1, 1, 5, colors.muted, 0)
             half = text_width(text) / 2
             x = min(x, self.left + self.width + 6 - half)  # clear of the speed
-            if spot is None or abs(x - spot) > half + room:
+            if flag is None or abs(x - flag) > half + room:
                 w.text(x - half, y + 15, text, colors.hint)
 
     def _bar(self, y):
         viewer, ui, w, colors = self.viewer, self.ui, self.ui.widgets, self.ui.colors
-        keys, act, text = ui.shortcuts, ui.commands, colors.text
+        keys, act = ui.shortcuts, ui.commands
         sign = icons.ICON_FA_PAUSE if viewer.playing else icons.ICON_FA_PLAY
-        if w.icon(sign, keys["toggle"].tip, "play", 21, y, ink=text, width=30):
+        if w.icon(sign, keys["toggle"].tip, "play", 21, y, ink=colors.text, width=30):
             act["toggle"]()
         looping = viewer.loop is not None
         label = fit(ui.steps.label, self.left - 92 - 24 * looping)
         size = text_width(label)
-        small = {"ink": text, "size": 9, "width": 20}
+        small = {"ink": colors.text, "size": 9, "width": 20}
         if w.icon(icons.ICON_FA_CHEVRON_LEFT, "Previous (←)", "previous", 50, y, **small):
             act["step"](-1)
-        w.text(62, y, label, text)
+        w.text(62, y, label, colors.text)
         if w.icon(icons.ICON_FA_CHEVRON_RIGHT, "Next (→)", "next", 74 + size, y, **small):
             act["step"](1)
         if looping:
@@ -609,8 +619,8 @@ class Timeline:
             viewer.speed = next((s for s in SPEEDS if s > viewer.speed), SPEEDS[0])
         chevron = icons.ICON_FA_CHEVRON_DOWN if self.open else icons.ICON_FA_CHEVRON_UP
         tip = f"{'Fold' if self.open else 'Show'} the session ({keys['session'].label})"
-        if w.icon(chevron, tip, "session", right - 44, y, ink=text, size=10, width=28):
+        if w.icon(chevron, tip, "session", right - 44, y, ink=colors.text, size=10, width=28):
             self.toggle()
         lens = icons.ICON_FA_MAGNIFYING_GLASS
-        if w.icon(lens, keys["find"].tip, "find", right - 15, y, ink=text, width=28):
+        if w.icon(lens, keys["find"].tip, "find", right - 15, y, ink=colors.text, width=28):
             act["find"]()

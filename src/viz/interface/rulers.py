@@ -34,7 +34,7 @@ class Rulers:
         self._typing = None  # the view above the ruler whose time is in text entry
         self._focus = None  # what is left of FOCUS for its text field
         self._grip = None  # pixels from the pointer to the cursor, if the press was on its time
-        self._cursors = []  # the left edge, the top and the width of each time of the cursor
+        self._cursors = []  # the plate and the top of each time of the cursor
 
     @property
     def typing(self):
@@ -69,11 +69,11 @@ class Rulers:
 
     def beside(self, x, y, width):
         """Where a plate of this width goes at a height so that it hides no time of the cursor."""
-        for left, top, wide in self._cursors:
-            if abs(top - y) < 18 and x < left + wide + 3 and x + width > left - 3:
-                before, after = left - width - 3, left + wide + 3
+        for plate, top in self._cursors:
+            if abs(top - y) < 18 and plate.meets(x, width, 3):
+                before, after = plate.x - width - 3, plate.x + plate.width + 3
                 room = after + width <= imgui.get_io().display_size.x - 4
-                ahead = x + width / 2 >= left + wide / 2
+                ahead = x + width / 2 >= plate.x + plate.width / 2
                 return after if room and (ahead or before < 4) else max(4, before)
         return x
 
@@ -85,7 +85,7 @@ class Rulers:
         cursor = self._cursor(left, width)
         self._handle(name, left, top, width, height, cursor)
         cursor = self._cursor(left, width)  # where the pointer has taken it
-        self._cursors.append((cursor.x, top + 3, cursor.width))
+        self._cursors.append((cursor, top + 3))
         other = self._other(cursor, left, width)
         self._ticks(left, top, width, [cursor, other] if other else [cursor])
         if viewer.loop is not None:
@@ -113,6 +113,7 @@ class Rulers:
         w.rect(left, top, width, 1, colors.divider, 0)
         step = tick_step(viewer.span, width, apart)
         low, high = viewer._window.bounds
+        # A step begins with 1, 2 or 5. Four parts of 2 are round, and five of the others.
         small = step / (4 if f"{step:e}"[0] == "2" else 5)
         for k in range(math.ceil(low / small), math.floor(high / small) + 1):
             w.rect(math.floor(self._x(k * small, left, width)), top + 1, 1, 3, colors.rail, 0)
@@ -131,17 +132,17 @@ class Rulers:
         viewer, colors = self.viewer, self.ui.colors
         text = f"{viewer.time:.{decimals(viewer.span / 2000)}f} s"
         x, runs = self._x(viewer.time, left, width), ((text, colors.on_accent, True),)
-        size = self._size(runs)
-        low, high = left + 2, left + width - size - 2
-        if not viewer._window.in_view:
-            before = x < left
-            icon = icons.ICON_FA_CHEVRON_LEFT if before else icons.ICON_FA_CHEVRON_RIGHT
-            arrow = ((icon, colors.on_accent, False),)
-            runs = arrow + runs if before else runs + arrow
+        if viewer._window.in_view:
             size = self._size(runs)
-            x = left + 4 if before else left + width - size - 4
+            x = max(left + 2, min(left + width - size - 2, x - size / 2))
             return Plate(x, size, runs, colors.accent)
-        return Plate(max(low, min(high, x - size / 2)), size, runs, colors.accent)
+        before = x < left
+        icon = icons.ICON_FA_CHEVRON_LEFT if before else icons.ICON_FA_CHEVRON_RIGHT
+        arrow = ((icon, colors.on_accent, False),)
+        runs = arrow + runs if before else runs + arrow
+        size = self._size(runs)
+        x = left + 4 if before else left + width - size - 4
+        return Plate(x, size, runs, colors.accent)
 
     def _size(self, runs):
         """The width of a plate with these words."""
@@ -173,7 +174,7 @@ class Rulers:
         # Beside the cursor's time if both do not fit, on its own side if there is room.
         before, after = cursor.x - size - 3, cursor.x + cursor.width + 3
         sides = (after, before) if middle >= viewer.time else (before, after)
-        places = [x] if not cursor.meets(x, size, 3) else sides
+        places = sides if cursor.meets(x, size, 3) else [x]
         x = next((x for x in places if left <= x <= right - size), None)
         return None if x is None else Plate(x, size, runs, fill, edge)
 
@@ -198,7 +199,8 @@ class Rulers:
         if imgui.is_item_activated():
             away = self._x(viewer.time, left, width) - x if seen else 0.0
             self._grip = away if on_time else None
-        moved, held = dragged(), imgui.is_item_active() or imgui.is_item_deactivated()
+        moved = dragged()
+        held = imgui.is_item_active() or imgui.is_item_deactivated()
         if held and (moved or self._grip is None):
             t = self._time_at(x + (self._grip or 0.0), left, width)
             if t != viewer.time:

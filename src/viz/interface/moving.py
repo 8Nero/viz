@@ -185,10 +185,8 @@ class Moving:
             low, high = (x + 1, y + 1), (x + width - 1, y + height - 1)
             draw.add_rect_filled(low, high, veil(colors, 0.175), 3)
             draw.add_rect(low, high, u32(colors.bright, 0.9), 3)
-        width, (right, bottom) = (
-            self.ui.widgets.width(words, bold=True),
-            self.viewer.layout.size,
-        )
+        width = self.ui.widgets.width(words, bold=True)
+        right, bottom = self.viewer.layout.size
         x, y = imgui.get_io().mouse_pos
         x = max(4, min(x + 10, right - width - 24))
         y = max(4, min(y + 8, bottom - 28))

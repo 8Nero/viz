@@ -103,11 +103,14 @@ class Steps:
                 viewer.seek(start)
 
     def _interval_here(self):
-        """Select the interval at the cursor: of the focused view, a pinned set or any other."""
+        """Select the interval at the cursor and return its ends, or None without one.
+
+        The focused view comes first, then the pinned sets and then the others.
+        """
         viewer, view = self.viewer, self.viewer.focused
         own = view.interval if view in viewer.time_panels else None
-        pinned = [viewer.views[name] for name in viewer.controls.timeline.pins]
-        pinned = [v.track for v in pinned if v in viewer.panels and v.track.kind == "intervals"]
+        pins = viewer.controls.timeline.pins
+        pinned = [track for track in viewer.intervals if track.name in pins]
         for track in (own, *pinned, *viewer.intervals):
             bounds = None if track is None else track.interval_at(viewer.time)
             if bounds is not None and bounds[0] < bounds[1]:

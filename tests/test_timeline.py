@@ -511,11 +511,11 @@ def test_words_in_front_of_the_rulers_leave_the_time_of_the_cursor_in_sight(
             v.controls.tell("Something has changed")
             cards.clear()
             draw(v)
-            (at, top, size), *_ = v.controls.rulers._cursors
+            (plate, top), *_ = v.controls.rulers._cursors
             assert len(cards) >= 2
             for left, y, width, height in cards:
                 assert 0 <= left and left + width <= 1280
-                clear = left + width <= at or at + size <= left
+                clear = left + width <= plate.x or plate.x + plate.width <= left
                 assert clear or y + height <= top or top + 18 <= y
 
 

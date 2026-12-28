@@ -19,7 +19,7 @@ from fastplotlib.ui import ImguiWindow
 
 from .. import code
 from ..style.coloring import VALUE, full_turn
-from ..style.overlays import PLATE, sample_dots, timeline, wrapped_text
+from ..style.overlays import PLATE, sample_dots, time_marks, wrapped_text
 from ..style.scales import bounded
 from ..style.theme import u32
 from ..style.widgets import FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
@@ -698,7 +698,7 @@ class Controls(ImguiWindow):
                 viewer.guides,
                 here,
             )
-        timeline(
+        time_marks(
             panels,
             window,
             viewer._picked_interval,
