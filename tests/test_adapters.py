@@ -94,6 +94,15 @@ def test_an_angle_that_rests_keeps_its_number_at_the_edges_of_the_window():
     np.testing.assert_array_equal(xy[:, :2, 1], np.column_stack([lowest] * 2))
 
 
+def test_a_dense_angle_goes_its_own_way_up_to_the_edges_of_the_window():
+    t = np.arange(0, 200, 0.02)
+    heading = nap.Tsd(t=t, d=180 + 120 * np.sin(2 * np.pi * t / 0.9))  # from 60 to 300
+    reader = Track("heading", heading).frame_reader(None, turn=360)
+    for center in np.arange(100, 104, 0.07):
+        trace = reader.read(Window(center, 150, 100))  # each pixel holds more than one swing
+        assert trace.reduced and trace.low > 59 and trace.high < 301
+
+
 def test_a_whole_turn_of_float32_numbers_is_no_step_beyond_it():
     turn = 2 * np.pi
     phase = nap.TsdFrame(t=[0, 1, 2], d=np.float32([[0, 1], [turn, turn], [0, 1]]))
