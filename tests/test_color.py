@@ -192,6 +192,20 @@ def test_interval_sets_without_labels_look_like_no_label_of_another_set():
         assert laser == tuple(rgba([v.palette.labels[-1]])[0])  # blue
 
 
+def test_a_map_alone_goes_along_when_the_intervals_get_other_labels():
+    fields = {"side": ["left", "right"], "arm": ["a", "b"]}
+    with open_viewer({"laps": nap.IntervalSet([1, 5], [2, 6], metadata=fields)}) as v:
+        view = v.views["laps"]
+        v.group_intervals("laps", "side")
+        v.set_color("laps", cmap="okabeito")
+        assert view.paint.by == "side" and view.paint.map.name == "okabeito"
+        v.group_intervals("laps", "arm")
+        assert view.paint.by == "arm"
+        v.set_color("laps", by="side")
+        v.group_intervals("laps", None)
+        assert view.paint.by == "side"  # as chosen
+
+
 def test_rows_and_labels_can_keep_a_color_of_their_own():
     units = nap.TsGroup(
         {i: nap.Ts(t=[0, 1, 2]) for i in (3, 5, 8)}, metadata={"area": ["CA1", "CA3", "CA1"]}
