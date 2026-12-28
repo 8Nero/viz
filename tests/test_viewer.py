@@ -28,6 +28,7 @@ from tests._offscreen import (
     menu,
     middle,
     open_viewer,
+    overlaid,
     pending_read,
     place,
     point,
@@ -44,6 +45,7 @@ from tests._offscreen import (
 from viz.data.adapters import Track
 from viz.data.reductions import Abandoned, Window
 from viz.style.theme import palette
+from viz.style.widgets import text_width
 from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -1666,6 +1668,23 @@ def test_a_body_part_is_selected_in_the_picture_or_in_the_table(tracked, widgets
     assert camera.picked == 0 and {"x", "y"} <= set(written(v))  # lost in this frame
     menu(v, widgets, "row0")
     assert v.selected is None and camera.picked is None
+
+
+@pytest.mark.parametrize("x", [0.5, 8, 15.5])
+def test_the_name_of_a_body_part_is_all_in_view(rgb_camera, x):
+    name = "right hind paw"
+    pose = nap.TsdFrame(t=[1, 1.5, 2], d=[[x, 6]] * 3, columns=[f"{name}_x", f"{name}_y"])
+    video = viz.Video(rgb_camera[0], pose.t, pose=pose)
+    with open_viewer({"camera": video, "trials": nap.IntervalSet(0, 4)}, center=1, span=1) as v:
+        draw(v)
+        camera = v.views["camera"]
+        x, y = dots(v, camera)[0][name]
+        point(v, x, y)
+        texts = {args[-1]: args[0] for call, args in overlaid(v) if call == "add_text"}
+        start, _ = texts[name]
+        end, (left, _, width, _) = start + text_width(name), camera.subplot.viewport.rect
+        assert left < start < end < left + width
+        assert end < x - 8 or start > x + 8  # beside the point
 
 
 def test_a_video_without_pose_offers_its_picture_alone(rgb_camera, widgets):
