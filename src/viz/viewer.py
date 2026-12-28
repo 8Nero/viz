@@ -283,7 +283,7 @@ class Viewer:
     def reset_layout(self):
         """Go back to the layout that the figure opened with. The clock and colors stay."""
         layout, looks = self._opening
-        self._adopt(self._plan(layout, looks))
+        self._adopt(self._plan(layout, looks, again=True))
 
     def reset_style(self):
         """Leave the colors, color limits, sizes and ranges of all views to viz again."""
@@ -303,10 +303,11 @@ class Viewer:
         """
         return code.selection(self) if selection else code.look(self)
 
-    def _plan(self, layout, looks=()):
+    def _plan(self, layout, looks=(), *, again=False):
         """Check a layout completely, so that a failed call changes nothing.
 
-        The `looks` are for views to which it gives none.
+        The `looks` are for views to which it gives none. The opening layout comes back `again`
+        without the lines whose image has lost its scale since, such as for a hidden column.
         """
         if layout is None:
             return None
@@ -317,12 +318,15 @@ class Viewer:
             if issue := self._look_issue(self.views[name], look):
                 raise ValueError(issue)
         for name, tops in plan.over.items():
-            look = plan.looks.get(name)
-            for i, top in enumerate(tops):
+            look, fitting = plan.looks.get(name), []
+            for top in tops:
                 view, source = self.views[name], self.views[top]
-                _, issue = self._layer_option(view, source, look=look, beside=tops[:i])
-                if issue:
+                _, issue = self._layer_option(view, source, look=look, beside=fitting)
+                if issue is None:
+                    fitting.append(top)
+                elif not again:
                     raise ValueError(f"{top} cannot lie on top of {name}. {issue}")
+            plan.over[name] = fitting
         return plan
 
     def _look_issue(self, view, look):
