@@ -109,10 +109,11 @@ class View:
     def place_at(self, rect, foot):
         """Take these pixels of the canvas and leave a foot of plain surface below them."""
         x, y, width, height = rect
-        frame, rect, foot = self.subplot.frame, (x, y, width, height + foot), foot - 1
-        if frame.spacing["bottom"] != foot or tuple(frame.rect) != rect:
-            frame.spacing["bottom"] = foot
-            frame.rect = rect
+        frame, outer = self.subplot.frame, (x, y, width, height + foot)
+        bottom = foot - 1  # so -1 without a foot, as in `configure`
+        if frame.spacing["bottom"] != bottom or tuple(frame.rect) != outer:
+            frame.spacing["bottom"] = bottom
+            frame.rect = outer
 
     def show_problem(self, draw, text, waiting):
         """Say why a read failed, below the name and legend or beside the name in a slim row."""

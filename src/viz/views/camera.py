@@ -39,10 +39,10 @@ class Camera(View):
         self.key = name  # The decoder uses the original mapping key, even for non-text IDs.
         self.graphic = None
         self.picture_size = None  # width and height in pixels of the first frame
-        self._fit_pending = True
-        self.index = None
-        self.wanted = None
-        self.caught_up = perf_counter()
+        self._fit_pending = True  # whether the camera waits for a picture to fit
+        self.index = None  # of the frame on display
+        self.wanted = None  # index of the frame at the cursor, None outside the recording
+        self.caught_up = perf_counter()  # the last time that no frame was missing
 
     def set_theme(self, colors):
         super().set_theme(colors)

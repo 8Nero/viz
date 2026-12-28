@@ -22,6 +22,7 @@ class StateSpace:
         self.current = None  # original (time, x, y) of the sample at the cursor
         self.ends = None  # what the trace behind the colors of a trail spans in the window
         self._late = False  # whether the path on screen belongs to an earlier choice
+        self._fit_pending = True  # whether the camera waits for samples to fit
         self.paints = {}  # the colors of each source, with the limits that fit it
         initial = np.zeros((2, 2), dtype=np.float32)
         self.reference = self.subplot.add_scatter(initial, mode="simple", sizes=1.4)

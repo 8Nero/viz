@@ -41,17 +41,17 @@ class Panel(View):
         self.axis = self.scale_option = None  # the scale in use, and the one that could be
         self.scale = TraceScale()
         self.values = ValueColors(*self.value_kind)  # for a single trace, wherever it is drawn
-        self.shade_kind = None, None  # the same for the trace that colors a path
+        self.shade_kind = None, None  # the `value_kind` of the trace that colors a path
         self.layers = {}
         self.tints = {}  # intervals of other views, behind the data
         self.shades = False  # whether these intervals tint the other time views
-        self.state = None
-        self.path_options = {}
+        self.state = None  # the path, while the view shows one in place of its layers
+        self.path_options = {}  # of the last path
         self.statistic = "mean"  # of the next image
         self._limits = {}  # color limits of the statistic that is not on show
         self.named = True  # whether intervals show their labels, in every plot of intervals
-        self.selected = None
-        self._fitted = []
+        self.selected = None  # name of the interval set that a loop takes, None for the first
+        self._fitted = []  # names of the traces that the range was fitted to
         # Pynapple reads the units of a file into a private subclass of TsGroup.
         names = (cls.__name__ for cls in type(track.source).__mro__)
         public = next(name for name in names if not name.startswith("_"))
@@ -67,7 +67,10 @@ class Panel(View):
 
     @property
     def value_unit(self):
-        """Use a display fallback without making unknown units constrain overlays."""
+        """The unit to write after a value, "a.u." while it is unknown.
+
+        `unit` stays empty then, so that a line on top can bring one.
+        """
         return "" if self.track.shares else self.unit or "a.u."
 
     @property
@@ -256,15 +259,14 @@ class Panel(View):
     @property
     def fits(self):
         """Whether a range, colors or a camera can follow the data, as with a line on events."""
-        lines = any(isinstance(layer, TraceLayer) for layer in self.layers.values())
-        return self.track.kind == "trace" or lines
+        return self.track.kind == "trace" or bool(self.trace_layers)
 
     @property
     def can_adjust_gain(self):
         """A visible line accepts gain even while its first window is loading."""
         if self.state is not None or self.primary.fills or self.track.kind != "trace":
             return False
-        return any(isinstance(q, TraceLayer) and q.enabled for q in self.layers.values())
+        return any(layer.enabled for layer in self.trace_layers)
 
     @property
     def heatmap(self):
@@ -302,9 +304,15 @@ class Panel(View):
 
     @property
     def time_layers(self):
-        """Another line waits over several traces, and over an image without a scale."""
-        primary, one = self.primary, self.track.kind == "events" or len(self.track.labels) == 1
-        room = self.axis is not None if primary.fills else one
+        """The layers to read and draw.
+
+        Another line waits over several traces, and over an image without a scale.
+        """
+        primary = self.primary
+        if primary.fills:
+            room = self.axis is not None
+        else:
+            room = self.track.kind == "events" or len(self.track.labels) == 1
         return tuple(
             layer
             for layer in self.layers.values()
@@ -314,6 +322,11 @@ class Panel(View):
     @property
     def graphic(self):
         return (self.state or self.primary).graphic
+
+    @property
+    def trace_layers(self):
+        """The lines of this plot, its own and those on top."""
+        return tuple(layer for layer in self.layers.values() if isinstance(layer, TraceLayer))
 
     @property
     def interval_layers(self):
@@ -326,7 +339,7 @@ class Panel(View):
 
     @property
     def interval(self):
-        """Selected visible interval track, defaulting to the first one."""
+        """The interval set that a loop takes: the chosen one while it is visible, or the first."""
         targets = self.jump_targets
         if not targets:
             return None
@@ -345,7 +358,7 @@ class Panel(View):
     def strips(self):
         """Pixels at the bottom of the plot that interval strips take."""
         layers = [layer for layer in self.interval_layers if layer.enabled and layer.strip]
-        lanes = max((layer.lane + 1 for layer in layers), default=0)
+        lanes = max((layer.first_lane + 1 for layer in layers), default=0)
         return lanes * self.strip_step * self.subplot.viewport.rect[3]
 
     def set_theme(self, colors):
@@ -508,7 +521,8 @@ class Panel(View):
 
         Without one it is None. A hidden column can make the steps of the others uneven.
         """
-        labels, unit = np.asarray(self.track.labels), self.unit if self.track.shares else ""
+        labels = np.asarray(self.track.labels)
+        unit = self.unit if self.track.shares else ""  # it belongs to the values otherwise
         return [column_axis(q, unit, asked=asked) for q in (labels[sorted(columns)], labels)]
 
     @property
@@ -517,7 +531,7 @@ class Panel(View):
         return self._scales(image=True)[0] if self._on_scale else None
 
     def _scales(self, image):
-        """The scale that the rows on show can lie on, and the one to offer, which has more."""
+        """The scale that the rows on show can lie on, and the one to offer, maybe of all rows."""
         track, asked = self.track, self.scaled is not None
         if image:
             shown, whole = self.column_scales(self.columns, asked=asked)
@@ -618,10 +632,13 @@ class Panel(View):
         return self.lane[1] / max(1, len(self.labels))
 
     def fit_rows(self):
-        """Point the camera so that the rows fill their lane, whatever the height of the view."""
+        """Point the camera so that the rows fill their lane, whatever the height of the view.
+
+        The middle of row i lies at y = -i, so the upper edge of the first one is at 0.5.
+        """
         _, top, _, height = self.subplot.viewport.rect
-        above, row = self.lane[0] - top, self.row_height
-        self.subplot.y_range = 0.5 - (height - above) / row, 0.5 + above / row
+        above, row_height = self.lane[0] - top, self.row_height
+        self.subplot.y_range = 0.5 - (height - above) / row_height, 0.5 + above / row_height
         for layer in self.layers.values():
             layer.fit()
 
@@ -641,19 +658,20 @@ class Panel(View):
         if not count:
             return None
         if self.areas:
-            return self.areas.column_at(t, 1 - y)
-        (_, top, _, height), row = self.subplot.viewport.rect, self.row_height
-        place = (top + y * height - self.lane[0]) / row
-        if place * row < -2:  # a tick of the first row reaches that far
+            return self.areas.row_at(t, 1 - y)
+        (_, top, _, height), row_height = self.subplot.viewport.rect, self.row_height
+        place = (top + y * height - self.lane[0]) / row_height
+        if place * row_height < -2:  # a tick of the first row reaches that far
             return None
-        if self.track.kind == "events" and (self.axis is not None or row < self.primary.tick):
-            return self._row_of_tick(t, place - 0.5, row)
+        if self.track.kind == "events":
+            if self.axis is not None or row_height < self.primary.tick:
+                return self._row_of_tick(t, place - 0.5)
         return max(0, min(int(place), count - 1))
 
-    def _row_of_tick(self, t, place, height):
-        """The unit of the tick at this place, because the ticks of other rows reach into it.
+    def _row_of_tick(self, t, place):
+        """The row of the tick at this place, because the ticks of other rows reach into it.
 
-        Away from all ticks it is the unit with the closest row.
+        Away from all ticks it is the closest row.
         """
         places = self.rows.places
         if places is None:
@@ -662,9 +680,9 @@ class Panel(View):
         if (data := self.primary.data) is None:
             return closest
         pixel = data.window.pixel
-        near = slice(*data.times.searchsorted((t - 6 * pixel, t + 6 * pixel)))
+        near = slice(*data.times.searchsorted((t - REACH * pixel, t + REACH * pixel)))
         units = -data.xy[near, 1].astype(np.intp)
-        away = abs(places[units] - place) * height
+        away = abs(places[units] - place) * self.row_height
         apart = np.hypot(away, (data.times[near] - t) / pixel)
         apart[away > self.primary.tick / 2] = math.inf
         if not len(apart) or apart.min() == math.inf:
@@ -700,7 +718,10 @@ class Panel(View):
                 layer.clear()
 
     def present(self, results, failures, refresh):
-        """Resolve live placements against one window, including after a late read."""
+        """Give every layer its data for this window, or none, also after a late read.
+
+        A `refresh` draws intervals again even if their data stays, as lanes and labels can differ.
+        """
         if self.state is not None:
             patient = self.visible and self.state.reader.read_key not in failures
             self.state.present(results if self.visible else {}, patient)
@@ -710,7 +731,7 @@ class Panel(View):
         lane = 0
         for layer in self.time_layers:
             if refresh and isinstance(layer, BandLayer):
-                layer.lane = lane
+                layer.first_lane = lane
                 lane += layer.lanes
             key = layer.reader.read_key
             active = self.visible and layer.enabled
@@ -734,9 +755,8 @@ class Panel(View):
                     layer.plot()
             changed |= trace
         for layer in self.tints.values():
-            data = (
-                results.get(layer.reader.read_key) if self.visible and layer.enabled else None
-            )
+            active = self.visible and layer.enabled
+            data = results.get(layer.reader.read_key) if active else None
             if data is None:
                 layer.clear()
             elif refresh or data is not layer.data:
@@ -754,7 +774,7 @@ class Panel(View):
         """Keep strip heights and header clearance in logical pixels."""
         height = self.subplot.viewport.rect[3]
         for layer in self.interval_layers:
-            if layer.data is not None and height != layer.strip_height:
+            if layer.data is not None and height != layer.plot_height:
                 layer.plot()
 
     def free_range(self):
@@ -769,11 +789,7 @@ class Panel(View):
 
     @property
     def _loaded_traces(self):
-        return [
-            layer
-            for layer in self.layers.values()
-            if isinstance(layer, TraceLayer) and layer.data is not None
-        ]
+        return [layer for layer in self.trace_layers if layer.data is not None]
 
     def _plot_traces(self, *, refit=False, reordered=False):
         layers = self._loaded_traces
@@ -786,7 +802,7 @@ class Panel(View):
             layer.plot(reordered=reordered)
 
     def interval_hit(self, t, mouse_y):
-        """Resolve the visible band under the pointer and return its source position."""
+        """The layer and the source position of the visible band under the pointer, or None."""
         _, top, _, height = self.subplot.viewport.rect
         layers = self.interval_layers
         if self.selected is not None:
@@ -822,7 +838,8 @@ class Panel(View):
         if row is None or not primary.enabled:
             return Hover(t, None)
         cell = primary.cell_at(t, row) if primary.fills else None
-        item, snap = int(self.order[row]) if self.has_rows else None, None
+        item = int(self.order[row]) if self.has_rows else None
+        snap = None
         if self.track.kind == "events" and primary.data is not None:
             reach = REACH * primary.data.window.pixel
             snap = self.track.event_at(primary.data, t, self.order[row], reach)
@@ -833,16 +850,11 @@ class Panel(View):
     @property
     def has_trace(self):
         """Whether a line is on screen in the scale of its own row."""
-        return (
-            self.track.kind == "trace"
-            and not self.primary.fills
-            and any(
-                isinstance(layer, TraceLayer) and layer.drawn for layer in self.layers.values()
-            )
-        )
+        own = self.track.kind == "trace" and not self.primary.fills
+        return own and any(layer.drawn for layer in self.trace_layers)
 
     def highlight_rows(self, mask):
-        """Show the same probe contact on other panels without touching their data."""
+        """Light up the rows of a mask, such as those on a contact pointed at in another view."""
         left, top, width, height = self.subplot.viewport.rect
         draw, dy = imgui.get_background_draw_list(), self.row_height
         draw.push_clip_rect((left, top), (left + width, top + height))
@@ -886,27 +898,26 @@ class Panel(View):
     def overlay(self, window, waiting, problem, guides, hover):
         # The ImGui background sits above the plots and below hover tooltips.
         draw = imgui.get_background_draw_list()
-        rect = self.subplot.viewport.rect
-        _, _, width, height = rect
+        left, top, width, height = self.subplot.viewport.rect
         if width <= 0 or height <= 0:
             return
         if self.track.kind == "intervals":
-            left, top, _, _ = rect
             draw.push_clip_rect((left, top), (left + width, top + height))
             for layer in self.interval_layers:
-                pointed = hover.item if hover is not None and layer is self.primary else None
-                layer.draw_details(draw, window, pointed)
+                item = hover.item if hover is not None and layer is self.primary else None
+                layer.draw_details(draw, window, item)
             draw.pop_clip_rect()
         self.show_status(draw, waiting, problem)
         if not len(self.labels):
             return
         pointed = hover is not None and guides != "axes"
+        guided = pointed or guides == "bars"  # pointing shows here what bars show everywhere
         single = self.has_trace and len(self.labels) == 1
-        if self.axis is not None and guides == "bars" or pointed and (self.axis or single):
+        if self.axis is not None and guided or single and pointed:
             overlays.value_axis(draw, self)
             if self.track.is_group:
                 overlays.row_names(draw, self, hover and hover.row)
-        elif self.has_rows and not self.areas and (pointed or guides == "bars"):
+        elif self.has_rows and not self.areas and guided:
             overlays.row_names(draw, self, hover and hover.row)
         if self.picked_row is not None and not self.areas:
             overlays.selected_row(draw, self)
