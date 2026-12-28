@@ -118,6 +118,14 @@ def test_single_trace_centers_on_its_values_and_keeps_limits_across_gaps():
     assert scale.center + scale.spacing / 2 >= 105
 
 
+def test_a_signal_that_drifts_does_not_push_the_other_end_of_its_range_away():
+    for sign in 1, -1:
+        scale = TraceScale()
+        for start in np.arange(0, 90.5, 0.5):  # the windows of playback along a ramp to 100
+            scale.include(*sorted((sign * start, sign * (start + 10))), stacked=False)
+        assert (scale.center, scale.spacing) == pytest.approx((sign * 50, 110))
+
+
 def test_stack_bar_uses_row_height_and_current_gain():
     scale = TraceScale()
     scale.include(-20, 40, stacked=True)
