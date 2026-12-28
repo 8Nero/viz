@@ -9,7 +9,16 @@ import pytest
 from imgui_bundle import imgui
 
 import viz
-from tests._offscreen import corner_menu, draw, open_viewer, strike
+from tests._offscreen import (
+    corner_menu,
+    draw,
+    inspect,
+    menu,
+    open_viewer,
+    raster,
+    strike,
+    write,
+)
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 ODD = 'LFP "A" + b:2\\'
@@ -202,6 +211,27 @@ def test_the_code_leaves_out_what_a_look_only_remembers(change):
         draw(one)
         pictures = (np.asarray(v.figure.canvas.draw()).astype(int) for v in (one, other))
         assert abs(np.subtract(*pictures)).max() <= 2
+
+
+@pytest.mark.parametrize(
+    "by, choice, cmap",
+    [
+        ("depth", {"limits": (100, 500)}, "tab10"),
+        ("layer", {"color": {2: "tomato"}}, "viridis"),
+    ],
+)
+def test_the_code_leaves_out_what_waits_for_another_map(widgets, by, choice, cmap):
+    given = {"units": raster(layer=[1, 2, 3] * 2)}
+    with open_viewer(given) as one, open_viewer(given) as other:
+        one.set_color("units", by=by, **choice)
+        inspect(one, widgets, "units")
+        menu(one, widgets, "color")
+        write(one, cmap)
+        strike(one, "Enter")
+        run(one.code(), other, given)
+        paint, twin = (v.views["units"].paint for v in (one, other))
+        assert paint.map.name == cmap
+        np.testing.assert_array_equal(twin.table, paint.table)
 
 
 def test_a_comment_tells_what_no_call_can_say():
