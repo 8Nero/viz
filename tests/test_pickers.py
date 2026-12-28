@@ -22,8 +22,11 @@ from tests._offscreen import (
     point,
     raster,
     refresh,
+    release,
     send,
+    start_typing,
     strike,
+    sweep,
     write,
 )
 from viz.data.adapters import StateReader
@@ -631,6 +634,25 @@ def test_a_drag_over_the_colors_keeps_the_last_one_even_beside_them(widgets):
         x, y = middle(widgets["shades"])
         drag(v, y, x, x - 20, left - 30)
         np.testing.assert_allclose(rgba([panel.paint.color])[0], [1, 0, 0, 1], atol=0.02)
+
+
+def test_escape_lets_go_of_the_colors_and_keeps_the_old_one(widgets):
+    with open_viewer({"licks": nap.Ts(t=T)}, center=1, span=2) as v:
+        view = v.panels[0]
+        v.set_color("licks", "tomato")
+        color, rules = view.paint.color, dict(view.rules)
+        inspect(v, widgets, "licks")
+        menu(v, widgets, "color")
+        x, y = middle(widgets["shades"])
+        sweep(v, (x, y), (x + 20, y))
+        assert view.paint.color != color
+        strike(v, "Escape")
+        release(v, x + 20, y)
+        assert view.rules == rules and v.controls.pickers.open
+        strike(v, "Escape")
+        draw(v)
+        assert not v.controls.pickers.open and view.preview is None
+        assert view.paint.color == color
 
 
 def test_a_unit_keeps_its_own_color_whatever_else_changes(widgets):

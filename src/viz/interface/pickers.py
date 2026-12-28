@@ -384,7 +384,8 @@ class _Colors(_Popup):
         """Every hue. Return the color under the pointer and one that was clicked."""
         imgui.set_cursor_screen_pos((x, y))
         clicked = imgui.invisible_button("Any color###shades", (width, height))
-        clicked |= imgui.is_item_deactivated()  # a drag can end beside the field
+        # A drag can end beside the field, or with Esc, which keeps the old color.
+        clicked |= imgui.is_item_deactivated() and imgui.is_mouse_released(0)
         lit = imgui.is_item_hovered() or imgui.is_item_active()
         draw, shades = imgui.get_window_draw_list(), _shades()
         across, down = SHADES
