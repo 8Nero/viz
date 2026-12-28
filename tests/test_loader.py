@@ -119,6 +119,22 @@ def test_a_seek_gives_up_only_a_read_of_more_than_twice_its_span(loader, span, a
     assert loader.results == ({} if abandoned else {key: "data"})
 
 
+def test_a_late_frame_has_been_missing_since_its_first_read(loader, now):
+    frames = [None, None, (10, "pixels", None), None]
+    loader.decoders["camera"] = SimpleNamespace(
+        inflight=None, want=lambda index: None, take=lambda *_: frames.pop(0), close=lambda: None
+    )
+    camera = SimpleNamespace(video=SimpleNamespace(index_at=int), index=None, visible=True)
+    loader.load(FIRST)
+    waits = []
+    while frames:
+        loader.schedule(FIRST, {}, {"camera": camera}, loader.clock)
+        waits.append(loader.waiting)
+        loader.finish()
+        now[0] += 1
+    assert waits == [0, 1, 2, 0]  # the last one asks for a frame after the third brought one
+
+
 def test_a_failed_source_waits_for_a_seek_and_the_others_go_on(loader, now, caplog):
     loader.broken = {"window"}
     assert loader.load(FIRST) == KEYS.keys()
