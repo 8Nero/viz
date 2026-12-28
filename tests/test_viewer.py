@@ -181,6 +181,14 @@ def test_two_traces_are_fitted_together_wherever_the_second_is_on_show(loaded):
         assert (scale.center, scale.span) == pytest.approx((0.45, 1.1 * 0.9))
 
 
+def test_a_lock_takes_any_truth_value():
+    with open_viewer({"a": nap.Tsd([0, 1, 2], [0, 1, 2])}) as v:
+        for value in (np.True_, 1, None, 0):
+            v.set_scale("a", limits=(-3, 3))
+            v.set_scale("a", locked=value)
+            assert v.views["a"].scale.locked is bool(value)
+
+
 def test_a_lock_right_after_a_seek_and_a_fit_holds_the_new_range():
     t = np.arange(0, 100, 0.1)
     with open_viewer({"ramp": nap.Tsd(t=t, d=10 * t)}, center=10, span=5) as v:
