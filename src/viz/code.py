@@ -294,6 +294,8 @@ def _path(viewer, panel):
         options["reference"] = _Code(_epochs(viewer, panel, given["reference"]))
     if not given["equal_aspect"]:
         options["equal_aspect"] = False
+    if given.get("angle") is not None:
+        options["angle"] = given["angle"]
     return options
 
 

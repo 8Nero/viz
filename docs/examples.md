@@ -6,7 +6,7 @@ Each example is a script. Run it from the root of a [local copy](https://github.
 uv run examples/quickstart.py
 ```
 
-The first two make their own data. The others open published recordings, which arrive on the first run, are checked and stay in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The first three make their own data. The others open published recordings, which arrive on the first run, are checked and stay in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Every data type
 
@@ -29,6 +29,16 @@ The first two make their own data. The others open published recordings, which a
 - Point at the left contact on shank 0 at 240 µm to light its trace and unit.
 - Drag a box on the probe to keep other contacts, and double-click to bring all back.
 - Click the name **Probe A** and choose **Every → 4** to double the traces while keeping all 64 units.
+
+## A flight in 3D
+
+![A flight in a box, colored by its speed, with a gray shadow on the floor and the spikes of the selected unit on the path, beside the speed and the raster of 16 units](images/path-3d.png)
+
+[flight.py](https://github.com/8Nero/viz/blob/main/examples/flight.py) flies a figure eight through a room. Each of its 16 units fires around one place, and the [path](viewer.md#a-path-in-3d) has three columns.
+
+- Drag the path to turn it.
+- Click a unit to see where in the room it fires, and turn again to tell how high.
+- Click the name **flight**. **Tilt → 90** is the view from above, and **Z → None** the flat path.
 
 ## Head direction
 

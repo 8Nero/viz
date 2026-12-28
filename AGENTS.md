@@ -28,7 +28,7 @@ Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard 
 - Link horizontal pan and zoom across time plots. Ignore camera changes driven by the clock. Keep y ranges and spatial cameras independent. Subtract the loaded window center before casting time coordinates to float32. Align the cursor and overlays to the same origin.
 - Respect `time_support`, gaps and empty windows. Preserve every event, duplicate timestamp, silent unit and original ID through sorting, coloring, filtering and navigation.
 - Anchor pixel bins to session time and include partial bins. Keep dense trace extrema in time order. Share column selections between traces and heatmaps. Leave missing mean or RMS cells transparent.
-- Pair original columns before any reduction for 2D state space. Defer `TsdTensor` support until its display semantics are defined.
+- Pair original columns before any reduction for a path in 2D or 3D. Defer `TsdTensor` support until its display semantics are defined.
 
 ## Reads and rendering
 
@@ -44,6 +44,7 @@ Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard 
 - The cursor can sit anywhere, even out of view. Place marks with `Panel.x` and never at the middle of a plot. Rows of traces and rasters fill `Panel.lane`, which leaves room for the name.
 - Pointing tells values, row names and scales. Shift + drag measures a time. A new gesture also needs a line in `find.gestures`.
 - Give a new setting one line in the inspector of the views that have it, an automatic value and a public call that does the same. Add it to [code.py](src/viz/code.py), whose text must run and bring the same picture back. Right-click menus hold no settings. They inspect, fit, fill the window, hide and copy. Lists of colors and maps show a choice in the plots before a click keeps it.
+- A path in 3D has a flat camera, so that the wheel zooms at the pointer at any depth and the view from above is the path in 2D. Depth shows in what covers what, in the gray shadow and in a turn, never in color, width or gaps.
 - The inputs in [inputs.py](src/viz/data/inputs.py) keep no settings of their own. Each option stands for an argument of a public call, made once when the figure opens, and `code.py` tells what changed since.
 - [blueprint.py](src/viz/data/blueprint.py) finds, names and joins what lies in a project, and leaves reading to Pynapple, except for the LFP of joined sessions. One bad file never stops a session. The [`viz` command](src/viz/cli.py) adds no loading of its own.
 - Resolve every color through `ColorRule` and `Paint` in [coloring.py](src/viz/style/coloring.py), and every color or map name through [colormaps.py](src/viz/style/colormaps.py). Colors belong to source rows or labels, never to displayed rows.

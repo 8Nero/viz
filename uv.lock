@@ -2820,6 +2820,7 @@ dependencies = [
     { name = "jupyter-rfb" },
     { name = "numpy" },
     { name = "pandas" },
+    { name = "pygfx" },
     { name = "pynapple" },
     { name = "scipy" },
 ]
@@ -2850,6 +2851,7 @@ requires-dist = [
     { name = "jupyterlab", marker = "extra == 'notebook'", specifier = ">=4.7.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pandas", specifier = ">=2.2.2" },
+    { name = "pygfx", specifier = ">=0.17.0" },
     { name = "pynapple", specifier = ">=0.12.0" },
     { name = "scipy", specifier = ">=1.11" },
 ]

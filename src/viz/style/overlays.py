@@ -177,6 +177,63 @@ def box(draw, panel):
     draw.pop_clip_rect()
 
 
+def box_axes(draw, panel, edges, middle, ticked):
+    """Name each axis of a box at its high end, and with `ticked` put a scale beside it.
+
+    An edge is a name, the values at its ends and their places on the canvas. No text covers
+    another one: a name then stands beside its edge, and a number is left out.
+    """
+    left, top, width, height = panel.subplot.viewport.rect
+    corner, opposite = np.array([left + 1, top + 1]), np.array([left + width, top + height]) - 1
+    colors, unit = panel.colors, panel.state.suffix.strip()
+    taken = []
+
+    def write(text, ink, *spots):
+        """Each spot is a place, the direction from it to the text and the gap between."""
+        size = imgui.calc_text_size(typeset(text))
+        half = np.array([size.x, size.y]) / 2 + (3, 1)  # with its plate
+        for place, away, gap in spots:
+            center = place + away * (gap + abs(away) @ half)
+            center = np.clip(center, corner + half, opposite - half)
+            if not any((abs(center - other) < half + room).all() for other, room in taken):
+                taken.append((center, half))
+                _tick_label(draw, colors, text, *center.tolist(), 0.5, ink)
+                return
+
+    draw.push_clip_rect((left, top), (left + width, top + height))
+    scales = []
+    for name, (low, high), (start, stop) in edges:
+        length = math.dist(start, stop)
+        if length < 24:
+            continue  # it points at the viewer
+        along = (stop - start) / length
+        out = np.array([along[1], -along[0]])
+        out *= math.copysign(1, out @ ((start + stop) / 2 - middle))
+        if ticked and unit:
+            name = f"{name} ({unit})"
+        # Beside the edge a name leaves room for the numbers, or else takes their place.
+        gaps = (10 + abs(out) @ (30, 13), 6) if ticked else (6,)
+        beside = [
+            (start + k * (stop - start), out, gap) for gap in gaps for k in (0.5, 0.8, 0.2)
+        ]
+        write(name, colors.bright if ticked else colors.text, (stop, along, 8), *beside)
+        apart = 40 + 30 * abs(along[0])  # words need more room side by side
+        for at, label in ticks((low + high) / 2, high - low, length, apart) if ticked else ():
+            scales.append((label, start + along * at, out))
+    for label, place, out in scales:
+        draw.add_line(tuple(place), tuple(place + 5 * out), u32(colors.muted))
+        write(label, colors.text, (place, out, 7))
+    draw.pop_clip_rect()
+
+
+def stem(draw, panel, point, foot):
+    """From a pointed sample down to the floor of its box."""
+    left, top, width, height = panel.subplot.viewport.rect
+    draw.push_clip_rect((left, top), (left + width, top + height))
+    draw.add_line(tuple(point), tuple(foot), u32(panel.colors.bright, 0.5))
+    draw.pop_clip_rect()
+
+
 def amplitude_bar(draw, panel, row=None):
     """Keep the shared bar in the corner. Pointing at a channel brings it there."""
     left, top, width, height = panel.subplot.viewport.rect

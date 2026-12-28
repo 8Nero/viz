@@ -302,6 +302,8 @@ def gestures(viewer):
     if count:
         yield "Click", "Go there and select what is under the pointer"
     yield "Drag", "Move the window or the picture" if count else "Move the window in the bar"
+    if any(len(panel.state.reader.columns) == 3 for panel in viewer.spatial_panels):
+        yield "Drag a path in 3D", "Turn it. With Shift it moves"
     if panels:
         yield "Drag the ruler", "Move the cursor. Click its time to type another"
     if count:

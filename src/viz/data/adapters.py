@@ -3,6 +3,7 @@
 import math
 from dataclasses import dataclass, replace
 from functools import cached_property, partial
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
@@ -173,18 +174,19 @@ class PoseReader:
 
 
 class StateReader:
-    """One pair of original TsdFrame columns, independent of trace order and bins.
+    """Two or three original TsdFrame columns, independent of trace order and bins.
 
     Shade is the Tsd whose values color the path, or None.
     """
 
-    def __init__(self, track, x, y, *, trail=None, reference=None, shade=None):
+    def __init__(self, track, *columns, trail=None, reference=None, shade=None):
         frame = track.source
         if not isinstance(frame, nap.TsdFrame):
             raise TypeError("A path needs a TsdFrame")
-        if x == y:
-            raise ValueError("A path needs two different columns")
-        indices = track.column_indices((x, y))
+        count = {2: "two", 3: "three"}[len(columns)]
+        if any(a == b for a, b in combinations(columns, 2)):
+            raise ValueError(f"A path needs {count} different columns")
+        indices = track.column_indices(columns)
         if trail is not None and (not math.isfinite(trail) or trail < 0):
             raise ValueError("The trail duration must be finite and nonnegative")
         if reference is not None and not isinstance(reference, nap.IntervalSet):
@@ -236,15 +238,18 @@ class StateReader:
         return reads
 
     def _pairs(self, rows):
-        # Disk-backed arrays can require increasing column indices.
+        """The values that belong together, a row for each sample, in the order of the axes."""
         if rows.start == rows.stop:
-            return np.empty((0, 2), dtype=np.float32)
-        x, y = self.indices
-        values = values_for(self.frame, rows, sorted(self.indices))
-        return values if x < y else values[:, ::-1]
+            return np.empty((0, len(self.indices)), dtype=np.float32)
+        # Disk-backed arrays can require increasing column indices.
+        rising = sorted(self.indices)
+        values = values_for(self.frame, rows, rising)
+        if rising == list(self.indices):
+            return values
+        return values[:, [rising.index(i) for i in self.indices]]
 
     def read_point(self, window):
-        """Original (time, x, y) of the last finite pair up to the cursor, or None.
+        """Original time and place of the last finite sample up to the cursor, or None.
 
         Search backwards only as far as needed within the cursor's epoch.
         """
@@ -279,7 +284,7 @@ class StateReader:
         pairs = self._pairs(rows)
         valid = np.isfinite(pairs).all(axis=1)
         if not valid.any():
-            return StateData.from_points(np.empty((0, 2), dtype=np.float32), np.empty(0))
+            return StateData.from_points(np.float32(pairs[:0]), np.empty(0))
         xy = pairs.astype(np.float32)
         xy[~valid] = np.nan
         times = self.frame.t[rows]
@@ -302,8 +307,8 @@ class StateReader:
         return _ends(np.asarray(self.shade.d[self.shade.get_slice(*window.bounds)]))
 
     def read_reference(self, window):
-        """Read only the requested epochs, once for this pair of columns."""
-        pieces, times = [np.empty((0, 2))], [np.empty(0)]
+        """Read only the requested epochs, once for these columns."""
+        pieces, times = [np.empty((0, len(self.indices)))], [np.empty(0)]
         for start, end in self.reference.values:
             rows = self.frame.get_slice(start, end)
             pairs = self._pairs(rows)

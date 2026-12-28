@@ -266,11 +266,10 @@ class Legends:
         c, state = self.colors, view.state
         names = [view.track.row_names[i] for i in state.reader.indices]
         if hover is None or hover.cell is None:
-            if len(view.track.state_columns) > 2:
+            if len(view.track.state_columns) > len(names):
                 yield Run(", ".join(names))
             return
-        spans = (np.ptp(ends) for ends in (view.subplot.x_range, view.subplot.y_range))
-        for name, value, span in zip(names, hover.cell, spans):
+        for name, value, span in zip(names, hover.cell, state.spans):
             yield Run(name, gap=5, tied=True)
             yield from _quantity(within(value, span), state.suffix.strip(), c.text, 10)
 

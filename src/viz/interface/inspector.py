@@ -508,24 +508,31 @@ class Inspector(ImguiWindow):
         return counts
 
     def _path(self, view):
-        """The two columns, how much of the path to draw and what lies behind it."""
+        """The columns, the angle in 3D, how much of the path to draw and what is behind it."""
         w, viewer, reader = self.w, self.viewer, view.state.reader
         apply = partial(viewer.set_state_space, view.name, **view.state.options)
         names, columns = view.track.row_names, view.track.state_columns
 
         def choices(axis):
-            """Choosing the column of the other axis swaps the two."""
+            """Choosing the column of another axis swaps the two."""
             now = reader.indices
+            held = now[axis] if axis < len(now) else None
+            if axis == 2:
+                yield Item("None", partial(apply, z=None, angle=None), held is None)
             for i in columns:
-                pair = [i if k == axis else now[k] for k in (0, 1)]
-                if i == now[1 - axis]:
-                    pair = now[::-1]
-                x, y = (view.track.labels[k] for k in pair)
-                yield Item(names[i], partial(apply, x=x, y=y), i == now[axis])
+                if held is None and i in now:
+                    continue  # there is nothing to swap it for
+                new = [held if k == i else k for k in now]
+                new[axis:] = [i, *new[axis + 1 :]]
+                labels = (view.track.labels[k] for k in new)
+                yield Item(names[i], partial(apply, **dict(zip("xyz", labels))), i == held)
 
-        for axis, word in enumerate("XY"):
-            text, items = names[reader.indices[axis]], partial(choices, axis)
+        for axis, word in enumerate("XYZ"[: len(columns)]):
+            text = names[reader.indices[axis]] if axis < len(reader.indices) else "None"
+            items = partial(choices, axis)
             self._drop(view, text, word, items, *self._row(word), hint="Search columns")
+        if len(reader.indices) == 3:
+            self._angle(view, apply)
         x, y, width = self._row("Trail")
         trail = reader.trail
         shown = viewer.span if trail is None else trail
@@ -572,8 +579,32 @@ class Inspector(ImguiWindow):
         text = known[id(reference)]
         self._drop(view, text, "behind", behind, *self._row("Behind"))
         equal = view.state.options["equal_aspect"]
-        if self._switch("Equal scale on both axes", "equal", equal):
+        every = "all" if len(reader.indices) == 3 else "both"
+        if self._switch(f"Equal scale on {every} axes", "equal", equal):
             apply(equal_aspect=not equal)
+
+    def _angle(self, view, apply):
+        """From where the box of a path in 3D is seen. A drag over the plot does the same."""
+        x, y, width = self._row("Angle")
+        now, half = view.state.angle, (width - 5) / 2
+        own = view.state.options["angle"] is not None
+        for k, name in enumerate(("Turn", "Tilt")):
+            changed, new = self.w.knob(
+                name,
+                name.lower(),
+                f"{round(now[k])}°",
+                now[k],
+                lambda held, pixels: held + pixels / 2,
+                x + k * (half + 5),
+                y,
+                half,
+                own=own,
+            )
+            if changed and new is None:
+                apply(angle=None)
+            elif changed:
+                turned = [*now[:k], new, *now[k + 1 :]]
+                apply(angle=(turned[0], _clip(turned[1], -90, 90)))
 
     def _labels(self, view):
         """Which field names the intervals, and whether each name has its own row."""

@@ -19,19 +19,12 @@ class StateSpace:
         self._time_camera = self.subplot.camera.get_state()
         self.reader = None
         self.data = self.cloud = None
-        self.current = None  # original (time, x, y) of the sample at the cursor
+        self.current = None  # original time and place of the sample at the cursor
         self.ends = None  # what the trace behind the colors of a trail spans in the window
         self._late = False  # whether the path on screen belongs to an earlier choice
         self.paints = {}  # the colors of each source, with the limits that fit it
-        initial = np.zeros((2, 2), dtype=np.float32)
-        self.reference = self.subplot.add_scatter(initial, mode="simple", sizes=1.4)
-        self.graphic = self.subplot.add_line(initial)
-        # Single samples between gaps have no line segment of their own.
-        self.samples = self.subplot.add_scatter(initial, mode="simple")
         self.unit = self._places = None  # the reader of a selected unit, and what it has read
-        self.spikes = self.subplot.add_scatter(initial, mode="simple", sizes=6)
-        self.marker = self.subplot.add_scatter(initial, sizes=13, edge_width=2)
-        self.graphics = self.reference, self.graphic, self.samples, self.spikes, self.marker
+        self.graphics = self._create(np.zeros((2, 2), dtype=np.float32))
         for i, graphic in enumerate(self.graphics):
             graphic.visible = False
             graphic.world_object.render_order = i
@@ -39,23 +32,33 @@ class StateSpace:
         self.resize()
         self.set_theme(panel.colors)
 
+    def _create(self, initial):
+        """The graphics, from the one at the back to the one in front."""
+        self.reference = self.subplot.add_scatter(initial, mode="simple", sizes=1.4)
+        self.graphic = self.subplot.add_line(initial)
+        # Single samples between gaps have no line segment of their own.
+        self.samples = self.subplot.add_scatter(initial, mode="simple")
+        self.spikes = self.subplot.add_scatter(initial, mode="simple", sizes=6)
+        self.marker = self.subplot.add_scatter(initial, sizes=13, edge_width=2)
+        return self.reference, self.graphic, self.samples, self.spikes, self.marker
+
     def resize(self):
         marks = self.panel.marks
         self.graphic.thickness, self.samples.sizes = 2.2 * marks.width, 3 * marks.width
         self.graphic.alpha = self.samples.alpha = marks.opacity
 
-    def configure(self, reader, equal_aspect):
+    def configure(self, reader, equal_aspect, angle=None):
         # Changing the trail or its color alone should preserve the user's camera and the path.
         same = self.reader is not None and self.reader.indices == reader.indices
         self._late = same and (self._late or reader.read_key != self.reader.read_key)
         if (
             not same
             or self.reader.reference_key != reader.reference_key
-            or self.subplot.camera.maintain_aspect != equal_aspect
+            or self.equal_aspect != equal_aspect
         ):
             self._fit_pending = True
         self.reader = reader
-        self.subplot.camera.maintain_aspect = equal_aspect
+        self.equal_aspect = self.subplot.camera.maintain_aspect = equal_aspect
 
     def readers(self):
         reads = self.reader.readers()
@@ -92,13 +95,11 @@ class StateSpace:
 
     @property
     def options(self):
-        x, y = self.reader.columns
         return {
-            "x": x,
-            "y": y,
+            **dict(zip("xyz", self.reader.columns)),
             "trail": self.reader.trail,
             "reference": self.reader.reference,
-            "equal_aspect": self.subplot.camera.maintain_aspect,
+            "equal_aspect": self.equal_aspect,
         }
 
     def set_theme(self, colors):
@@ -156,9 +157,7 @@ class StateSpace:
         if data is not self.data and not waits:
             self.data = data
             self._late = False
-            xy = data.xy if data is not None else ()
-            upload(self.graphic, xy)
-            upload(self.samples, xy)
+            self._draw(data.xy if data is not None else ())
             changed = True
         if changed:  # also one color, since a longer path has a longer buffer to fill
             self._recolor()
@@ -167,10 +166,17 @@ class StateSpace:
         current = results.get(self.reader.point_key)
         if current is not self.current:
             self.current = current
-            upload(self.marker, [current[1:]] if current is not None else ())
+            self._mark()
         if self._fit_pending and data is not None:
             around = self.reader.around
             self.refit(around and results.get(around.read_key))
+
+    def _draw(self, xy):
+        upload(self.graphic, xy)
+        upload(self.samples, xy)
+
+    def _mark(self):
+        upload(self.marker, () if self.current is None else np.array([self.current[1:]]))
 
     def refit(self, around=None):
         """Fit once, waiting for the first finite pair if the window is empty.
@@ -191,23 +197,45 @@ class StateSpace:
             return
         low = np.minimum.reduce([b[0] for b in bounds], dtype=float)
         high = np.maximum.reduce([b[1] for b in bounds], dtype=float)
-        x, y = (low + high) / 2
-        # Clear of the name line above, and as much on the other sides.
-        room = self.subplot.viewport.rect[2:]
-        pad = 34 if min(room) >= 220 else 14
-        width, height = (high - low) / [1 - 2 * pad / max(size, 4 * pad) for size in room]
         # Cancel any remaining pan/zoom motion before applying the fit.
         with self.subplot.controller.pause():
-            self.subplot.camera.set_state(
-                {
-                    "x": x,
-                    "y": y,
-                    "width": width or height or 1,
-                    "height": height or width or 1,
-                    "zoom": 1,
-                }
-            )
+            self.subplot.camera.set_state(self._around(low, high))
         self._fit_pending = False
+
+    @property
+    def _share(self):
+        """The part of the width and the height of the plot that a fit fills.
+
+        Clear of the name line above, and as much on the other sides.
+        """
+        room = self.subplot.viewport.rect[2:]
+        pad = 34 if min(room) >= 220 else 14
+        return np.array([1 - 2 * pad / max(size, 4 * pad) for size in room])
+
+    def _around(self, low, high):
+        """The camera that sees everything from the low to the high corner."""
+        x, y = (low + high) / 2
+        width, height = (high - low) / self._share
+        return {
+            "x": x,
+            "y": y,
+            "width": width or height or 1,
+            "height": height or width or 1,
+            "zoom": 1,
+        }
+
+    def on_screen(self, points):
+        """Where the points of the path lie on the canvas."""
+        return overlays.on_screen(self.subplot, points)
+
+    @property
+    def spans(self):
+        """What each axis shows, which tells how finely to write its values."""
+        return np.ptp((self.subplot.x_range, self.subplot.y_range), axis=1)
+
+    def _nearest(self, away, points):
+        """Which of these points is meant, by how far they are from the pointer."""
+        return int(away.argmin())
 
     def hover_at(self, x, y):
         """The drawn sample within 14 px of a place on the canvas, on the path or else around it."""
@@ -215,9 +243,10 @@ class StateSpace:
             if part is None or not part.bounds:
                 continue
             every = max(1, len(part.xy) // 100_000)  # so that a long session stays quick
-            points = overlays.on_screen(self.subplot, part.xy[::every])
-            away = np.hypot(points[:, 0] - x, points[:, 1] - y)
-            i = int(np.where(np.isfinite(away), away, np.inf).argmin())
+            points = part.xy[::every]
+            away = np.hypot(*(self.on_screen(points) - (x, y)).T)
+            away[~np.isfinite(away)] = np.inf
+            i = self._nearest(away, points)
             if away[i] <= 14:
                 t = float(part.times[i * every])
                 return Hover(t, None, tuple(part.xy[i * every].tolist()), snap=t)
@@ -225,18 +254,22 @@ class StateSpace:
 
     @property
     def suffix(self):
-        """The unit after the values of both axes, if one was given."""
+        """The unit after the values of every axis, if one was given."""
         panel = self.panel
         return f" {panel.unit}" if panel.unit and not panel.track.shares else ""
 
-    def overlay(self, hover, waiting, problem, axes):
-        draw = imgui.get_background_draw_list()
-        if axes:
+    def _guide(self, draw, hover, guides):
+        """The axes, if they are wanted."""
+        if guides == "axes":
             overlays.box(draw, self.panel)
+
+    def overlay(self, hover, waiting, problem, guides):
+        draw = imgui.get_background_draw_list()
+        self._guide(draw, hover, guides)
         self.panel.show_status(draw, waiting, problem)
         if hover is not None and hover.cell is not None:
             left, top, width, height = self.subplot.viewport.rect
-            colors, (point,) = self.panel.colors, overlays.on_screen(self.subplot, [hover.cell])
+            colors, (point,) = self.panel.colors, self.on_screen([hover.cell])
             draw.push_clip_rect((left, top), (left + width, top + height))
             overlays.marker(draw, tuple(point), colors.bright, colors.surface)
             draw.pop_clip_rect()

@@ -126,25 +126,28 @@ class Areas(_Colored):
 
 @dataclass(frozen=True, eq=False)
 class Path(_Colored):
-    """Two columns of a TsdFrame against each other, as in `Viewer.set_state_space`."""
+    """Two or three columns of a TsdFrame against each other, as in `Viewer.set_state_space`."""
 
     takes = (nap.TsdFrame,)
 
     x: object
     y: object
+    z: object = None
     _: KW_ONLY
     unit: str | None = None
     trail: float | None = None
     reference: nap.IntervalSet | None = None
     equal_aspect: bool = True
+    angle: tuple | None = None
 
     def _draw(self, viewer, name):
         options = {
             "trail": self.trail,
             "reference": self.reference,
             "equal_aspect": self.equal_aspect,
+            "angle": self.angle,
         }
-        viewer.set_state_space(name, self.x, self.y, **options)
+        viewer.set_state_space(name, self.x, self.y, self.z, **options)
 
 
 @dataclass(frozen=True, eq=False)

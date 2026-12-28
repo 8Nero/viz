@@ -14,6 +14,7 @@ from .base import GRACE, Hover, View
 from .layers import AreaLayer, BandLayer, EventLayer, HeatmapLayer, TintLayer, TraceLayer
 from .rows import arrange, arrange_units
 from .state_space import StateSpace
+from .state_space_3d import StateSpace3D
 
 HEAD, FOOT = 28, 4  # pixels that rows leave free for the name of their view, and below
 LOW = 100  # a lower view cannot spare them
@@ -369,14 +370,15 @@ class Panel(View):
         first = zip("xy", (self.track.labels[i] for i in self.track.state_columns))
         return self.path_options or dict(first)
 
-    def set_state(self, reader, equal_aspect):
-        if self.state is None:
+    def set_state(self, reader, equal_aspect, angle=None):
+        kind = StateSpace3D if len(reader.columns) == 3 else StateSpace
+        if type(self.state) is not kind:
             self.set_traces()
             for layer in self.layers.values():
                 layer.clear()
-            self.state = StateSpace(self)
+            self.state = kind(self)
             self.subplot.controller.enabled = self.visible
-        self.state.configure(reader, equal_aspect)
+        self.state.configure(reader, equal_aspect, angle)
 
     def set_traces(self):
         # Remember only settings. The inactive view releases its graphics and reads.

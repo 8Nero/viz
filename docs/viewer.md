@@ -48,7 +48,7 @@ viewer = viz.show(session)
 | `viz.Traces` | `Tsd`, `TsdFrame` | `color`, `color_by`, `unit`, `probe`, `sort_by`, `descending`, `scale` | `set_traces`, `sort_by`, `set_scale` |
 | `viz.Image` | `TsdFrame` | `unit`, `probe`, `statistic`, `scale`, `sort_by`, `descending` | [`set_heatmap`](#images), `sort_by` |
 | `viz.Areas` | `TsdFrame` | `color`, `color_by`, `unit` | [`set_areas`](#probabilities) |
-| `viz.Path` | `TsdFrame` | `x`, `y`, `color`, `color_by`, `unit`, `trail`, `reference`, `equal_aspect` | [`set_state_space`](#paths) |
+| `viz.Path` | `TsdFrame` | `x`, `y`, `z`, `color`, `color_by`, `unit`, `trail`, `reference`, `equal_aspect`, `angle` | [`set_state_space`](#paths) |
 | `viz.Raster` | `Ts`, `TsGroup` | `color`, `color_by`, `probe`, `sort_by`, `descending`, `scale` | [`sort_by`](#scale-and-row-order) |
 | `viz.Intervals` | `IntervalSet` | `color`, `color_by`, `label_by`, `separate`, `named` | [`group_intervals`](#interval-labels-and-lengths) |
 
@@ -134,9 +134,9 @@ Each input has a view with its name at the top left. The strong line through the
 |---|---|
 | Point | Read a value. The line beside the name tells the row under the pointer, its value and its unit, and the ruler tells the time and how far it is from the cursor. Without the pointer, the line tells the value at the cursor. Gaps and missing values leave it blank. |
 | Click | Move the cursor there and select what is under the pointer: a channel, unit, area, event, interval, contact or body part. The other rows step back. A click on nothing lets go. |
-| Drag | Move the window. The cursor stays at its time, even out of view. Over a video or a path this moves the picture. |
+| Drag | Move the window. The cursor stays at its time, even out of view. Over a video or a path this moves the picture, and a [path in 3D](#a-path-in-3d) turns. |
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
-| Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. It stays until **Esc** or the next selection. |
+| Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. It stays until **Esc** or the next selection. Over a path in 3D this moves the picture. |
 | Alt + scroll | Change the amplitude of traces, the range of image colors or the height of ticks. With Shift it is the width of lines or ticks. |
 | Double-click | Frame an interval in its own row, or fit a trace, a video or a path. |
 | Click a name | Open or close the [inspector](#the-inspector), which has every setting of that view. |
@@ -253,7 +253,7 @@ viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the
 
 [Settings beside the data](#settings-beside-the-data) belong to the session, so the code has only what was changed since, and the data of such an input is `session["units"].data`.
 
-The code leaves out the time, the pan and zoom of pictures and the settings of looks that are not on show. A comment stands for what no call can say, such as which of two columns with the same label is hidden. The clipboard works in a desktop window. A notebook cannot reach it, so print `viewer.code()` there.
+The code leaves out the time, the pan and zoom of pictures and the settings of looks that are not on show. It keeps the angle of a path in 3D. A comment stands for what no call can say, such as which of two columns with the same label is hidden. The clipboard works in a desktop window. A notebook cannot reach it, so print `viewer.code()` there.
 
 ## Arrange the views
 
@@ -293,8 +293,8 @@ By default, [three cameras lie above licks and trials](images/gallery-ibl-layout
 The view under the pointer always shows its row names and scale. Guides keep them on screen in every view, without changing the size of the plots.
 
 - **None** is the Python default.
-- **Scale bars** give traces with a shared range an amplitude bar, and rows on a scale their ticks. The [examples](examples.md) start in this mode.
-- **Boxed axes** frame each time plot and path. A single trace has numeric ticks, a stack has the ID of each channel, and the ticks of a path follow its zoom.
+- **Scale bars** give traces with a shared range an amplitude bar, rows on a scale their ticks and a path in 3D the names of its axes. The [examples](examples.md) start in this mode.
+- **Boxed axes** frame each time plot and path. A single trace has numeric ticks, a stack has the ID of each channel, and the ticks of a path follow its zoom. In 3D they stand along the edges of its box.
 
 Pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`.
 
@@ -482,7 +482,7 @@ viewer.set_color("states", {"Continuous": "tomato"})
 
 ### Paths
 
-Choose **Path** in the inspector of a `TsdFrame` with several columns, then **X** and **Y**. Choosing the column of the other axis swaps the pair. **Traces** restores the trace settings and layers, and **Path** brings back the axes, the trail and what lies behind it.
+Choose **Path** in the inspector of a `TsdFrame` with several columns, then **X** and **Y**. Choosing the column of another axis swaps the two. **Z** adds [a third one](#a-path-in-3d). **Traces** restores the trace settings and layers, and **Path** brings back the axes, the trail and what lies behind it.
 
 For a frame with columns `x`, `y` and `z`, these calls add a single projection alongside the traces and color it by the speed at each point.
 
@@ -496,8 +496,23 @@ viewer.set_color("Path", by="speed")
 - **Trail** uses the visible window by default. Set `trail` to a positive duration in seconds for a trailing path, or to zero for just the point. The path joins original sample pairs in time order and breaks at support gaps or nonfinite coordinates.
 - **Current point** uses the last finite pair at or before the cursor in the same support interval. It can precede the displayed path. If there is no such pair, the dot disappears.
 - **Behind** adds a faint cloud from the whole recording, from what is in view now or from an interval set. In Python pass any `IntervalSet` as `reference`. Use a shorter epoch for a large recording. The default skips the cloud.
-- **Equal scale on both axes** suits positions. Turn it off or pass `equal_aspect=False` for columns in different units.
+- **Equal scale on both axes**, or on all three, suits positions. Turn it off or pass `equal_aspect=False` for columns in different units.
 - **Zoom.** The picture holds its place during playback and seeks. A double-click, **Fit to the data** or `viewer.refit(name)` fits the path and its reference at the current time. Without a reference it fits the path of the whole visible window, however short the trail is.
+
+#### A path in 3D
+
+With a column under **Z** the path lies in a box that turns. **None** makes it flat again.
+
+```python
+viewer.set_state_space("Path", "x", "y", "z", trail=3, angle=(-60, 25))
+```
+
+![A flight in a box, colored by its speed, with a gray shadow on the floor and the spikes of the selected unit on the path. The pointed sample has a line to the floor, and its x, y and z stand beside the name.](images/path-3d.png)
+
+- **Turn** the box with a drag and move it with Shift + drag. Scroll zooms at the pointer, and the next turn goes around the sample that was there. A fit keeps the angle.
+- **Angle** in the inspector has the same as two numbers: the azimuth and the elevation of the viewer in degrees. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
+- **Depth.** The shadow of the path lies on the floor, right below it, and a line joins the current point to it. Where the path crosses itself, the part in front covers the other one. The current point and the spikes are never covered. There is no perspective, so a length along an axis looks the same anywhere in the box. From below there is no shadow.
+- **Box.** It holds what the last fit saw, grows where the path leaves it and shows only the edges behind the path. Its axes have names under the pointer. [Guides](#guides) keep them on screen, and boxed axes add a scale.
 
 ### Interval labels and lengths
 

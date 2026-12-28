@@ -654,7 +654,7 @@ class Controls(ImguiWindow):
             here = hover if view is hovered else None
             waiting, problem = viewer._view_waiting(view), viewer._problem(view)
             if view in viewer.spatial_panels:
-                view.state.overlay(here, waiting, problem, viewer.guides == "axes")
+                view.state.overlay(here, waiting, problem, viewer.guides)
             else:
                 view.overlay(here, waiting, problem)
             over_title = self.legends.draw(view, here)
@@ -664,7 +664,7 @@ class Controls(ImguiWindow):
                 controller = view.subplot.controller
                 controller.enabled = not capture
                 # A drag of the name moves the view and not the picture. The wheel still zooms.
-                controller.controls["mouse1"] = "pan", "drag", (int(not over_title),) * 2
+                controller.let(not over_title)
         over_key = self._time_plots(hovered, hover)
         self._gestures(hovered, hover, twice, over_key)
 

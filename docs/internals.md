@@ -4,7 +4,7 @@ This page is for changing viz. The [guide](viewer.md) tells how to use it.
 
 ## How views share time
 
-A time plot asks for an interval. A path asks for two columns in that interval or along its trail, and for the current pair. A video asks for the frame at the cursor. All read the same clock, even when their sampling rates and recording boundaries differ.
+A time plot asks for an interval. A path asks for two or three columns in that interval or along its trail, and for the current sample. A video asks for the frame at the cursor. All read the same clock, even when their sampling rates and recording boundaries differ.
 
 The viewer keeps the original float64 timestamps in seconds. Rounding a frame time to integer nanoseconds can move it just before the frame boundary and select the previous frame. For drawing, the viewer subtracts the loaded window's center before converting time coordinates to float32. This keeps nearby samples distinct even several hours into a recording.
 
@@ -42,7 +42,7 @@ Placements with the same source and view settings share one result and keep sepa
 |---|---|
 | Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. The trace scale subtracts the fitted midpoint before packing float64 values into float32 vertices. |
 | Image and areas | Selected columns in source order. The worker reduces dense windows in blocks and keeps bin values and validity for inspection. Each placement updates one RGBA image, or one mesh of areas with a line between neighbors. |
-| Path | Two original columns, and the trace behind its colors. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. |
+| Path | Two or three original columns, and the trace behind its colors. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. |
 | Events | Each visible train or the merged `TsGroup` slice, with original IDs and duplicate timestamps. When far more events are in view than fit side by side, only the first one of each unit in every quarter of a pixel gets a tick. Readings, jumps and counts use all events. |
 | Intervals | Overlapping epochs, including those that start before the window. Drawing merges subpixel coverage per label. A band shorter than a pixel is drawn a pixel wide, over the neighbors that it touches, and answers there. Any band answers up to 1.5 pixels beside it. Readings and navigation use the original bounds. |
 | Video | The last displayed frame and its optional pose. Each camera skips unchanged frames and leaves buffering to the decoder. |
@@ -77,4 +77,4 @@ On Linux without a GPU, `mesa-vulkan-drivers` brings an adapter that runs on the
 
 `uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
 
-For a desktop check, run `uv run --locked examples/quickstart.py`. Click the name **units** and rest the pointer on a few color maps. Drag a number and the border of the inspector. Drag **crossings** by its name above the raster and **speed** onto the raster. Open the session with **D**, click in its rows and drag the ruler. Check that pointing at a row shows its name and scale, that a sideways swipe moves the window with your fingers, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from its row in the session. Copy a selected unit with **Cmd C** and paste it into an editor. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.
+For a desktop check, run `uv run --locked examples/quickstart.py`. Click the name **units** and rest the pointer on a few color maps. Drag a number and the border of the inspector. Drag **crossings** by its name above the raster and **speed** onto the raster. Open the session with **D**, click in its rows and drag the ruler. Check that pointing at a row shows its name and scale, that a sideways swipe moves the window with your fingers, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from its row in the session. Copy a selected unit with **Cmd C** and paste it into an editor. In `examples/flight.py` turn the path, zoom at a sample and turn again. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.

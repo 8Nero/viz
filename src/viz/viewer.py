@@ -34,6 +34,7 @@ from .views.camera import Camera
 from .views.layers import AreaLayer, HeatmapLayer, Marks
 from .views.panel import Panel
 from .views.probe_view import ProbeView
+from .views.turntable import Turntable
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +153,11 @@ class Viewer:
         # isort: split
         import fastplotlib as fpl
 
-        self.figure = fpl.Figure(rects=[(0, 0, 1, 1)] * len(names), size=(1280, 800))
+        self.figure = fpl.Figure(
+            rects=[(0, 0, 1, 1)] * len(names),
+            size=(1280, 800),
+            controllers=[Turntable() for _ in names],
+        )
         self.figure.canvas.set_title("viz  |  " + "  /  ".join(map(str, objects)))
         self.figure.remove_imgui_right_click()
         subplots = iter(self.figure)
@@ -841,17 +846,39 @@ class Viewer:
             raise ValueError(f"{view.name} has no body parts")
         view.show_points, view.show_connections = bool(points), bool(links)
 
-    def set_state_space(self, name, x, y, *, reference=None, trail=None, equal_aspect=True):
-        """Plot two TsdFrame column labels against each other on the shared clock.
+    def set_state_space(
+        self,
+        name,
+        x,
+        y,
+        z=None,
+        *,
+        reference=None,
+        trail=None,
+        equal_aspect=True,
+        angle=None,
+    ):
+        """Plot two or three TsdFrame column labels against each other on the shared clock.
 
         By default the path covers the visible window. Set trail to a duration
         in seconds, or zero for just the current point. An optional IntervalSet
         supplies a fixed reference cloud. For columns measured in different
         units, equal_aspect=False fits each axis independently.
+
+        With z the path lies in a box that a drag turns. Its angle is the azimuth and
+        the elevation of the viewer in degrees: (-90, 90) looks straight down with x to
+        the right, and (-90, 0) from the front.
         """
         dest = self._panel(name, spatial=True)
-        reader = StateReader(dest.track, x, y, reference=reference, trail=trail)
-        dest.set_state(self._shaded(dest, reader), equal_aspect)
+        columns = (x, y) if z is None else (x, y, z)
+        reader = StateReader(dest.track, *columns, reference=reference, trail=trail)
+        if angle is not None:
+            if z is None:
+                raise ValueError("Only a path of three columns has an angle")
+            angle = tuple(map(float, angle))
+            if len(angle) != 2 or not (math.isfinite(angle[0]) and -90 <= angle[1] <= 90):
+                raise ValueError("The angle is an azimuth and an elevation from -90 to 90")
+        dest.set_state(self._shaded(dest, reader), equal_aspect, angle)
         self._relayout()
 
     def set_traces(self, name):

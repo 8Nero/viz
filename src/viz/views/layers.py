@@ -47,13 +47,16 @@ def _capacity(count):
 
 
 def upload(graphic, xy):
-    """Grow the vertex buffer only when needed and draw just the live prefix."""
+    """Grow the vertex buffer only when needed and draw just the live prefix.
+
+    Without a third column the vertices keep the depth of zero that they start with.
+    """
     count = len(xy)
     graphic.visible = count > 0
     if count > graphic.data.buffer.nitems:
         graphic.data = np.zeros((_capacity(count), 3), dtype=np.float32)
     if count:
-        graphic.data[:count, :2] = xy
+        graphic.data[:count, : np.shape(xy)[1]] = xy
     graphic.data.buffer.draw_range = 0, count
 
 

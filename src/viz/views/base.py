@@ -17,7 +17,7 @@ class Hover(NamedTuple):
 
     time: float | None  # None over a picture, except at a sample of a path
     row: int | None  # as displayed
-    cell: tuple | None = None  # indices of an image or areas, or x and y of a path
+    cell: tuple | None = None  # indices of an image or areas, or the place on a path
     item: int | None = None  # source position of the row, event, interval or body part
     snap: float | None = None  # exact time of a spike, an event, an end or a sample
 
