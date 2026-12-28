@@ -569,7 +569,7 @@ class EventLayer(Layer):
         self.graphic = self.panel.subplot.add_scatter(
             np.zeros((capacity, 3), dtype=np.float32),
             markers="tick",
-            sizes=self.tick - EDGE,
+            sizes=max(1, self.tick - EDGE),
             edge_colors=np.zeros((capacity, 4), dtype=np.float32),
         )
         self.graphic.world_object.material.aa = True
