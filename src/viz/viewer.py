@@ -458,9 +458,9 @@ class Viewer:
             raise ValueError(f"{panel.name} is not {types}")
         return panel
 
-    def _layer(self, name, source):
-        """A plot over time and one of the layers on it."""
-        panel = self._panel(name)
+    def _layer(self, name, source, *, spatial=False):
+        """A plot over time and one of the layers on it. A path keeps those of its traces."""
+        panel = self._panel(name, spatial=spatial)
         if str(source) not in panel.layers:
             raise ValueError(
                 f"{panel.name} has no layer {str(source)!r}, only {', '.join(panel.layers)}"
@@ -530,7 +530,7 @@ class Viewer:
 
     def remove_layer(self, name, source):
         """Take the layer `source` off the view `name`. The view of `source` stays."""
-        dest, layer = self._layer(name, source)
+        dest, layer = self._layer(name, source, spatial=True)
         if layer is dest.primary:
             raise ValueError("This is the view's own layer. Hide it or the view instead")
         dest.detach(layer.name)
