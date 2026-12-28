@@ -602,6 +602,42 @@ def test_an_image_decodes_each_chunk_of_a_file_once(filed, monkeypatch, statisti
     assert [(rows.start, rows.stop) for rows in reads] == [(50, 400), (400, 800), (800, 951)]
 
 
+def test_traces_decode_a_large_chunk_of_a_file_once(filed, monkeypatch):
+    monkeypatch.setattr("viz.data.reductions.BLOCK_VALUES", 100)
+    monkeypatch.setattr("viz.data.reductions.CHUNK_VALUES", 400)
+    frame, loaded, reads = filed
+    tracks = [Track("LFP", f) for f in (frame, loaded)]
+    reads.clear()
+    traces, want = (track.read(Window(5, 9, 20)) for track in tracks)
+    np.testing.assert_array_equal(traces.xy, want.xy)
+    assert len(reads) == 3
+
+
+class Lazy:
+    """A signal that Pynapple reads through Neo, whose dtype is a text."""
+
+    def __init__(self, values):
+        self.values, self.shape, self.ndim = values, values.shape, values.ndim
+        self.dtype = str(values.dtype)
+
+    def __getitem__(self, key):
+        return self.values[key]
+
+    def __len__(self):
+        return len(self.values)
+
+    def __iter__(self):
+        return iter(self.values)
+
+
+@pytest.mark.parametrize("make, shape", [(nap.Tsd, (100,)), (nap.TsdFrame, (100, 3))])
+def test_a_signal_with_a_text_for_its_dtype_reads_like_any_other(make, shape):
+    values = np.random.default_rng(0).normal(size=shape).astype("float32")
+    signals = make(np.arange(100), Lazy(values), load_array=False), make(np.arange(100), values)
+    lazy, plain = (Track("LFP", signal).read(Window(50, 20, 100)) for signal in signals)
+    np.testing.assert_array_equal(lazy.xy, plain.xy)
+
+
 def test_a_newer_seek_stops_a_long_read_of_traces_from_a_file(filed, monkeypatch):
     monkeypatch.setattr("viz.data.reductions.BLOCK_VALUES", 100)
     frame, loaded, reads = filed

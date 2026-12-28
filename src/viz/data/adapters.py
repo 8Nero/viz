@@ -582,7 +582,7 @@ class Track:
                     f"{name} holds complex samples. Pass np.abs(...) for the magnitude, "
                     "or a frame with the real part or the angle"
                 )
-            if obj.dtype.kind not in "biuf":
+            if np.dtype(obj.dtype).kind not in "biuf":  # Neo gives it as text
                 raise TypeError(f"{name} holds {obj.dtype} samples instead of numbers")
             self.labels = obj.columns if self.is_frame else [self.name]
             self.read = partial(read_trace, obj)
