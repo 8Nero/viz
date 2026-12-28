@@ -11,3 +11,4 @@ Explore Pynapple signals, events, intervals and timestamped videos in one fastpl
 - The [examples](examples.md) are sessions to try, most of them with published recordings.
 - The [viewer guide](viewer.md) explains the controls, layouts, colors and kinds of views.
 - The API reference lists every public call: [open a session](reference/index.md), [inputs](reference/inputs.md) and [the viewer](reference/viewer.md).
+- [How viz works](internals.md) is for those who change it.

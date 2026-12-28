@@ -177,6 +177,13 @@ Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever
 
 **Backspace** undoes Home, End, a reset, a typed time, a framed interval, a move in the session and a click on an event or interval in the inspector. It pauses and brings back the cursor, the window and the loop, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is.
 
+### Playback
+
+- **Window.** It holds still until the cursor gets to its usual place, between 20 and 80% of the width, and then moves along until the end of the data.
+- **Loop.** Playback returns to the start of the loop at its end. The window holds still around a loop that is all in view and else goes back with the cursor. **←** and **→** move a loop around the selected interval along. Any other seek past the end of the loop leaves it set, and playback from there runs on to the end of the data. Playing from the end of the data starts over at the loop, or at the start without one.
+- **Videos.** Each shows the last frame at or before the cursor, and nothing outside of its first and last timestamps. Playback skips frames that take too long to decode. While you drag, the previous frame stays until the next one is ready.
+- **Errors.** A source that cannot be read shows the reason in its own view, and its name in any other view that it overlays. If its own view is hidden, bring it back from the [session rows](#the-session) to read the reason. Everything else goes on, including playback. The message stays until the source works again, which the next seek or pause tries. A movie that is damaged or has the wrong number of frames is not opened again, so correct it and open a new viewer. An unexpected error while drawing appears at the top of the window until the next seek, and may pause playback.
+
 ### The session
 
 Press **D** or click the arrow in the bar. Each input has a row with its own timestamps from start to end: samples and frames as bars with their gaps, intervals in their colors and events one by one. Where events crowd, height is how many. A [probe](#shared-probes) has no times, so its row stays empty. The rows take at most half of the window, and the rest scrolls.
@@ -559,81 +566,3 @@ viewer.play(speed=0.5)
 ```
 
 The [API reference](reference/viewer.md) lists every call by topic. It is built from the docstrings, so it always matches the code.
-
-## How views share time
-
-A time plot asks for an interval. A path asks for two columns in that interval or along its trail, and for the current pair. A video asks for the frame at the cursor. All read the same clock, even when their sampling rates and recording boundaries differ.
-
-The viewer keeps the original float64 timestamps in seconds. Rounding a frame time to integer nanoseconds can move it just before the frame boundary and select the previous frame. For drawing, the viewer subtracts the loaded window's center before converting time coordinates to float32. This keeps nearby samples distinct even several hours into a recording.
-
-```mermaid
-flowchart TB
-    commands["Python API · ImGui · keyboard"] --> clock["Clock<br/>cursor, window, playback speed"]
-    clock --> loader["WindowLoader<br/>one worker per viewer"]
-    layout["Layout<br/>visible views and pixel width"] --> loader
-    loader -->|"visible interval + pixel width"| signals["Pynapple adapters<br/>slice samples, events and epochs"]
-    loader -->|"window or trail + cursor"| pairs["TsdFrame adapter<br/>select paired columns"]
-    loader -->|"cursor"| frames["Video adapter<br/>select frame by timestamp"]
-    frames <-->|"frame index / decoded planes"| reader["asyncvideo<br/>one reader per video"]
-    subgraph figure["fastplotlib.Figure"]
-        plots["Time views<br/>one camera and scale per view"]
-        layers["Layers<br/>lines, areas, images, ticks and bands"]
-        images["Video views<br/>one per camera"]
-        spatial["Paths<br/>reference, path and current point"]
-    end
-    signals -->|"one result per source and view settings"| layers
-    layers --> plots
-    frames -->|"decoded frame and optional pose row"| images
-    pairs --> spatial
-    plots -.->|"horizontal pan or zoom"| clock
-```
-
-### Window reads and reuse
-
-The geometry of a shared probe is immutable. Each viewer owns its own selection for each probe. It resolves contacts to original column positions and unit indices before the worker reads the next window. The worker keeps the original unit positions when filtering the merged event slice. Sorting maps those positions to displayed rows, so coloring, event navigation and inspection keep using the original IDs. [rows.py](https://github.com/8Nero/viz/blob/main/src/viz/views/rows.py) holds these mappings, with an example.
-
-The [viewer](https://github.com/8Nero/viz/blob/main/src/viz/viewer.py) snapshots the readers for visible layers. The [loader](https://github.com/8Nero/viz/blob/main/src/viz/data/loader.py) sends them to a single worker. Each result carries the window used to calculate its coordinates. The render thread applies results only to placements that still match the request. If an upload fails partway through, the viewer clears the partial plots, hides a video that has only part of its frame, and reads both again on the next seek.
-
-Placements with the same source and view settings share one result and keep separate graphics. Each read depends on the window, on the cursor or on both, and a result stays until what it depends on changes. So a cursor that moves in a still window reads only the frames, the current point and trail of a path, and the values of an image at the cursor. Reordering, resizing or recoloring loaded layers reuses the current window, and so does the inspector. Only a path reads again when its colors start or stop following another trace. Pointing uses the loaded samples. **←** and **→** search the loaded spikes of a unit first. If the next one lies beyond the window, the worker queries the original unit. A newer seek cancels the step.
-
-| View | Data read and retained |
-|---|---|
-| Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. The trace scale subtracts the fitted midpoint before packing float64 values into float32 vertices. |
-| Image and areas | Selected columns in source order. The worker reduces dense windows in blocks and keeps bin values and validity for inspection. Each placement updates one RGBA image, or one mesh of areas with a line between neighbors. |
-| Path | Two original columns, and the trace behind its colors. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. |
-| Events | Each visible train or the merged `TsGroup` slice, with original IDs and duplicate timestamps. When far more events are in view than fit side by side, only the first one of each unit in every quarter of a pixel gets a tick. Readings, jumps and counts use all events. |
-| Intervals | Overlapping epochs, including those that start before the window. Drawing merges subpixel coverage per label. A band shorter than a pixel is drawn a pixel wide, over the neighbors that it touches, and answers there. Any band answers up to 1.5 pixels beside it. Readings and navigation use the original bounds. |
-| Video | The last displayed frame and its optional pose. Each camera skips unchanged frames and leaves buffering to the decoder. |
-
-## Playback and seeking
-
-Each camera opens one [asyncvideo](https://pypi.org/project/asyncvideo/) reader process on first use. The reader checks the frame count against the supplied timestamps. Within coverage, `t.searchsorted(time, side="right") - 1` selects the last frame at or before the cursor. Outside the first and last recorded timestamps the image is hidden.
-
-Version 0.1.2 has no decoder thread setting, so [video.py](https://github.com/8Nero/viz/blob/main/src/viz/data/video.py) enables multithreaded decoding when opening a movie. This helps large movies follow a drag and costs about 60 to 170 MB of extra memory per open movie, or several hundred MB for 4K.
-
-- **Play.** The worker requests changed frames together, then slices the time plots. If a previous frame is still decoding, the worker waits for the requested frame before advancing playback. The render thread presents each complete group and samples the wall clock again. Slow decodes can skip display times without accumulating a queue. The window holds still until the cursor gets to its usual place, between 20 and 80% of the width, and then moves along until the end of the data.
-- **Scrub.** The plots move immediately, keeping loaded samples at their true times. A newer seek stops the worker from waiting for frames, and from reducing a window more than twice as long as the new one. Completed results still appear as you drag. Outside playback the signals of a seek never wait for a frame, and the first window appears before the movies open.
-- **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`.
-- **Errors.** A source that cannot be read shows the reason in its own view, and its name in any other view that it overlays. If its own view is hidden, bring it back from the [session rows](#the-session) to read the reason. Everything else goes on, including playback. The message stays until the source works again. The next seek or pause tries it once more. Playback does so after a second, or after ten times as long as the failed attempt took if that is longer. A movie that is damaged or has the wrong number of frames is not opened again, so correct it and open a new viewer. viz logs the first failure of a source and stays quiet until it works, while asyncvideo prints each frame that fails. An unexpected error while drawing appears at the top of the window until the next seek, and may pause playback.
-- **Loop.** Playback that reaches the end of the loop returns to its start. The window holds still around a loop that is all in view and else goes back with the cursor. **←** and **→** move a loop around the selected interval along. Any other seek past that end leaves the loop set, and playback from there runs on to the end of the data. Playing from the end of the data starts over at the loop, or at the start without one.
-- **Rest.** fastplotlib redraws an ImGui figure on every tick. After one second with no input, playback or pending read, the figure drops from 60 to 20 frames per second. Any input restores the full rate, so the first frame after a rest can be up to 50 ms late. While the window is covered or the display sleeps, playback goes on without drawing.
-- **Close.** The worker releases every reader after any in-flight work exits. No decode or process join runs on the render thread.
-
-Videos with a limited range, such as those of IBL and DLC, use native YUV planes. The full-range head-direction video uses RGB conversion on the worker because fastplotlib 0.7 assumes limited range for YUV. See [recording preparation and timing](https://github.com/8Nero/viz/blob/main/tests/data/README.md#timing-and-provenance) for the video conversions and frame clocks.
-
-## Testing
-
-Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run a subset, append the test paths to that command.
-
-| Tests | Requirements |
-|---|---|
-| `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_docs.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_row_order.py tests/test_scales.py tests/test_structure.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps, decoding, the API reference and the folders. |
-| `tests/test_examples.py` | Offscreen WGPU adapter. An [example](examples.md) with a recording skips until you have run it once. |
-| `tests/test_gallery.py` | Offscreen WGPU adapter and [local recordings](https://github.com/8Nero/viz/blob/main/tests/data/README.md). Missing sessions skip individually. |
-| All other tests | Offscreen WGPU adapter and synthetic inputs. |
-
-The [offscreen fixture](https://github.com/8Nero/viz/blob/main/tests/conftest.py) selects the backend before fastplotlib loads and fails on logged drawing or input errors. Use [`open_viewer` and `draw`](https://github.com/8Nero/viz/blob/main/tests/_offscreen.py) to close figures reliably and wait for the requested window. `viewer.figure.canvas.draw()` includes ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
-
-`uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
-
-For a desktop check, run `uv run --locked examples/quickstart.py`. Click the name **units** and rest the pointer on a few color maps. Drag a number and the border of the inspector. Drag **crossings** by its name above the raster and **speed** onto the raster. Open the session with **D**, click in its rows and drag the ruler. Check that pointing at a row shows its name and scale, that a sideways swipe moves the window with your fingers, and that the time under the pointer stays fixed during zoom. Hide a view with **×** and bring it back from its row in the session. Copy a selected unit with **Cmd C** and paste it into an editor. With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.
