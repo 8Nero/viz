@@ -4,7 +4,7 @@ Start with [local setup](https://github.com/8Nero/viz/blob/main/README.md#run-lo
 
 ## Show a session
 
-Pass a mapping of unique names to objects on the same session clock. All times are in seconds. This example assumes that `lfp`, `units`, `epochs` and `frame_times` come from one session.
+Pass a dictionary of unique names and [Pynapple](https://pynapple.org) objects on the same session clock. Give an array its timestamps to make it one: `nap.Tsd(t=times, d=values)`, or `nap.TsdFrame` for several channels. All times are in seconds. This example assumes that `lfp`, `units`, `epochs` and `frame_times` come from one session.
 
 ```python
 import viz
@@ -23,7 +23,7 @@ if __name__ == "__main__":
 - **Inputs.** Any subset works, including a single `IntervalSet` or several cameras. An NWB file works directly with `viz.show(nap.load_file(path))` if viz can draw every object in it. Samples must be real numbers. Pass `np.abs(...)` of a complex wavelet or Hilbert transform to see its magnitude.
 - **Window.** `center` is the middle of the window, where the cursor opens, and `span` is its length. The default window covers the first 10 s, or the whole recording if that is shorter.
 - **Videos.** Pair each local movie with one finite timestamp per frame, sorted in presentation order. An array works, and so does a `Ts` or `Tsd` with these timestamps. Keep the original recording clock for both video and Pynapple data.
-- **Units.** Labels describe the stored values without converting them. `units` takes precedence over an unambiguous `unit` or `units` field on a frame. Unknown units are `a.u.`
+- **Units of measure.** `units` names the units of the stored values and converts nothing. Without it, the metadata field `unit` or `units` of a frame counts if all columns have the same one. Unknown units are `a.u.`
 - **Theme.** The default is `"dark"`. Pass `theme="light"`, or assign `viewer.theme` to change it live.
 - **Scripts and notebooks.** In a script, use a main guard, because videos start worker processes, and call `viz.run()` once. In a notebook, end the cell with the viewer and omit `viz.run()`. Click a plot before scrolling or pressing keys.
 
@@ -73,7 +73,7 @@ list(subject)            # ["01", "02"]
 viz.show(subject["02"])  # read now, then kept
 ```
 
-The `viz` command does the same from any folder of a project. `uv tool install --editable .` in this repository puts it on your path, and `uv run --locked viz` runs it from here.
+The `viz` command does the same from any folder of a project. It comes with viz, in the environment where you installed it. In a copy of the repository, `uv run --locked viz` runs it and `uv tool install --editable .` puts it on your path.
 
 ```sh
 viz                          # list the subjects
@@ -104,14 +104,14 @@ my_project/
 - **Names.** A file is called what its name says beyond the subject, the session and `data-`. These are `camera-top` and `probe-A_units`. Objects in an NWB file keep their own names. If files in two folders have the same name, in one tree or across both, each gets its folder in front, such as `ephys/events`.
 - **Videos.** A movie needs `_data-times`, `_data-poses` or both beside its own name, in either tree. [Poses](#video-pose-overlays) are in image pixels with one row per frame.
 - **What is left out.** One warning lists files that cannot be read or drawn, with the reason. Files of other kinds are passed over. Pynapple before 0.12 saved text in a way that can run code when it is read. Pass `allow_pickle=True` or `--allow-pickle` for such files if you trust them.
-- **Units.** Those with `nearest_channel`, a column of the recording, or with the fields of a [shared probe](#shared-probes) are linked to the probe in their name, or to the only one. They come as a `viz.Raster`, and `session["probe-A_units"].data` is the `TsGroup`.
+- **Units.** The probes come with the LFP of joined sessions below. Units with `nearest_channel`, a column of the recording, or with the fields of a [shared probe](#shared-probes) are linked to the probe in their name, or to the only one. They then come as a `viz.Raster`, and `session["probe-A_units"].data` is the `TsGroup`.
 
-**LFP of joined sessions.** A recording that joins several sessions stays in one place, in any folder of the subject that is not a session. viz takes out the part of the session without reading the rest, and calls it `probe-A_lfp`. It opens as an image in raw counts. `viz.Traces(session["probe-A_lfp"])` draws lines instead and keeps the probe.
+**LFP of joined sessions.** A recording that joins several sessions stays in one place, such as `joined/ProbeA`. This is a folder with the name of the probe, in any folder of the subject that is not a session. viz takes out the part of the session without reading the rest, and calls it `probe-A_lfp`. It opens as an image in raw counts. `viz.Traces(session["probe-A_lfp"])` draws lines instead and keeps the probe.
 
 | File | Holds |
 |---|---|
 | `eeg.dat` | Samples by channels as `int16`, without a header |
-| `probe.json` | One probe as [ProbeInterface](https://probeinterface.readthedocs.io/) writes it. SpikeInterface saves it with a recording as `probe.json`, or `probegroup.json` since 0.105. |
+| `probe.json` | One probe as [ProbeInterface](https://probeinterface.readthedocs.io/) writes it. SpikeInterface saves it with a recording. Since 0.105 it calls the file `probegroup.json`, so copy that one to `probe.json`. |
 | `sync_map.npy` | Two columns with the same moments in seconds, on the clock of the probe since the first sample and on the clock of the ADC |
 | `sessions.csv` | A row per session, with the columns below |
 
@@ -145,11 +145,15 @@ Each input has a view with its name at the top left. The strong line through the
 | Drag a border | Resize the views on both sides. |
 | Corner tools | Fill the window with the view under the pointer, or close it with **×**. A narrow view has only the **×**. |
 
-Within 6 pixels, a click takes the cursor exactly to an event, a spike of the pointed unit or the end of an interval. On a [path](#paths) it goes to the time of the nearest sample. The spikes of a selected unit in view also lie on every path.
+Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the unit under the pointer, or to the start or end of the interval under the pointer. On a [path](#paths) it goes to the time of the nearest sample.
 
 **Ruler.** Drag it to move the cursor in a window that holds still. Click the yellow time to type an exact one, then press Enter. If the cursor is out of view, its time waits at that edge with an arrow, and a click goes there.
 
-**Bar.** From left to right it has play, the previous and the next step with what **←** and **→** step through, the [session](#the-session), the playback speed, the session rows and [Find](#find). A click on the session goes to that time. The box is the window. Drag it to move the window together with the cursor. Each click on the speed takes the next one of 0.25×, 0.5×, 1×, 2× and 4×. While a loop is on, its icon turns it off.
+**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, the [session](#the-session), the playback speed, an arrow for the session rows and [Find](#find).
+
+- **Session.** The box is the window. Drag it to move the window together with the cursor. A click goes to that time, or to the event or interval of a pinned row under the pointer.
+- **Speed.** Each click takes the next one of 0.25×, 0.5×, 1×, 2× and 4×.
+- **Loop.** While a loop is on, its icon turns it off.
 
 ### Keys
 
@@ -173,16 +177,19 @@ Within 6 pixels, a click takes the cursor exactly to an event, a spike of the po
 
 Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever its layout. Hold an arrow, `+` or `-` to repeat it. In an open menu or list the arrows and Enter move and choose.
 
-**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For a trace, an image, a path or a measured time they move the cursor and the window by a quarter window. The selection goes along, and so does a loop around a selected interval.
+**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. The selection goes along, and so does a loop around a selected interval.
 
-**Backspace** undoes Home, End, a reset, a typed time, a framed interval, a move in the session and a click on an event or interval in the inspector. It pauses and brings back the cursor, the window and the loop, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is.
+**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, a reset, a typed time, a framed interval, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
 
 ### Playback
 
-- **Window.** It holds still until the cursor gets to its usual place, between 20 and 80% of the width, and then moves along until the end of the data.
-- **Loop.** Playback returns to the start of the loop at its end. The window holds still around a loop that is all in view and else goes back with the cursor. **←** and **→** move a loop around the selected interval along. Any other seek past the end of the loop leaves it set, and playback from there runs on to the end of the data. Playing from the end of the data starts over at the loop, or at the start without one.
-- **Videos.** Each shows the last frame at or before the cursor, and nothing outside of its first and last timestamps. Playback skips frames that take too long to decode. While you drag, the previous frame stays until the next one is ready.
-- **Errors.** A source that cannot be read shows the reason in its own view, and its name in any other view that it overlays. If its own view is hidden, bring it back from the [session rows](#the-session) to read the reason. Everything else goes on, including playback. The message stays until the source works again, which the next seek or pause tries. A movie that is damaged or has the wrong number of frames is not opened again, so correct it and open a new viewer. An unexpected error while drawing appears at the top of the window until the next seek, and may pause playback.
+- **Window.** The window holds still until the cursor gets to its usual place. This is where you last put it, kept between 20 and 80% of the width. Then the window moves along until the end of the data.
+- **Loop.** At the end of the loop, playback goes back to its start. The window holds still if all of the loop is in view, and else goes back with the cursor. **←** and **→** take a loop around the selected interval along.
+- **Past the loop.** If you go past its end in any other way, the loop stays set, and playback runs on to the end of the data. From there **Space** starts over at the loop, or at the start of the data without one.
+- **Videos.** Each shows the last frame at or before the cursor. Before its first and after its last timestamp it says **Outside recording**. Playback skips frames that take too long to decode. While you drag, the previous frame stays until the next one is ready.
+- **Errors.** If an input cannot be read, its own view tells why. A view that it lies on top of tells only its name and the kind of error. If its own view is hidden, bring it back from the [session rows](#the-session) to read the reason. Everything else goes on, including playback.
+- **Reading again.** The next seek or pause tries the input again, and so does playback after a second or more. The message stays until a read works. A movie that is damaged or has the wrong number of frames is not opened again, so correct it and open a new viewer.
+- **Errors while drawing** appear at the top of the window until the next seek, and can pause playback.
 
 ### The session
 
@@ -205,12 +212,12 @@ The inspector at the right edge tells what a view is, how it looks and what its 
 
 Every inspector has the same order, with a line between two parts:
 
-1. **What is shown:** the way to draw it, its range, order, labels and filters.
-2. **How it looks:** colors, sizes and names.
+1. **What is shown:** the way to draw it, the range of traces, order, labels and filters.
+2. **How it looks:** colors, the range of an image, sizes and names.
 3. **Other views:** what lies on top, the probe, the shades and the timeline.
 4. **Rows:** a table of all rows, then the fields of the selected one.
 
-Rest the pointer on the line below the name for the time that the data covers. Every setting starts automatic and says **auto** faintly. Sizes and the range of traces go on fitting the plot until you change them.
+Rest the pointer on the line below the name for the time that the data covers. Every setting starts automatic. Sizes then say **auto**, and most others show what viz chose. Sizes and the range of traces go on fitting the plot until you change them.
 
 | Control | Use |
 |---|---|
@@ -226,8 +233,8 @@ Rest the pointer on the line below the name for the time that the data covers. E
 
 - Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the count, such as **6 of 41**, to search and tick others. Fields that hold an array, such as a waveform, are drawn for the selected row.
 - **now** is the value at the cursor. For intervals and events viz adds their times and lengths.
-- Click a column head, or a field of the selected row, to sort by it, again to turn the order around and once more for the original order. The rows of the plot follow.
-- Tables of more than 12 columns, units or body parts have a search field. It finds a row by its name, or by a text in one of the fields on show, such as `CA1` or `layer 5`. The eye beside it leaves only the rows that were found in the plot.
+- Click a column head, or a field of the selected row, to sort by it. A second click turns the order around, and a third brings back the original one. Channels and units in the plot follow.
+- Tables of more than 12 columns, units or body parts have a search field. It finds a row by its name, or by a text in one of the fields on show, such as `CA1` or `layer 5`. The eye beside it hides all other rows in the plot, and a second click brings them back.
 - Click a row to select it. An interval or event also moves the cursor to its start.
 
 ```python
@@ -241,15 +248,15 @@ viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the
 **/** opens one list over the plots. With nothing typed it has all keys, the actions without a key and what the pointer does. Type to search, then take a line with Enter or a click. **Esc** or a click beside the list closes it.
 
 - **A name** finds a view, also a hidden one, and opens it with its inspector.
-- **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Digits stand for the number of a row, unless a label has them after the word before, as in `layer 5`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. The list has 40 rows at most and tells how many more there are.
-- **A number** goes to that time in seconds.
-- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, [guides](#guides), the kept contacts of a probe, a pin for each input, and the resets of time, of the layout, and of sizes, ranges and colors.
+- **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. The list has 40 rows at most and tells how many more there are.
+- **A number** goes to that time in seconds. It also finds rows by their name, but no label such as `CA1`. After a word it finds a label with both, such as `layer 5`.
+- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, [guides](#guides), the kept contacts of a probe, and the resets of time, of the layout, and of sizes, ranges and colors. The pins of the inputs appear once you type `pin`.
 
 ### Copy as Python
 
 **Cmd C** copies the selected data, such as `session["units"][12]`, `session["lfp"].loc[40]`, `session["laps"][3]` or `nap.IntervalSet(3.2, 4.1)` for a measured time. With nothing selected it is the `viewer.seek` that goes to the cursor. **Copy as Python** in the menu of a name copies what is selected there, or else the whole input.
 
-**Copy the layout and look as Python** in [Find](#find) writes one call for each thing that differs from what `viz.show(session)` does by itself. Run it on a viewer of the same session, units and probes to get the same picture. `viewer.code()` returns this text and `viewer.code(selection=True)` the other one.
+**Copy the layout and look as Python** in [Find](#find) writes one call for each thing that differs from what `viz.show(session)` does by itself. Run it on a viewer of the same session, units and probes to get the same picture. `viewer.code()` returns this text, and `viewer.code(selection=True)` returns what **Cmd C** copies.
 
 [Settings beside the data](#settings-beside-the-data) belong to the session, so the code has only what was changed since, and the data of such an input is `session["units"].data`.
 
@@ -296,7 +303,7 @@ The view under the pointer always shows its row names and scale. Guides keep the
 - **Scale bars** give traces with a shared range an amplitude bar, and rows on a scale their ticks. The [examples](examples.md) start in this mode.
 - **Boxed axes** frame each time plot and path. A single trace has numeric ticks, a stack has the ID of each channel, and the ticks of a path follow its zoom.
 
-Pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`.
+Type `guides` in [Find](#find) to switch them. In Python, pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`.
 
 ![A boxed path beside time plots with aligned ticks, with one speed sample read under the pointer](images/guides.png)
 
@@ -337,7 +344,7 @@ The first interval set also shades the other time plots faintly behind their dat
 
 ## Shared probes
 
-Use one `viz.Probe` for all views on the same physical probe. Supply recorded contact IDs, their positions in µm and the ID of each shank. Each row of `xy_um` is an (x, y) pair. Higher y appears toward the top. Omit `shank_ids` for a single shank. If some shanks have no contacts, pass the IDs of all of them in their order, such as `shanks=range(4)`, to see those as well.
+Use one `viz.Probe` for all views on the same physical probe. Give each recorded contact an ID, a position in µm and the ID of its shank. Each row of `xy_um` is an (x, y) pair. Higher y appears toward the top. Omit `shank_ids` for a single shank. If some shanks have no contacts, pass the IDs of all of them in their order, such as `shanks=range(4)`, to see those as well.
 
 ```python
 probe = viz.Probe("Probe A", contact_ids=ids, positions=xy_um, shank_ids=shanks)
@@ -400,7 +407,7 @@ viewer.set_color("units")                                  # viz decides again
 | Pose of a video | `"each"` | |
 | Probe | The colors of its rows, else `"y_um"` | `"shank"`, `"x_um"` or `"y_um"` |
 
-- Without `cmap`, the values decide: separate colors for labels, coolwarm for values around zero, inferno for probabilities, viridis for other numbers and a cyclic map for angles. An input is an angle if its unit is `rad` or `deg`, and a metadata field if its name says so, such as `preferred_direction` or `phase_deg`. The colors of an angle span one turn unless you pass `limits`.
+- Without `cmap`, the values decide: separate colors for labels, coolwarm for values around zero, inferno for probabilities, viridis for other numbers and a cyclic map for angles. An input with the unit `rad` or `deg` is an angle. So is a metadata field whose name says so, such as `preferred_direction` or `phase_deg`. The colors of an angle span one turn unless you pass `limits`.
 - `cmap` takes a name such as `"viridis"`, `"viridis_r"` or `"colorbrewer:set2"`, a list of colors or a `cmap.Colormap`. `"viz"` holds the label colors of the theme, and `"probe1"` to `"probe4"` the shades for the shanks of a [probe](#shared-probes).
 - `limits` are the values at the ends of the map. Values beyond them take the color at the end, and a cyclic map starts over there. Without limits a field spans all of its values, or for lengths all but the longest 3%. An image or a line colored by its values spans the first window that has any.
 - Fields with the same labels give them the same colors in every input, until you choose others for one of them. A field whose labels are all [states](#probabilities) has the colors of these states.
@@ -428,7 +435,7 @@ viewer.set_marks("camera", brightness=1.4)
 - **Shared** compares amplitudes across the channels of a stack. **Per row** fits each channel separately and offers a common **Gain**. With a lock, a column you add later fits once and then holds too.
 - **Alt + scroll** over the plot changes the amplitude of either kind and of a single trace. At a high gain a peak can extend into a neighboring row.
 - **Sort** keeps equal keys in source order and puts missing entries last. Each row keeps its color when it moves.
-- The ruler beside **Sort** places the units of a raster at the value of the field that sorts them, such as a preferred direction or a depth. The arrow turns the scale around. Units without a value stay below the scale. An image with numbers as columns has **Rows** instead, **In order** or **On a scale**.
+- **On a scale.** Once a number sorts the units of a raster, such as a depth or a preferred direction, a ruler icon appears beside **Sort**. Click it to place each unit at its value. The arrow turns the scale around. Units without a value stay below the scale. An image with numbers as columns has **Rows** instead, **In order** or **On a scale**.
 
 ```python
 viewer.set_scale("skeleton", "independent")  # each row for itself
@@ -454,10 +461,13 @@ viewer.set_heatmap("Image")
 viewer.set_columns("Traces", frame.columns[:5])
 ```
 
-- **Columns.** The eyes in the table hide columns when the rows get too small. In Python, pass original labels to `viewer.set_columns(name, columns)`. The first label goes at the top. Restore all columns with `viewer.set_columns(name)`. The table tells duplicate labels apart by position. Python selections require unambiguous labels.
-- **Cells** center on regular timestamps, meet halfway between neighbors and stop at support boundaries. A clock counts as regular when more than half of the time steps in and around the window are within half a step of their median, not counting repeated timestamps, and a longer step leaves a gap. When samples are closer than a pixel or timestamps are irregular, each pixel-width bin covers a fixed interval of session time. The first and last bins use only samples inside the window. Duplicate timestamps contribute separately. Empty bins and channels with no finite values in a bin reveal the background. Zero has a color.
+- **Columns.** If the rows get too small, hide columns with the eyes in the table. In Python, pass original labels to `viewer.set_columns(name, columns)`. The first label goes at the top. Restore all columns with `viewer.set_columns(name)`. The table tells duplicate labels apart by position. Python selections require unambiguous labels.
+- **Cells.** On a regular clock each sample has a cell around its time. Neighbors meet halfway. A cell stops at the end of the time support, and a step longer than usual leaves a gap.
+- **Bins.** If samples are closer together than pixels, or their clock is irregular, the image has bins as wide as a pixel, at fixed places in session time. The first and last bins use only samples inside the window. Samples with the same timestamp all count.
+- **A regular clock** has more than half of its steps in and around the window within half a step of their median. Repeated timestamps do not count.
+- **Missing values.** An empty bin shows the background, and so does a channel without a finite value in it. Zero has a color.
 - **Mean** averages finite samples per channel in each bin. Choose **RMS** or pass `statistic="rms"` for the root mean square when opposite signs would cancel. A single sample then shows its magnitude.
-- **Range.** The first finite window sets one range for all rows. It holds during playback, seeks and changes of the map. Drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors) for a fixed one. Mean and RMS keep separate ranges. `viewer.refit(name)` and a reset fit the visible values again.
+- **Range.** The first window with finite values sets one range for all rows. It holds during playback, seeks and changes of the map. **Fit to the data** in the menu of the name, `viewer.refit(name)` and a reset fit the visible values again. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
 
 ### Probabilities
 
@@ -495,6 +505,7 @@ viewer.set_color("Path", by="speed")
 - **Columns** are drawn with y increasing upwards. For a path that looks like the movie, whose y increases downwards, pass the picture's height minus y. Integer labels work too, such as `x=0, y=1` for default columns.
 - **Trail** uses the visible window by default. Set `trail` to a positive duration in seconds for a trailing path, or to zero for just the point. The path joins original sample pairs in time order and breaks at support gaps or nonfinite coordinates.
 - **Current point** uses the last finite pair at or before the cursor in the same support interval. It can precede the displayed path. If there is no such pair, the dot disappears.
+- **Spikes.** Select a unit in a raster, and its spikes in the window lie on every path, in the color of the unit.
 - **Behind** adds a faint cloud from the whole recording, from what is in view now or from an interval set. In Python pass any `IntervalSet` as `reference`. Use a shorter epoch for a large recording. The default skips the cloud.
 - **Equal scale on both axes** suits positions. Turn it off or pass `equal_aspect=False` for columns in different units.
 - **Zoom.** The picture holds its place during playback and seeks. A double-click, **Fit to the data** or `viewer.refit(name)` fits the path and its reference at the current time. Without a reference it fits the path of the whole visible window, however short the trail is.

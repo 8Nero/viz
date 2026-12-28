@@ -1,6 +1,6 @@
 # viz
 
-Explore Pynapple signals, events, intervals and timestamped videos in one fastplotlib Figure. All time plots follow one cursor in seconds.
+Explore [Pynapple](https://pynapple.org) signals, events, intervals and timestamped videos in one [fastplotlib](https://www.fastplotlib.org) Figure. All time plots follow one cursor in seconds.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/images/viewer-light.png">
