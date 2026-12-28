@@ -365,6 +365,7 @@ class TraceLayer(Layer):
         data = self.data
         if self.span is None:
             self.graphic.visible = self.samples.visible = False
+            self._colored = None  # the rows can change places before the next samples
             return
         scale = self.scale
         rows = self.panel.rows.loaded if self.panel is self.owner else self.order
