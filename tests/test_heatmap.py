@@ -317,6 +317,23 @@ def test_the_line_over_an_image_is_read_together_with_the_cell():
         assert pixel.tolist() == rgb(v.palette.accent)  # the dot, beside the cursor
 
 
+def test_a_line_over_an_image_has_the_unit_of_the_rows_and_not_of_their_values():
+    t = np.arange(0, 20, 0.05)
+    objects = {
+        "decoded": decoder(np.arange(5, 360, 10.0)),
+        "power": nap.TsdFrame(t=t, d=np.ones((400, 20)), columns=np.arange(10.0, 210, 10)),
+        "line": nap.Tsd(t=t, d=18 * t),
+    }
+    units = {"decoded": "deg", "power": "µV²"}
+    with open_viewer(objects, center=6, span=4, units=units) as v:
+        v.set_heatmap("power", scale=True)
+        for name in units:
+            v.add_layer(name, source="line")
+        draw(v)
+        assert told(v, "decoded").endswith("line  108.0 deg")
+        assert told(v, "power").endswith("line  108.0 a.u.")
+
+
 def test_image_edits_leave_unrelated_plots_alone(frame):
     signal = nap.Tsd(t=[0, 7], d=[0, 1])
     objects = {"image": frame, "signal": signal, "epochs": nap.IntervalSet(1, 6)}
