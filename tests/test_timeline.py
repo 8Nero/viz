@@ -222,6 +222,17 @@ def test_a_drag_in_the_bar_moves_the_window_and_keeps_the_place_of_the_cursor(se
         assert (t - v.center) / v.span == pytest.approx(before[0], abs=0.01)
 
 
+def test_the_frame_in_the_bar_ends_where_the_window_does(session):
+    bar = session.controls.timeline
+    left, right = bar.left - 2, bar.left + bar.width + 2  # as far as it reaches past the session
+    for start, stop in ((-10, 50), (20, 45), (50, 110), (-10, 110)):
+        session._clock.move((start + stop) / 2, stop - start)
+        draw(session)
+        low = left if start < 0 else bar._x(start)
+        high = right if stop > 100 else bar._x(stop)
+        assert bar._window_edges() == (round(low), round(high))
+
+
 def test_pins_choose_what_the_bar_shows_and_a_fourth_takes_the_oldest_place(session, widgets):
     v = session
     assert v.controls.timeline.pins == ("laps",)
