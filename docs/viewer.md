@@ -29,13 +29,15 @@ if __name__ == "__main__":
 
 ### Settings beside the data
 
-An input can bring its settings along. Any other object is drawn as viz chooses.
+An input can bring its settings along. Any other object is drawn as viz chooses. The `probe` of this example is a [`viz.Probe`](#shared-probes) with the contacts of the recording.
 
 ```python
 session = {
     "position": viz.Path(position, "x", "y", unit="cm", trail=4, color_by="speed"),
     "speed": viz.Traces(speed, unit="cm/s"),
-    "LFP": viz.Traces(lfp, unit="µV", probe=probe, sort_by="y_um", color_by="shank"),
+    "LFP": viz.Traces(
+        lfp, unit="µV", probe=probe, sort_by="y_um", descending=True, color_by="shank"
+    ),
     "units": viz.Raster(units, probe=probe, color_by="region", cmap="tol:bright"),
     "trials": viz.Intervals(trials, label_by="choice"),
     "licks": licks,
@@ -104,7 +106,7 @@ my_project/
 - **Names.** A file is called what its name says beyond the subject, the session and `data-`. These are `camera-top` and `probe-A_units`. Objects in an NWB file keep their own names. If files in two folders have the same name, in one tree or across both, each gets its folder in front, such as `ephys/events`.
 - **Videos.** A movie needs `_data-times`, `_data-poses` or both beside its own name, in either tree. [Poses](#video-pose-overlays) are in image pixels with one row per frame.
 - **What is left out.** One warning lists files that cannot be read or drawn, with the reason. Files of other kinds are passed over. Pynapple before 0.12 saved text in a way that can run code when it is read. Pass `allow_pickle=True` or `--allow-pickle` for such files if you trust them.
-- **Units.** The probes come with the LFP of joined sessions below. Units with `nearest_channel`, a column of the recording, or with the fields of a [shared probe](#shared-probes) are linked to the probe in their name, or to the only one. They then come as a `viz.Raster`, and `session["probe-A_units"].data` is the `TsGroup`.
+- **Units.** The probes come with the LFP of joined sessions below. A unit finds its contact by the metadata field `nearest_channel`, the number of its channel in `eeg.dat` counted from 0, or by the fields of a [shared probe](#shared-probes). Such units are linked to the probe in their name, or to the only one. They come as a `viz.Raster`, and `session["probe-A_units"].data` is the `TsGroup`.
 
 **LFP of joined sessions.** A recording that joins several sessions stays in one place, such as `joined/ProbeA`. This is a folder with the name of the probe, in any folder of the subject that is not a session. viz takes out the part of the session without reading the rest, and calls it `probe-A_lfp`. It opens as an image in raw counts. `viz.Traces(session["probe-A_lfp"])` draws lines instead and keeps the probe.
 
@@ -187,7 +189,7 @@ Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever
 - **Loop.** At the end of the loop, playback goes back to its start. The window holds still if all of the loop is in view, and else goes back with the cursor. **←** and **→** take a loop around the selected interval along.
 - **Past the loop.** If you go past its end in any other way, the loop stays set, and playback runs on to the end of the data. From there **Space** starts over at the loop, or at the start of the data without one.
 - **Videos.** Each shows the last frame at or before the cursor. Before its first and after its last timestamp it says **Outside recording**. Playback skips frames that take too long to decode. While you drag, the previous frame stays until the next one is ready.
-- **Errors.** If an input cannot be read, its own view tells why. A view that it lies on top of tells only its name and the kind of error. If its own view is hidden, bring it back from the [session rows](#the-session) to read the reason. Everything else goes on, including playback.
+- **Errors.** If an input cannot be read, its own view tells why. Where it lies on top of another view, that one tells only the name of the input and the kind of error. If its own view is hidden, bring it back from the [session rows](#the-session) to read the reason. Everything else goes on, including playback.
 - **Reading again.** The next seek or pause tries the input again, and so does playback after a second or more. The message stays until a read works. A movie that is damaged or has the wrong number of frames is not opened again, so correct it and open a new viewer.
 - **Errors while drawing** appear at the top of the window until the next seek, and can pause playback.
 
@@ -566,11 +568,10 @@ Open the inspector of the video to switch **Points** and **Links** independently
 
 ## Python API
 
-This script starts playback at the first trial and loops it at half speed.
+This script starts playback at the first trial and loops it at half speed. Here `trials` is the `IntervalSet` that the session shows.
 
 ```python
 viewer = viz.show(session, center=19, span=14)
-trials = session["trials"]
 viewer.loop = trials.start[0], trials.end[0]
 viewer.seek(trials.start[0])
 viewer.play(speed=0.5)
