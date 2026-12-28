@@ -14,6 +14,7 @@ from viz.style.scales import (
     number,
     ticks,
     visible_time,
+    within,
 )
 
 
@@ -102,6 +103,19 @@ def test_visible_time_takes_three_digits(span, text):
 )
 def test_readouts_keep_the_digits_of_a_value(value, text):
     assert number(value) == text
+
+
+@pytest.mark.parametrize(
+    "middle, span", [(0, 2e-5), (-0.065, 8e-5), (1.5, 2e-6), (100, 3), (5e8, 2e7)]
+)
+def test_values_a_hundredth_of_their_range_apart_have_different_texts(middle, span):
+    values = middle + span * np.linspace(-0.5, 0.5, 101)
+    assert len({within(value, span) for value in values}) == 101
+
+
+def test_a_text_leaves_out_digits_that_are_only_rounding():
+    assert within(0.1 + 0.2, 1e-16) == "0.3" and within(-0.0, 1e-6) == "0"
+    assert within(1.5, -np.inf) == "1.5"  # nothing of its row is in view
 
 
 def test_single_trace_centers_on_its_values_and_keeps_limits_across_gaps():

@@ -9,9 +9,14 @@ import numpy as np
 TURNS = {"rad": math.tau, "radians": math.tau, "deg": 360.0, "degrees": 360.0, "°": 360.0}
 
 
+def _order(value):
+    """The power of ten that a number begins with, or 0 for zero and what is not finite."""
+    return math.floor(math.log10(abs(value))) if value and math.isfinite(value) else 0
+
+
 def nice_distance(limit):
     """Largest multiple of a power of ten that fits, using factors of 1, 2 or 5."""
-    base = 10.0 ** math.floor(math.log10(limit))
+    base = 10.0 ** _order(limit)
     return max(k * base for k in (1, 2, 5) if k * base <= limit * (1 + 1e-12))
 
 
@@ -32,16 +37,13 @@ def ticks(center, span, pixels, separation):
     step = tick_step(span, pixels, separation)
     first = math.ceil((center - span / 2) / step)
     last = math.floor((center + span / 2) / step)
-    digits = max(0, -math.floor(math.log10(step)))
+    digits = max(0, -_order(step))
     for i in range(first, last + 1):
         value = i * step
         offset = (0.5 + (value - center) / span) * pixels
         label = f"{value:.{digits}f}"
         if len(label) > 12 and value:
-            precision = max(
-                0, math.floor(math.log10(abs(value))) - math.floor(math.log10(step))
-            )
-            shorter = f"{value:.{precision}e}"
+            shorter = f"{value:.{max(0, _order(value) - _order(step))}e}"
             if len(shorter) < len(label):
                 label = shorter
         yield offset, label
@@ -158,9 +160,11 @@ def within(value, span):
     """A value with the decimals that tell hundredths of a span apart."""
     if span == 0:
         return number(value)
-    if not 1e-4 <= span < 1e7:
-        return f"{value:.3g}"
-    return f"{value:z.{max(0, 2 - math.floor(math.log10(span)))}f}"
+    if 1e-4 <= span < 1e7:
+        return f"{value:z.{max(0, 2 - _order(span))}f}"
+    # Three digits, and more for one that is much larger than the span, such as a membrane
+    # potential in volts, but none that only show how a computer rounds.
+    return f"{value:z.{min(12, 3 + max(0, _order(value) - _order(span)))}g}"
 
 
 def short_names(labels):
@@ -182,7 +186,7 @@ def decimals(resolution):
 
 def lasting(seconds):
     """How long an interval is, with two decimals or as many as leave a short one two digits."""
-    digits = max(2, 1 - math.floor(math.log10(seconds))) if seconds > 0 else 2
+    digits = max(2, 1 - _order(seconds))
     return f"{seconds:.{digits}f} s"
 
 
