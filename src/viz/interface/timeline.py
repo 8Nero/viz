@@ -534,9 +534,13 @@ class Timeline:
         if stamps.kind == "events":
             row, count = view.picked, self._columns
             counts, _ = stamps.columns(count, row)
-            here = min(count - 1, int((t - self.start) / self.length * count))
+            # The first pixel of a column must not be rounded to the one before.
+            here = min(count - 1, int((t - self.start) / self.length * count + 1e-4))
             unit = "" if row is None else f"unit {view.row_name(row)}  "
-            return f"{unit}{grouped(round(counts[here] * count / self.length))} spikes/s"
+            rate = counts[here] * count / self.length
+            # In whole numbers a slow unit would have a rate of 0 at its spikes.
+            rate = grouped(round(rate)) if rate >= 1 else f"{rate:.1g}"
+            return f"{unit}{rate} spikes/s"
         if name in self.viewer.cameras:
             return f"frame {grouped(view.video.index_at(t))}"
         return None
