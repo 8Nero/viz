@@ -614,6 +614,36 @@ def test_a_reset_also_brings_back_the_look_that_took_what_lay_on_top():
         assert place.state is None and place.layers["laps"].graphic.visible
 
 
+@pytest.mark.parametrize("change", ["rows", "columns", "traces"])
+def test_a_reset_works_without_the_scale_that_a_line_needs(change):
+    t, angles = np.arange(20) / 10, [0, 90, 180, 270]
+    shares = nap.TsdFrame(t, np.full((20, 4), 0.25), columns=angles)
+    objects = {
+        "decoded": viz.Image(shares, scale=True),
+        "heading": nap.Tsd(t, 100 * t),
+        "speed": nap.Tsd(t, t),
+    }
+    with open_viewer(objects, layout=["decoded + heading", "speed"]) as v:
+        decoded = v.views["decoded"]
+        if change == "rows":
+            v.set_heatmap("decoded", scale=False)
+        else:
+            v.set_columns("decoded", [0, 90, 270])  # no even steps
+        if change == "traces":
+            v.set_traces("decoded")
+        v.hide("speed")
+        v.reset_layout()
+        draw(v)
+        assert v.placed.views.keys() == {"decoded", "speed"}
+        assert list(decoded.layers) == ["decoded"]
+        # A later reset finds room for the line again.
+        v.set_heatmap("decoded", columns=angles, scale=True)
+        v.reset_layout()
+        assert list(decoded.layers) == ["decoded", "heading"]
+        with pytest.raises(ValueError, match="decoded cannot lie on top of speed"):
+            v.set_layout(["speed + decoded"])
+
+
 @pytest.mark.parametrize("layout", [None, ["speed", "place"], ["place:traces"]])
 def test_a_path_gives_up_the_layers_of_its_traces_for_another_layout(layout):
     t = np.arange(20) / 10
