@@ -444,6 +444,20 @@ def test_a_path_takes_its_colors_from_the_time_or_from_a_slower_trace(spiral, wi
         assert state.graphic.visible and (colors(state) == rgba([v.palette.trace])).all()
 
 
+def test_a_choice_that_is_taken_back_at_once_leaves_no_path_in_old_colors(spiral):
+    objects = {"one": spiral, "same": spiral, "speed": nap.Tsd(t=spiral.t, d=spiral.t)}
+    with open_viewer(objects, center=50, span=16) as v:
+        for name in "one", "same":
+            v.set_state_space(name, "x", "y")
+        v.set_color("one", by="time")
+        draw(v)
+        v.set_color("one", by="speed")
+        v.set_color("one", by="time", cmap="plasma")  # before the speeds have loaded
+        draw(v)
+        state = v.views["one"].state
+        np.testing.assert_array_equal(colors(state), state.paint.at(state.data.ages))
+
+
 @pytest.mark.parametrize("pick", ["One color", None])
 def test_a_path_that_had_many_colors_is_whole_in_a_wider_window(spiral, widgets, pick):
     with open_viewer({"path": spiral}, center=50, span=2) as v:
