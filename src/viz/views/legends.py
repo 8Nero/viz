@@ -148,7 +148,7 @@ class Legends:
         c, bands = self.colors, layer.track.kind == "intervals"
         if not bands:
             colors = layer.paint.map.strip(3) if layer.color is None else ()
-            values = self._values(layer) if layer.track.kind == "trace" else None
+            values = self._values(layer)
             told = ()
             if values is not None and np.isfinite(values[0]):
                 told = self._number(panel, layer, values[0])
@@ -293,7 +293,7 @@ class Legends:
             yield from _quantity(f"{view.link.xy[i, 1]:g}", "µm", self.colors.text)
 
     def _hit(self, view, target, left, right, middle):
-        """Give a piece of the line that the pointer is on its click and its tooltip."""
+        """Take clicks and show a tooltip if the pointer is on this piece. Return whether it is."""
         mx, my = imgui.get_io().mouse_pos
         if not (left <= mx < right and abs(my - middle) <= 10):
             return False

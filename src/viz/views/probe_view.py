@@ -69,12 +69,14 @@ class ProbeView(View):
         """The column of each contact, and the least step in depth of rows and in a column."""
         x, y = self.link.xy.T.round(3)  # a sine or a sum leaves depths that are not quite equal
         shanks = self.link.shanks.values()
+        # The least µm between two columns and between two contacts at one depth, and the most
+        # contacts at one depth.
         self._across, cell, near, most = np.zeros(len(x)), np.inf, np.inf, 1
         for sites in shanks:
             order = sites[np.lexsort((x[sites], y[sites]))]
             beside = np.diff(x[order])[np.diff(y[order]) == 0].min(initial=np.inf)
             near, apart = min(near, beside), min(COLUMN, 0.75 * beside)
-            starts = []
+            starts = []  # of the columns
             for site in sites[np.argsort(x[sites], kind="stable")]:
                 if not starts or x[site] - starts[-1] >= apart:
                     starts.append(x[site])
@@ -218,6 +220,8 @@ class ProbeView(View):
         beside = 1.15 * text_width(self.name + longest) + 44 <= width - TOOLS_WIDTH
         head = 32 if beside else 48
         named = 28
+        # Along the depth, `before` and `after` stay free at the ends of `length`. Across it,
+        # each shank has a `slot`, the first one from `start` on.
         if lies:
             # The numbers of the shanks lie left of the tips.
             named = 5 + max(min(text_width(str(key)), 60) for key in probe.shanks)
@@ -234,15 +238,15 @@ class ProbeView(View):
         even = np.floor(self._row * scale / dot + 1e-6) * dot / self._row if deep else scale
         scale = even if even >= 0.8 * scale else scale
         step, slot = self._step * scale, max(1.0, slot)
-        share, gap = 0.52 * slot / self._columns, 2 if self._columns > 2 else 3
-        gap = min(gap, 0.3 * slot / self._columns)
-        apart = max(step - LARGEST, step - share, min(1.6, 0.35 * step))
-        between = 0 if step < 2 * dot else max(dot, float(snap(apart)))
+        widest = 0.52 * slot / self._columns  # that a contact may be
+        gap = min(2 if self._columns > 2 else 3, 0.3 * slot / self._columns)  # of two columns
+        apart = max(step - LARGEST, step - widest, min(1.6, 0.35 * step))
+        between = 0 if step < 2 * dot else max(dot, float(snap(apart)))  # two rows
         tall = max(dot, float(snap(step)) - between)
         usual = 36 / tall if tall < 5 else tall + 2  # flat ones are wider
         usual = min((26 - (self._columns - 1) * gap) / self._columns, usual)
-        wide = max(dot, float(snap(min(LARGEST, share, max(tall, usual)))))
-        block = self._columns * (wide + gap) - gap
+        wide = max(dot, float(snap(min(LARGEST, widest, max(tall, usual)))))
+        block = self._columns * (wide + gap) - gap  # all columns of a shank
         half = min(math.ceil(block / 2 + 5.5), max(1.0, slot / 2 - 1))
         pitch = min(slot, 2 * half + 26)
         shanks = snap(start + pitch * (np.arange(count) + 0.5))
@@ -300,15 +304,13 @@ class ProbeView(View):
         left, top, width, height = self.subplot.viewport.rect
         draw.push_clip_rect((left, top), (left + width, top + height))
         down = -1 if at.lies else 1  # towards the tip
-        neck = at.lowest + down * SHOULDER
+        end = at.highest - down * TOP
+        neck, tip = at.lowest + down * SHOULDER, at.lowest + down * TIP
         for middle in at.shanks.tolist():
-            low, high, end = (
-                middle - at.half + 0.5,
-                middle + at.half - 0.5,
-                at.highest - down * TOP,
-            )
-            outline = (low, end), (high, end), (high, neck), (middle, at.lowest + down * TIP)
-            outline = [point[::down] for point in (*outline, (low, neck))]
+            low, high = middle - at.half + 0.5, middle + at.half - 0.5
+            outline = [(low, end), (high, end), (high, neck), (middle, tip), (low, neck)]
+            if at.lies:  # the depth goes along x
+                outline = [(x, y) for y, x in outline]
             draw.add_convex_poly_filled(outline, u32(colors.raised))
             draw.add_polyline(outline, u32(colors.rail), 1.0, imgui.ImDrawFlags_.closed)
         # Contacts that the step skips are off, just as those that are left out.
