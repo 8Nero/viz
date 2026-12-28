@@ -293,7 +293,7 @@ Pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` 
 
 ![A boxed path beside time plots with aligned ticks, with one speed sample read under the pointer](images/guides.png)
 
-Traces and rasters start below the name of their view, so that the first row is as readable as the others. A view lower than 100 px has no room for that and uses its whole height. Images, areas and intervals always do.
+Traces and rasters start below the name of their view, so that the first row is as readable as the others. A view lower than 100 px has no room for that and uses its whole height. Images, areas and intervals in one row always do. Several rows of intervals start below the name too.
 
 ### Layers
 

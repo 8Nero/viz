@@ -48,6 +48,23 @@ def ink(viewer, name, t):
     return lit[0], lit[-1]
 
 
+def test_the_number_of_a_row_lets_the_spikes_below_it_through(session):
+    v = session
+    v.shade("laps", False)
+    v.guides = "bars"
+    view = v.views["units"]
+    left, top, width, height = view.subplot.viewport.rect
+    v.center = 6 - 18.5 / width * v.span  # the spikes at 1 s are just right of the numbers
+    draw(v)
+    x, _ = place(v, "units", 1)
+    assert x == pytest.approx(left + 18.5)
+    assert [args[2] for name, args in overlaid(v) if name == "add_text"].count("4") == 1
+    image = np.asarray(v.figure.canvas.draw())[..., :3].astype(int)
+    for row in range(3):
+        y = round(top + view.row_center(row) * height)
+        assert abs(image[y, int(x)] - rgb(v.palette.surface)).max() > 40
+
+
 def test_rows_begin_below_the_name_where_every_mark_and_click_expects_them(session, labels):
     v = session
     v.shade("laps", False)

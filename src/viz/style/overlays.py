@@ -13,12 +13,13 @@ from .widgets import FONT_SIZE, NAME, text_width, typeset
 
 SLIM = 60  # pixels of a view whose name is in the middle of its height
 PLATE = 0.95  # opacity behind a label. At 0.8 white video turned the plate mid grey
+THIN = 0.7  # behind the name of a row, so that its ticks and lines are seen through it
 
 
 def corner(view):
     """Where the name of a view starts. In a view too low for a corner it is centered."""
     left, top, _, height = view.subplot.viewport.rect
-    if view.noun == "interval":
+    if view.noun == "interval" and not view.headroom:
         height /= view.lanes  # it stands in the first row
     return left + 10, top + (height / 2 if height < SLIM else 17) - NAME / 2
 
@@ -63,15 +64,22 @@ def marker(draw, point, ink, edge):
     draw.add_circle_filled(point, 3.5, u32(ink))
 
 
-def _tick_label(draw, colors, text, x, y, align=0, ink=None):
+def _tick_label(draw, colors, text, x, y, align=0, ink=None, opacity=1.0):
     """Small, backed labels inside the viewport. Never change the camera or docks."""
     text = typeset(text)
     size = imgui.calc_text_size(text)
     x, y = round(x - align * size.x), round(y - size.y / 2)
     draw.add_rect_filled(
-        (x - 3, y - 1), (x + size.x + 3, y + size.y + 1), u32(colors.surface), 3
+        (x - 3, y - 1), (x + size.x + 3, y + size.y + 1), u32(colors.surface, opacity), 3
     )
     draw.add_text((x, y), u32(ink or colors.text), text)
+
+
+def _row_label(draw, panel, row, y, ink=None):
+    """The name of a display row. Over the colors of an image it needs a full plate."""
+    left, name = panel.subplot.viewport.rect[0], panel.track.row_names[panel.order[row]]
+    opacity = 1.0 if panel.heatmap else THIN
+    _tick_label(draw, panel.colors, name, left + 10, y, ink=ink, opacity=opacity)
 
 
 def _axis_marks(panel, unit=""):
@@ -217,7 +225,7 @@ def selected_row(draw, panel):
         draw.add_rect_filled(low, high, u32(colors.surface))
         draw.add_rect_filled((left, y - half), (left + 3, y + half), u32(colors.bright))
     if (y := _picked_label(panel)) is not None:
-        _tick_label(draw, colors, panel.track.row_names[panel.order[row]], left + 10, y)
+        _row_label(draw, panel, row, y)
     draw.pop_clip_rect()
 
 
@@ -248,9 +256,10 @@ def row_names(draw, panel, pointed):
         # The name line covers the rows below it.
         if y < top + 32 or height < SLIM or any(abs(y - other) < FONT_SIZE for other in taken):
             continue
-        ink = colors.bright if row == pointed else colors.hint
-        name = panel.track.row_names[panel.order[row]]
-        _tick_label(draw, colors, name, left + 10, y, ink=ink)
+        # Over ticks that show through, the hint color would be too faint.
+        quiet = colors.hint if panel.heatmap else colors.text
+        ink = colors.bright if row == pointed else quiet
+        _row_label(draw, panel, row, y, ink)
         if row == pointed:
             taken.append(y)
     draw.pop_clip_rect()

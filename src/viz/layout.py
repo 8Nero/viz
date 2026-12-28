@@ -9,6 +9,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from numbers import Real
 
+from .views.panel import HEAD, LOW
+
 RULER = 22  # below the last time view of each column
 EVENTS = 36  # height of a single Ts
 LEAST, MOST = 20, 400  # pixels a person can give a view of fixed size
@@ -22,7 +24,8 @@ Drop = namedtuple("Drop", "target side rect")  # no target is the whole window
 
 def band_height(rows=1):
     """Height of an interval set with a row for each label, or for each set that lies on it."""
-    return min(22 * max(1, rows) + 4, MOST)
+    height = 22 * max(1, rows) + 4
+    return min(height + (HEAD if height >= LOW else 0), MOST)  # with room for the name
 
 
 def probe_width(shanks):

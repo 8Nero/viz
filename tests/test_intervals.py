@@ -242,6 +242,34 @@ def test_a_name_on_a_band_starts_where_the_line_above_it_ends_now():
         assert start() < alone
 
 
+def test_rows_of_intervals_begin_below_the_name_and_its_labels(widgets):
+    names = ["aborted", "correct", "early", "late", "missed"]
+    starts = np.arange(20.0)
+    trials = nap.IntervalSet(starts, starts + 0.9, metadata={"outcome": names * 4})
+    with open_viewer({"trials": trials}, center=10, span=20) as v:
+        view = v.views["trials"]
+        v.group_intervals("trials", "outcome", separate=True)
+        draw(v)
+        for wanted in 142, 100, 60:  # the last one has no room to spare
+            v.figure.canvas.set_logical_size(900, 60 + wanted)
+            draw(v)
+            _, top, _, height = view.subplot.viewport.rect
+            edges = height * np.array([view.primary.edges(code) for code in range(5)])
+            head = 28 if height >= 100 else 0
+            assert edges[0, 0] > head and edges[-1, 1] < height
+            assert (np.diff(edges.ravel()) > 0).all()
+            np.testing.assert_allclose(np.diff(edges[:, 0]), (height - head) / 5)
+            # What is painted, what is pointed at and what the clicks find lie at one place.
+            draw(v)
+            image = np.asarray(v.figure.canvas.draw())[..., :3].astype(int)
+            for code in range(5):
+                _, y = place(v, "trials", code + 10.45, edges[code].mean() / height)
+                left = round(place(v, "trials", code + 10.05, 0)[0])
+                ink = image[round(y), left] - rgb(v.palette.surface)
+                assert abs(ink).max() > 20
+                assert view.primary.near(code + 10.45, (y - top) / height) == code + 10
+
+
 def test_legend_marks_a_hidden_category_with_a_hollow_dot(annotations):
     from viz.style.theme import u32
 
@@ -832,7 +860,8 @@ def test_pointing_at_an_interval_outlines_none_of_a_set_in_the_lane_below(others
         assert (left, right) == pytest.approx(
             (place(v, "laps", 12)[0], place(v, "laps", 14)[0])
         )
-        assert bottom <= place(v, "laps", 13, 0.5)[1]
+        below, _ = v.views["laps"].layers["naps"].edges(None)
+        assert bottom <= place(v, "laps", 13, below)[1]
         assert sum(end[0] - start[0] > 50 for start, end in outlines) == 1
 
 

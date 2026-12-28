@@ -598,14 +598,20 @@ class Panel(View):
     def lane(self):
         """Top and height on the canvas of what the rows share, below the name of the view.
 
-        Images and areas run on behind the name, and intervals and single events are as high as
-        their view.
+        Images and areas run on behind the name, and single events are as high as their view.
+        Intervals place their rows themselves, below the `headroom`.
         """
         _, top, _, height = self.subplot.viewport.rect
         lines = self.track.kind == "trace" and not self.primary.fills
         if height < LOW or not (lines or self.track.is_group):
             return top, max(1, height)
         return top + HEAD, height - HEAD - FOOT
+
+    @property
+    def headroom(self):
+        """Pixels that several rows of intervals leave free for the name of their view."""
+        rows = self.track.kind == "intervals" and self.lanes > 1
+        return HEAD if rows and self.subplot.viewport.rect[3] >= LOW else 0
 
     @property
     def row_height(self):

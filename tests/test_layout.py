@@ -90,7 +90,7 @@ def test_default_shares():
     # The same rule holds for a layout without numbers.
     assert rects(laid("cam lfp units", ("cam", ["lfp", "units"]))) == beside
     assert [probe_width(n) for n in (1, 4, 8)] == [104, 260, 320]
-    assert [band_height(n) for n in (1, 3, 100)] == [26, 70, 400]
+    assert [band_height(n) for n in (1, 3, 4, 5, 100)] == [26, 70, 92, 142, 400]
 
 
 def test_fixed_views_keep_their_pixels_and_fill_what_nothing_else_can():

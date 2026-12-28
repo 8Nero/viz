@@ -715,11 +715,13 @@ class BandLayer(Layer):
         groups = self.track.groups
         if groups and groups.separate:
             lane = lane + groups.positions[code]
-        height, step = max(1, self.strip_height), 1 / self.panel.lanes
+        height = max(1, self.strip_height)
+        head = self.panel.headroom / height
+        step = (1 - head) / self.panel.lanes
         # With more rows than pixels they overlap, but a band never falls between two pixels.
         inset = min(5 if step * height > 30 else 3, 0.15 * step * height) / height
-        top = lane * step + inset
-        return top, np.maximum((lane + 1) * step - inset, top + 1 / height)
+        top = head + lane * step + inset
+        return top, np.maximum(head + (lane + 1) * step - inset, top + 1 / height)
 
     def edges_at(self, row):
         groups = self.track.groups
