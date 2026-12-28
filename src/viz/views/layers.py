@@ -292,9 +292,14 @@ class TraceLayer(Layer):
         return "line" if self.data.reduced else self.owner.marks.shape
 
     @property
+    def stepped(self):
+        """Whether the line holds the value of each sample until the next one."""
+        return self.shape == "steps"
+
+    @property
     def extent(self):
         """The lowest and the highest value in each row as it is drawn."""
-        return self.data.reach(stepped=True) if self.shape == "steps" else self.data.extent
+        return self.data.reach(stepped=True) if self.stepped else self.data.extent
 
     @property
     def span(self):
@@ -325,7 +330,7 @@ class TraceLayer(Layer):
         """The loaded sample of all rows from top to bottom next to a time, or None in a gap."""
         if not self.enabled or self.data is None:
             return None
-        sample = self.track.nearest_sample(self.data, t)
+        sample = self.track.nearest_sample(self.data, t, self.stepped)
         rows = self.panel.rows.loaded if self.panel is self.owner else self.order
         return None if sample is None else sample[1][rows]
 
@@ -367,7 +372,7 @@ class TraceLayer(Layer):
         if shape == "dots":
             self.graphic.visible = False
         else:
-            self._line = data.line(scale.axis, shape == "steps")
+            self._line = data.line(scale.axis, self.stepped)
             # One NaN separator per row lets a single line draw the whole stack.
             upload(self.graphic, scale.project(self._line, rows).reshape(-1, 2))
         # Dots mark samples, so the vertices of a reduced line get none by themselves.

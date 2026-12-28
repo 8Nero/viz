@@ -376,13 +376,17 @@ def row_at(bounds, t):
     return i if i >= 0 and t <= bounds[i, 1] else None
 
 
-def nearest(times, support, t, reach):
-    """Index of the time next to t in the same epoch, never across a gap, or None."""
+def nearest(times, support, t, reach, stepped=False):
+    """Index of the time next to t in the same epoch, never across a gap, or None.
+
+    A step holds the value that it begins with, so there it is the last time up to t.
+    """
     here = row_at(support, t)
     if here is None and len(support):
         return None
-    i = times.searchsorted(t)
-    near = [j for j in (i - 1, i) if 0 <= j < len(times) and row_at(support, times[j]) == here]
+    i = times.searchsorted(t, side="right" if stepped else "left")
+    beside = (i - 1,) if stepped and len(support) else (i - 1, i)
+    near = [j for j in beside if 0 <= j < len(times) and row_at(support, times[j]) == here]
     if not near:
         return None
     j = min(near, key=lambda j: abs(times[j] - t))
