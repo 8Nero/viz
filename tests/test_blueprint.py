@@ -222,6 +222,12 @@ def test_a_link_to_a_file_that_is_not_here_is_told(project):
     assert told.count("It is a link to a file that is not here") == 3  # all but the notes
 
 
+def test_a_raw_file_that_fails_is_not_missed_if_derivatives_has_it(project):
+    file(project, "behav/data-speed.npz", tree="rawdata").symlink_to("/nowhere")
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    assert set(load(project)) == {"speed"}
+
+
 def test_files_with_pickled_text_need_consent(project):
     arrays = {"t": T, "d": np.zeros((len(T), 1)), "start": [0], "end": [3]}
     names = {"columns": np.array(["x"], dtype=object), "type": np.array(["TsdFrame"])}

@@ -32,9 +32,10 @@ def load_session(project, sub, ses, *, allow_pickle=False):
     """
     subject = _pick(trees(project), "sub", sub)
     session = _pick(subject, "ses", ses)
-    problems, files = {}, {}
-    for folder in session:
-        files |= _read(folder, allow_pickle, problems)
+    problems, read = {}, []
+    for folder in reversed(session):  # what the last one has takes the place of raw files
+        read.append(_read(folder, allow_pickle, problems, set().union(*read)))
+    files = {key: item for found in reversed(read) for key, item in found.items()}
     recordings = list(_recordings(subject, _value(session[0]), problems))
     names = _names(files, {name for name, *_ in recordings})
     _pair_movies(files, problems)
@@ -149,10 +150,10 @@ def _pick(parents, key, wanted):
     return paths
 
 
-def _read(session, allow_pickle, problems):
+def _read(session, allow_pickle, problems, taken):
     """What the files one folder below a session hold, by folder and name.
 
-    A movie is only its path yet.
+    A movie is only its path yet. Nobody misses a file that fails if its name is `taken`.
     """
     known = {pair for path in (session.parent, session) for pair in path.name.split("_")}
     found, sources = {}, {}
@@ -172,7 +173,8 @@ def _read(session, allow_pickle, problems):
                     found.setdefault(key, item)
                     sources.setdefault(key, []).append(str(file))
         except Exception as exc:  # a damaged file can fail in any way
-            problems[str(file)] = _reason(exc)
+            if (str(file.parent), _name(path, known)) not in taken:
+                problems[str(file)] = _reason(exc)
     for (folder, name), files in sources.items():
         if len(files) > 1:
             both = " and ".join(files)
