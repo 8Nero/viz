@@ -245,10 +245,12 @@ class TraceScale:
                 self.span = 2.2 * peak
         else:
             if self.span:
-                bottom, top = self.center - self.span / 2, self.center + self.span / 2
-                if bottom <= low and high <= top:
+                half = self.span / 2
+                if self.center - half <= low and high <= self.center + half:
                     return
-                low, high = min(low, bottom), max(high, top)
+                # Leave out the margins of the last fit, or they add up while a signal drifts.
+                half /= 1.1
+                low, high = min(low, self.center - half), max(high, self.center + half)
             self.center = (low + high) / 2
             self.span = 1.1 * (high - low)
 
