@@ -1,7 +1,6 @@
 """Where the timestamps of each input lie along the whole session."""
 
 import numpy as np
-import pynapple as nap
 from scipy.sparse import csr_array
 from scipy.sparse.csgraph import maximum_bipartite_matching
 
@@ -53,11 +52,7 @@ class Timestamps:
         self.spans = source.support
         if not len(self.spans) and source.bounds is not None:
             self.spans = np.array([source.bounds])  # one timestamp alone has no support
-        if source.is_group:
-            if type(data) is nap.TsGroup:  # one that reads from a file is a subclass
-                self._times = data.to_tsd(np.zeros(len(data))).t
-        elif self.kind != "intervals":
-            self._times = data.t
+        self._times = source.times  # None for intervals and for a group that is still in a file
 
     @property
     def ready(self):

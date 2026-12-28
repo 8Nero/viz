@@ -44,6 +44,19 @@ def units(**metadata):
     return nap.TsGroup(trains, time_support=nap.IntervalSet(0, 3), metadata=metadata)
 
 
+def save_nwb(path, **times):
+    """An NWB file with one series for each name, at these times."""
+    from pynwb import NWBHDF5IO, NWBFile, TimeSeries
+
+    start = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    nwb = NWBFile(session_description="test", identifier="7", session_start_time=start)
+    for name, t in times.items():
+        series = TimeSeries(name=name, data=np.arange(300.0), unit="cm", timestamps=t)
+        nwb.add_acquisition(series)
+    with NWBHDF5IO(path, "w") as stream:
+        stream.write(nwb)
+
+
 def geometry(**changes):
     probe = {
         "si_units": "um",
@@ -195,19 +208,19 @@ def test_files_with_pickled_text_need_consent(project):
 
 
 def test_an_nwb_file_gives_each_of_its_objects(project):
-    from pynwb import NWBHDF5IO, NWBFile, TimeSeries
-
-    start = datetime(2026, 10, 15, tzinfo=timezone.utc)
-    nwb = NWBFile(session_description="test", identifier="7", session_start_time=start)
-    for name in ("speed", "heading"):
-        series = TimeSeries(name=name, data=np.arange(300.0), unit="cm", timestamps=T)
-        nwb.add_acquisition(series)
-    with NWBHDF5IO(file(project, "behav/sub-007_ses-02.nwb"), "w") as stream:
-        stream.write(nwb)
+    save_nwb(file(project, "behav/sub-007_ses-02.nwb"), speed=T, heading=T)
     session = load(project)
     assert set(session) == {"speed", "heading"}
     # The file stays open for as long as something reads from it.
     np.testing.assert_array_equal(session["speed"].get(1, 1.02).d, [100, 101, 102])
+
+
+@pytest.mark.filterwarnings("ignore")  # Pynapple tells about such a time too
+def test_a_missing_time_leaves_out_only_its_own_object(project):
+    times = np.where(np.arange(len(T)) == 7, np.nan, T)
+    save_nwb(file(project, "behav/sub-007_ses-02.nwb"), pupil=times, heading=T)
+    session, told = load_part(project)
+    assert set(session) == {"heading"} and "pupil has a time that is NaN" in told
 
 
 def test_a_movie_takes_its_times_and_its_pose(project):
