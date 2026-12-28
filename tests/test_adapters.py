@@ -34,7 +34,7 @@ def test_dense_bands_reduce_only_the_paint_geometry():
     ep = nap.IntervalSet(np.r_[starts, 12], np.r_[starts + 0.0005, 18])
     bands = interval_window(ep, Window(10, 20, 200))
     assert len(bands.bounds) == 10001
-    np.testing.assert_array_equal(bands.labels, [10000])
+    np.testing.assert_array_equal(bands.wide, [10000])
     np.testing.assert_allclose(bands.painted()[0], [[2, 8], [-10, 0]])
     assert bands.active(0) is None and bands.active(2) == 10000
     assert bands.active(-8.0009) == 1999

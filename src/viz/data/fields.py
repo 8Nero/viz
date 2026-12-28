@@ -311,6 +311,7 @@ class Field:
     @cached_property
     def _format(self):
         """How each number here is written: whole, with equal decimals or with three digits."""
+        # A format with z writes 0.00 where rounding would leave -0.00.
         if self.own:
             # Neighbors a microsecond apart or more read differently. A length has two digits.
             steps = self.values.to_numpy()
