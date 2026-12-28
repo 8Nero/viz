@@ -36,8 +36,9 @@ def load_session(project, sub, ses, *, allow_pickle=False):
     problems, files = {}, {}
     for folder in session:
         files |= _read(folder, allow_pickle, problems)
-    found = _qualify(files)
-    _pair_movies(found, problems)
+    names = _names(files)
+    _pair_movies(files, problems)
+    found = {name: files[key] for key, name in names.items() if key in files}
     probes = {}
     for name, probe, contacts, lfp in _recordings(subject, _value(session[0]), problems):
         probes[name] = probe, contacts
@@ -179,19 +180,19 @@ def _read(session, allow_pickle, problems):
     return found
 
 
-def _qualify(files):
-    """What was read from all trees by name, with the folder in front if several share it."""
+def _names(files):
+    """What each thing from all trees is called, with the folder in front if several share it."""
     named = defaultdict(list)
-    for (folder, name), item in files.items():
-        named[name].append((folder, item))
-    found = {}
-    for name, items in named.items():
-        for folder, item in items:
-            full = name if len(items) == 1 else f"{folder}/{name}"
-            if full in found:
+    for folder, name in files:
+        named[name].append(folder)
+    names = {}
+    for name, folders in named.items():
+        for folder in folders:
+            full = name if len(folders) == 1 else f"{folder}/{name}"
+            if full in names.values():
                 raise ValueError(f"Two things in the session are called {full}")
-            found[full] = item
-    return found
+            names[folder, name] = full
+    return names
 
 
 def _open(path, name, allow_pickle):
@@ -226,25 +227,36 @@ def _reason(exc):
     return (str(exc).splitlines() or [type(exc).__name__])[0]
 
 
-def _pair_movies(found, problems):
+def _pair_movies(files, problems):
     """Give each movie its frame times and its pose, which then are no views of their own."""
-    for name, path in list(found.items()):
+    used = set()
+    for (folder, name), path in list(files.items()):
         if not isinstance(path, Path):
             continue
-        # If another folder has times or a pose of this name too, take those beside the movie.
-        beside = [f"{name}_{what}" for what in ("times", "poses")]
-        beside = [key if key in found else f"{path.parent.name}/{key}" for key in beside]
-        times, pose = map(found.get, beside)
+        beside = [_beside(files, folder, name, what) for what in ("times", "poses")]
+        times, pose = map(files.get, beside)
         try:
             if times is None and pose is None:
                 raise ValueError(f"Save its frame times as {path.stem}_data-times.npz")
-            found[name] = Video(path, pose if times is None else times, pose)
+            files[folder, name] = Video(path, pose if times is None else times, pose)
         except (TypeError, ValueError) as exc:
-            problems[f"{path.parent.name}/{path.name}"] = _reason(exc)
-            del found[name]
+            problems[f"{folder}/{path.name}"] = _reason(exc)
+            del files[folder, name]
         else:
-            for key in beside:
-                found.pop(key, None)
+            used.update(beside)
+    for key in used:  # after all movies, because copies in two folders can share their times
+        files.pop(key, None)
+
+
+def _beside(files, folder, name, what):
+    """Where the times or the poses of a movie are, if any: in its folder or the only other one."""
+    own = f"{name}_{what}"
+    places = [key for key in files if key[1] == own]
+    if len(places) == 1:
+        return places[0]
+    if name == folder and not places:
+        return folder, what  # nothing but the session is in the names of both files
+    return folder, own
 
 
 def _recordings(subject, ses, problems):

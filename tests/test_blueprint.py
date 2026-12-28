@@ -273,6 +273,26 @@ def test_a_movie_prefers_the_times_beside_it(project):
     assert session["camera-top"].t.tolist() == [0, 1, 2]
 
 
+def test_a_movie_named_by_its_session_alone_finds_its_times(project):
+    file(project, "behav/sub-007_ses-02.mp4", tree="rawdata").touch()
+    nap.Ts([5, 6]).save(file(project, "ephys/sub-007_ses-02_data-times.npz"))
+    session, told = load_part(project)
+    assert set(session) == {"times"} and "sub-007_ses-02_data-times.npz" in told
+    nap.Ts([0, 1, 2]).save(file(project, "behav/sub-007_ses-02_data-times.npz"))
+    session = load(project)
+    assert set(session) == {"behav", "ephys/times"}  # the other ones belong to no movie
+    assert session["behav"].t.tolist() == [0, 1, 2]
+
+
+def test_copies_of_a_movie_share_the_only_times(project):
+    for folder in ("behav", "ephys"):
+        file(project, f"{folder}/camera-top.mp4").touch()
+    nap.Ts([0, 1, 2]).save(file(project, "behav/camera-top_data-times.npz"))
+    session = load(project)
+    assert set(session) == {"behav/camera-top", "ephys/camera-top"}
+    assert all(movie.t.tolist() == [0, 1, 2] for movie in session.values())
+
+
 def test_a_joined_lfp_is_cut_and_put_on_the_clock_of_the_session(project):
     path, samples = join(project)
     lfp = load(project)["probe-A_lfp"]
