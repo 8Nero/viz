@@ -213,6 +213,15 @@ def test_what_cannot_be_drawn_is_left_out_and_told(project):
     assert "allow_pickle" not in told  # it would not help
 
 
+def test_a_link_to_a_file_that_is_not_here_is_told(project):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    for name in ("camera-top.mp4", "data-licks.npz", "sub-007.nwb", "notes.csv"):
+        file(project, f"behav/{name}").symlink_to("/nowhere")
+    session, told = load_part(project)
+    assert set(session) == {"speed"}
+    assert told.count("It is a link to a file that is not here") == 3  # all but the notes
+
+
 def test_files_with_pickled_text_need_consent(project):
     arrays = {"t": T, "d": np.zeros((len(T), 1)), "start": [0], "end": [3]}
     names = {"columns": np.array(["x"], dtype=object), "type": np.array(["TsdFrame"])}

@@ -159,7 +159,7 @@ def _read(session, allow_pickle, problems):
     found, sources = {}, {}
     for path in sorted(session.glob("*/*")):
         file = path.relative_to(session)
-        if not path.is_file() or any(part.startswith(".") for part in file.parts):
+        if path.is_dir() or any(part.startswith(".") for part in file.parts):
             continue
         try:
             for name, item in _open(path, _name(path, known), allow_pickle):
@@ -203,6 +203,8 @@ def _names(files, probes):
 def _open(path, name, allow_pickle):
     """The named contents of a file, or nothing if it is of another kind."""
     suffix = path.suffix.lower()
+    if suffix in MOVIES | {".npz", ".nwb"} and not path.exists():
+        raise FileNotFoundError("It is a link to a file that is not here")
     if suffix in MOVIES:
         yield name, path
     elif suffix == ".npz":
