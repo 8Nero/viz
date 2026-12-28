@@ -484,6 +484,17 @@ def test_a_path_is_drawn_where_the_trace_behind_its_colors_has_no_values(spiral)
         assert state.paint.limits == (68, 72)
 
 
+def test_a_path_follows_a_trace_as_it_is_drawn(spiral):
+    block = nap.Tsd(t=[0, 40], d=[1, 2], time_support=spiral.time_support)
+    with open_viewer({"path": spiral, "block": block}, center=30, span=4) as v:
+        v.set_state_space("path", "x", "y")
+        v.set_color("path", by="block")
+        for shape, value in ("line", 2), ("steps", 1), ("dots", 2):
+            v.set_marks("block", shape=shape)
+            draw(v)
+            assert np.unique(v.views["path"].state.data.shade) == value
+
+
 def test_infinite_values_do_not_stretch_the_colors_of_a_path(spiral):
     values = np.where(spiral.t % 1 == 0, np.inf, spiral.t)
     values[spiral.t % 1 == 0.5] = -np.inf

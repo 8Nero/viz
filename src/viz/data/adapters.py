@@ -100,10 +100,11 @@ def _ends(values):
     return (float(known.min()), float(known.max())) if known.size else None
 
 
-def values_at(trace, times, read=None):
+def values_at(trace, times, read=None, *, stepped=False):
     """The nearest sample in the same epoch at each time, or NaN where the trace has a gap.
 
-    `read` takes rows and returns their values, such as a pair of columns.
+    For steps it is the one that is held there. `read` takes rows and returns their values, such
+    as a pair of columns.
     """
     if not len(trace) or not len(trace.time_support):  # one sample alone has no support
         return np.full(len(times), np.nan)
@@ -111,13 +112,14 @@ def values_at(trace, times, read=None):
     # The nearest sample can lie outside, on either side.
     rows = slice(max(0, rows.start - 1), rows.stop + 1)
     t = trace.t[rows]
-    i = t.searchsorted(times)
+    i = t.searchsorted(times, side="right" if stepped else "left")
     left, right = (i - 1).clip(min=0), i.clip(max=len(t) - 1)
     starts, ends = trace.time_support.start, trace.time_support.end
     # The epoch of each time, and that of each sample.
     epochs = starts.searchsorted(times, side="right") - 1
     own = starts.searchsorted(t, side="right") - 1
-    before, after = own[left] == epochs, own[right] == epochs
+    before = (i > 0) & (own[left] == epochs)
+    after = (own[right] == epochs) & (not stepped)
     closer = times - t[left] <= t[right] - times
     i = np.where(before & (closer | ~after), left, right)
     values = np.asarray(trace.d[rows] if read is None else read(rows)).astype(float)[i]
@@ -177,10 +179,10 @@ class PoseReader:
 class StateReader:
     """One pair of original TsdFrame columns, independent of trace order and bins.
 
-    Shade is the Tsd whose values color the path, or None.
+    Shade is the Tsd whose values color the path, or None. It can be drawn as steps.
     """
 
-    def __init__(self, track, x, y, *, trail=None, reference=None, shade=None):
+    def __init__(self, track, x, y, *, trail=None, reference=None, shade=None, stepped=False):
         frame = track.source
         if not isinstance(frame, nap.TsdFrame):
             raise TypeError("A path needs a TsdFrame")
@@ -198,8 +200,8 @@ class StateReader:
         self.columns = tuple(frame.columns[i] for i in self.indices)
         self.trail = None if trail is None else float(trail)
         self.reference = reference
-        self.shade = shade
-        shaded = None if shade is None else id(shade)
+        self.shade, self.stepped = shade, stepped
+        shaded = None if shade is None else (id(shade), stepped)
         trails = trail is not None  # up to the cursor
         settings = self.indices, self.trail, shaded
         self.read_key = ReadKey(id(frame), "state", settings, window=not trails, cursor=trails)
@@ -224,10 +226,10 @@ class StateReader:
             return None
         return StateReader(self.track, *self.columns)
 
-    def with_shade(self, shade):
+    def with_shade(self, shade, stepped):
         """The same path, with other values behind its colors."""
-        settings = {"trail": self.trail, "reference": self.reference, "shade": shade}
-        return StateReader(self.track, *self.columns, **settings)
+        settings = {"trail": self.trail, "reference": self.reference, "stepped": stepped}
+        return StateReader(self.track, *self.columns, shade=shade, **settings)
 
     def readers(self):
         reads = {self.read_key: self.read, self.point_key: self.read_point}
@@ -288,7 +290,7 @@ class StateReader:
         ages = (times - lo) / (hi - lo)
         shade = span = None
         if self.shade is not None:
-            shade = values_at(self.shade, times)
+            shade = values_at(self.shade, times, stepped=self.stepped)
             span = _ends(shade)
         breaks = support_breaks(times, self.support)
         if len(breaks):

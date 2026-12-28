@@ -259,6 +259,13 @@ def test_the_nearest_sample_is_sought_in_the_epoch_of_each_time():
     np.testing.assert_array_equal(values_at(trace, np.array([1.1, 1.2])), [15, 15])
 
 
+def test_steps_behind_a_path_give_the_value_that_they_hold():
+    support = nap.IntervalSet([0, 5], [3, 9])
+    trace = nap.Tsd(t=[1, 2, 6], d=[10, 20, 60], time_support=support)
+    found = values_at(trace, np.array([0.5, 1, 1.9, 2.9, 4, 5.9, 8.9]), stepped=True)
+    np.testing.assert_array_equal(found, [np.nan, 10, 10, 20, np.nan, np.nan, 60])
+
+
 def test_complex_samples_are_refused_and_their_magnitude_is_drawn():
     wave = nap.TsdFrame(t=np.arange(4), d=np.exp(1j * np.arange(8).reshape(4, 2)))
     with pytest.raises(TypeError, match=r"Power .*np\.abs"):

@@ -40,7 +40,7 @@ Placements with the same source and view settings share one result and keep sepa
 
 - **Cursor.** When it moves in a still window, the worker reads only the frames, the current point and the trail of a path, and the values of an image at the cursor.
 - **Window.** It includes the width of the widest time plot in pixels. So every time plot reads again when the inspector opens or closes.
-- **Look.** Sorting, recoloring and resizing marks reuse the loaded window, and so does pointing. Only a path reads again when its colors start or stop following another trace.
+- **Look.** Sorting, recoloring and resizing marks reuse the loaded window, and so does pointing. Only a path reads again when its colors start or stop following another trace, or when that trace turns to steps or back.
 - **Steps.** **←** and **→** search the loaded spikes of a unit first. If the next one lies beyond the window, the worker queries the original unit. A newer seek cancels the step.
 
 | View | Data read and retained |
