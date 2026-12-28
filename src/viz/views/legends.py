@@ -147,7 +147,9 @@ class Legends:
         """Another input in this view, in its color, with its value or its label."""
         c, bands = self.colors, layer.track.kind == "intervals"
         if not bands:
-            colors = layer.paint.map.strip(3) if layer.color is None else ()
+            colors = ()
+            if layer.color is None:  # only a line that follows its values has several
+                colors = layer.paint.map.strip(3) if layer.by_value else layer.paint.table
             values = self._values(layer)
             told = ()
             if values is not None and np.isfinite(values[0]):
