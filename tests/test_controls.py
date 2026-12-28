@@ -174,6 +174,7 @@ def test_borders_and_maximize_keep_time_and_reset_brings_back_the_layout(widgets
         original, thin = b.subplot.frame.rect[1], trials.subplot.viewport.rect[3]
         for cancel in (True, False):
             sweep(v, (200, original), (400, original + 80))
+            send(v, "pointer_leave")  # the drag goes on out there
             assert b.subplot.frame.rect[1] == pytest.approx(original + 80)
             if cancel:
                 strike(v, "Escape")

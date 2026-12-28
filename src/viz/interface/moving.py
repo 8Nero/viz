@@ -46,9 +46,7 @@ class Moving:
 
     def handle(self, event):
         kind = event["event_type"]
-        if kind == "pointer_leave" and self._border is None:
-            return  # a held view can come back into the window
-        if kind in ("pointer_leave", "resize") or event.get("key") == "Escape":
+        if kind == "resize" or event.get("key") == "Escape":
             if kind == "key_down" and self.busy:
                 event["stop_propagation"] = True  # Esc lets go of the drag and closes nothing
             self.cancel()
