@@ -566,6 +566,30 @@ def test_escape_in_the_drag_of_a_divider_lets_go_of_the_drag_alone():
         assert v.selected is speed and v.controls.inspector.view is speed
 
 
+def test_a_click_on_a_border_chooses_no_sizes():
+    trace = nap.Tsd(t=np.arange(20), d=np.arange(20))
+    with open_viewer({"Speed": trace, "Pupil": trace}, center=10, span=4) as v:
+        draw(v)
+        y = v.panels[1].subplot.frame.rect[1]
+        sweep(v, (200, y), (200, y))
+        release(v, 200, y)
+        assert v.layout.automatic and v.code() == ""
+
+
+def test_escape_ends_a_drag_alone_also_beside_another_viewer():
+    trace = nap.Tsd(t=np.arange(20), d=np.arange(20))
+    objects = {"Speed": trace, "licks": nap.Ts([9, 10, 11])}
+    with open_viewer(objects, center=10, span=4) as v, open_viewer({"Pupil": trace}) as other:
+        draw(v)
+        v._select(v.views["licks"], 1)
+        x, y = spot(v.views["Speed"])
+        sweep(v, (x, y), (x - 80, y))
+        draw(other)
+        strike(v, "Escape")
+        release(v, x - 80, y)
+        assert v.selected is v.views["licks"]
+
+
 def test_a_border_follows_its_own_button_alone_and_notices_a_lost_release():
     trace = nap.Tsd(t=np.arange(20), d=np.arange(20))
     with open_viewer({"Speed": trace, "Pupil": trace}, center=10, span=4) as v:

@@ -67,6 +67,9 @@ class Moving:
                 return
             event["stop_propagation"] = True
             moved = event["x" if border.across else "y"] - origin
+            if kind == "pointer_up" and not moved:
+                self.cancel()  # a click chooses no sizes
+                return
             self.viewer.layout.resize(border, moved)
             self.viewer._arrange()
             if kind == "pointer_up":

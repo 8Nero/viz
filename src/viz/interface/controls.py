@@ -549,6 +549,7 @@ class Controls(ImguiWindow):
         ImGui keeps the keys while the pointer holds one of its widgets, so Esc lets go here.
         """
         io, kind = self._imgui.io, event["event_type"]
+        imgui.set_current_context(self._imgui)  # another viewer can have drawn last
         # A notebook holds a move back for up to 20 ms and sends all else at once. So a press and
         # a release bring their own place, and a move from before the last change is left out.
         if kind == "pointer_move":
@@ -564,7 +565,6 @@ class Controls(ImguiWindow):
         self.moving.handle(event)
         held = io.mouse_down[0] and self._imgui.active_id and not io.want_text_input
         if kind == "key_down" and event["key"] == "Escape" and held:
-            imgui.set_current_context(self._imgui)
             imgui.internal.clear_active_id()
             event["stop_propagation"] = True
 
