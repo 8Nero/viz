@@ -76,37 +76,19 @@ class Viewer:
         self.keys = {str(name): name for name in objects}  # as the session has them
         if len(self.keys) < len(objects):
             raise ValueError("Two names are the same as text, such as 1 and '1'. Rename one")
-        # An input with settings of its own is its data to all but the calls at the end.
+        # An input with settings stands for its data from here on. They are applied at the end.
         inputs = {k: v for k, v in objects.items() if isinstance(v, Input)}
         self.inputs = {str(name): given for name, given in inputs.items()}
         objects |= {name: given.data for name, given in inputs.items()}
         videos = {k: v for k, v in objects.items() if isinstance(v, Video)}
         self.tracks = [Track(k, v) for k, v in objects.items() if k not in videos]
         # Validate every join before allocating a figure or a worker.
-        self._probes = {}
-        self._probe_for = {}
-        own = {k: v.probe for k, v in inputs.items() if v.probe is not None}
-        if probes is not None or own:
-            if not isinstance(probes, Mapping | None):
-                raise TypeError("probes must map input names to Probe objects")
-            probes = own | dict(probes or {})
-            tracks = {t.name: t for t in self.tracks}
-            for name, probe in probes.items():
-                name = str(name)
-                if name not in tracks or name in self._probe_for:
-                    raise ValueError(f"Unknown or repeated view {name!r} in probes")
-                if not isinstance(probe, Probe):
-                    raise TypeError("probes must map input names to Probe objects")
-                if probe not in self._probes:
-                    self._probes[probe] = ProbeSelection(probe, len(self._probes) + 1)
-                link = self._probes[probe]
-                link.bind(tracks[name])
-                self._probe_for[name] = link
+        self._bind_probes(probes, inputs)
         names = [*map(str, objects), *(probe.name for probe in self._probes)]
-        for name in names[len(objects) :]:
-            if names.count(name) > 1:
+        for probe in self._probes:
+            if names.count(probe.name) > 1:
                 raise ValueError(
-                    f"A probe is a view with a name of its own, but {name!r} is taken"
+                    f"A probe is a view with a name of its own, but {probe.name!r} is taken"
                 )
         if layout is not None:
             parse(layout, names)
@@ -138,13 +120,14 @@ class Viewer:
         if center is None:
             center = self.start + min(span, self.stop - self.start) / 2
         self._clock = Clock(self.start, self.stop, center, span)
-        self._fits = {}  # panels to fit once the window has loaded: all of it or the range
+        # Panels to fit once the window has loaded: True for all of it, False for the range.
+        self._fits = {}
         self._fault = None  # an unexpected error while drawing
         self._reported = set()  # unexpected errors that are already in the log
         self._closed = False
-        self._touched = self._drawn = perf_counter()
+        self._touched = self._drawn = perf_counter()  # the last input or change, the last draw
         self._fps = FPS
-        self._stalled = False
+        self._stalled = False  # whether an error has stopped the reads until the next seek
 
         # Import imgui-bundle before fastplotlib to select a single GLFW on macOS.
         from .interface.controls import Controls
@@ -155,18 +138,70 @@ class Viewer:
         self.figure = fpl.Figure(rects=[(0, 0, 1, 1)] * len(names), size=(1280, 800))
         self.figure.canvas.set_title("viz  |  " + "  /  ".join(map(str, objects)))
         self.figure.remove_imgui_right_click()
+        self._make_views(videos)
+        self.selected = None  # the view with a selected row, interval, event or body part
+        self._range = None
+        self._focused = None  # the view that was clicked last
+        self.layout = Tree({name: self._shape(view) for name, view in self.views.items()})
+        self.loader = WindowLoader(videos)
+        self.controls = Controls(self)
+        try:
+            for name, given in self.inputs.items():
+                given._apply(self, name)
+            self.opened = code.settings(self)
+            plan = self._plan(layout)
+        except Exception:
+            self.close()  # an empty window would stay
+            raise
+        # Another look may not take what the layout puts on top. So a reset also brings back the
+        # look that these views have now.
+        under = [self.views[name] for name in plan.over] if plan else ()
+        looks = {p.name: p.view_type.lower() for p in under if p.track.kind == "trace"}
+        self._opening = layout, looks
+        self._adopt(plan)
+        self.figure.canvas.add_event_handler(self._on_close, "close")
+        # After fastplotlib, which stretches the plots with the canvas.
+        self.figure.canvas.add_event_handler(self._on_resize, "resize", order=1)
+        # Count input even when a divider drag consumes the event.
+        self.figure.canvas.add_event_handler(self._on_input, *INPUT, order=-101)
+        self.figure.add_animations(self._animate)
+        # Each frame asks for the next one, so the first that the system cancels would be the
+        # last. Try again until the window can be seen.
+        self.figure.canvas.set_update_mode("ondemand", min_fps=COVERED_FPS)
+        self.figure.show(autoscale=False, axes_visible=False)
+
+    def _bind_probes(self, probes, inputs):
+        """Join the rows of each named input to a probe, which several inputs can share."""
+        if not isinstance(probes, Mapping | None):
+            raise TypeError("probes must map input names to Probe objects")
+        own = {k: v.probe for k, v in inputs.items() if v.probe is not None}
+        tracks = {t.name: t for t in self.tracks}
+        self._probes = {}  # probe -> what is selected on it
+        self._probe_for = {}  # the same by the name of each input
+        for name, probe in (own | dict(probes or {})).items():
+            name = str(name)
+            if name not in tracks or name in self._probe_for:
+                raise ValueError(f"Unknown or repeated view {name!r} in probes")
+            if not isinstance(probe, Probe):
+                raise TypeError("probes must map input names to Probe objects")
+            if probe not in self._probes:
+                self._probes[probe] = ProbeSelection(probe, len(self._probes) + 1)
+            link = self._probes[probe]
+            link.bind(tracks[name])
+            self._probe_for[name] = link
+
+    def _make_views(self, videos):
+        """Make a view of each video, other input and probe, as viz draws them by itself."""
         subplots = iter(self.figure)
         self.cameras = {
             k: Camera(next(subplots), k, video, self.palette) for k, video in videos.items()
         }
-        self.selected = None  # the view with a selected row, interval, event or body part
-        self._range = None
-        self._focused = None  # the view that was clicked last
         self.intervals = [t for t in self.tracks if t.kind == "intervals"]
-        # Interval sets without labels start in different colors, after those of the labels.
+        # Interval sets without labels start in different colors: the last one of the palette,
+        # then those after the labels.
         labels = max((len(t.groups.names) for t in self.intervals if t.groups), default=0)
         plain_first = sorted(self.intervals, key=lambda t: t.groups is not None)
-        slots = {t.name: slot and labels + slot for slot, t in enumerate(plain_first)}
+        slots = {t.name: labels + i if i else 0 for i, t in enumerate(plain_first)}
         self.panels = [
             Panel(
                 next(subplots),
@@ -197,32 +232,6 @@ class Viewer:
         # apart.
         if self.intervals:
             self.views[self.intervals[0].name].shades = True
-        self.layout = Tree({name: self._shape(view) for name, view in self.views.items()})
-        self.loader = WindowLoader(videos)
-        self.controls = Controls(self)
-        try:
-            for name, given in self.inputs.items():
-                given._apply(self, name)
-            self.opened = code.settings(self)
-            plan = self._plan(layout)
-        except Exception:
-            self.close()  # an empty window would stay
-            raise
-        # Another look may not take what the layout puts on top, so a reset also restores this one.
-        under = [self.views[name] for name in plan.over] if plan else ()
-        looks = {p.name: p.view_type.lower() for p in under if p.track.kind == "trace"}
-        self._opening = layout, looks
-        self._adopt(plan)
-        self.figure.canvas.add_event_handler(self._on_close, "close")
-        # After fastplotlib, which stretches the plots with the canvas.
-        self.figure.canvas.add_event_handler(self._on_resize, "resize", order=1)
-        # Count input even when a divider drag consumes the event.
-        self.figure.canvas.add_event_handler(self._on_input, *INPUT, order=-101)
-        self.figure.add_animations(self._animate)
-        # Each frame asks for the next one, so the first that the system cancels would be the
-        # last. Try again until the window can be seen.
-        self.figure.canvas.set_update_mode("ondemand", min_fps=COVERED_FPS)
-        self.figure.show(autoscale=False, axes_visible=False)
 
     def _repr_mimebundle_(self, **options):
         """Show the live canvas where a notebook cell ends with this viewer."""
@@ -511,10 +520,9 @@ class Viewer:
         if kind == "bands":
             dest.place(track, src.primary.slot, src)
         else:
-            used = {layer.slot for layer in dest.layers.values() if layer.track.kind == "trace"}
             # Over other lines it needs a color that tells it apart.
-            first = int(dest.track.kind == "trace")
-            slot = next(i for i in range(first, len(used) + 2) if i not in used)
+            used = {layer.slot for layer in dest.layers.values() if layer.track.kind == "trace"}
+            slot = next(i for i in range(len(used) + 1) if i not in used)
             if dest.shares_range:
                 dest.unit = dest.unit or self._units.get(track.name, "")
             dest.place(track, slot, src)
@@ -580,9 +588,9 @@ class Viewer:
         if look == "points" and view.points is None:
             raise ValueError(f"{view.name} has no body parts to color")
         fields = view.color_fields
-        some, named = isinstance(color, Mapping), by is not None
+        is_dict, named = isinstance(color, Mapping), by is not None
         mapped = cmap is not None or limits is not None
-        if color is not None and not some:
+        if color is not None and not is_dict:
             if named or mapped:
                 raise ValueError("Pass one color, or what the colors follow, but not both")
             if look == "image":
@@ -591,7 +599,7 @@ class Viewer:
         if named and not (isinstance(by, str) and (by in fields or by in words)):
             options = ", ".join(map(repr, dict.fromkeys((*words, *fields)))) or "nothing"
             raise ValueError(f"The colors of {view.name} can follow {options}, not {by!r}")
-        rule = view.chosen if some else AUTOMATIC
+        rule = view.chosen if is_dict else AUTOMATIC  # a dict changes only what it names
         usual = view.follows(look, rule)
         if not named and mapped:
             by = words[0] if usual == ONE and words else usual
@@ -606,7 +614,7 @@ class Viewer:
             if look == "path" and by == TIME:
                 raise ValueError("The colors of time always span the whole trail")
             rule = rule.with_limits(by, increasing(limits))
-        for key, own in color.items() if some else ():
+        for key, own in color.items() if is_dict else ():
             owner, index = view.color_key(key, by or usual, chosen=named)
             rule = rule.with_own(owner, index, None if own is None else hex_color(own))
         view.check_colors(look, rule, limits)
@@ -701,11 +709,11 @@ class Viewer:
             self.controls.inspector.close()
             return
         view = self._view(name)
-        if not self._on_screen(view):
+        if not self._has_plot(view):
             raise ValueError(f"Show {view.name} before you inspect it")
         self.controls.inspector.open(view)
 
-    def _on_screen(self, view):
+    def _has_plot(self, view):
         """Whether an input has a plot of its own or a place on another, even hidden there."""
         return view.visible or any(p.visible and view.name in p.layers for p in self.panels)
 
@@ -723,11 +731,11 @@ class Viewer:
     def _select(self, view=None, index=None):
         """Select one row, interval, event or body part of the whole figure, or nothing."""
         self._range = None
-        before, self.selected = self.selected, view if index is not None else None
-        for changed in dict.fromkeys((before, view)):
-            if changed is None:
-                continue
-            self._pick(changed, index if changed is view else None)
+        before, self.selected = self.selected, None if index is None else view
+        if before is not None and before is not view:
+            self._pick(before, None)
+        if view is not None:
+            self._pick(view, index)
 
     def _pick(self, view, index):
         view.picked = index
@@ -742,7 +750,7 @@ class Viewer:
         The keys act on it. Its `name` is what the calls of the viewer take.
         """
         view = self._focused
-        if view is not None and (self._on_screen(view) or self._in_sight(view)):
+        if view is not None and (self._has_plot(view) or self._in_sight(view)):
             return view
         return next(iter((*self.time_panels, *self.tiles)), None)
 
@@ -963,9 +971,9 @@ class Viewer:
             raise ValueError(f"The rows of {dest.name} do not add up to one")
         self._set_cells(AreaLayer, dest, indices, "mean")
 
-    def _cells(self, panel, columns):
+    def _cells(self, name, columns):
         """The panel of a frame and the source positions of the columns to show."""
-        dest = self._panel(panel, spatial=True)
+        dest = self._panel(name, spatial=True)
         if not dest.track.is_frame:
             raise TypeError(f"{dest.name} needs to be a TsdFrame")
         return dest, dest.columns if columns is None else dest.track.column_indices(columns)
@@ -1067,16 +1075,16 @@ class Viewer:
 
     def _view_waiting(self, view):
         """Seconds that this view has waited for its sources, or for those that failed."""
-        if self.loader.pending is None:
-            return 0.0
         loader = self.loader
+        if loader.pending is None:
+            return 0.0
         failed = {source for source, _, _ in self._failed(view)}
         sources = failed or set(self._sources(view))
-        waits = not loader.reading.isdisjoint(sources)
+        late = sources & loader.reading
         if not failed and view in self.panels:
             # What was chosen during this read gets its turn after it.
-            waits |= not sources <= loader.results.keys()
-        return loader.waiting if waits else 0.0
+            late |= sources - loader.results.keys()
+        return loader.waiting if late else 0.0
 
     @property
     def playing(self):
@@ -1142,7 +1150,7 @@ class Viewer:
     def _pixels(self):
         """Width in logical pixels that the visible span is drawn across, at the widest."""
         widths = [panel.subplot.viewport.rect[2] for panel in self.time_panels]
-        return max(1, int(max(widths or self.figure.canvas.get_logical_size()[:1])))
+        return max(1, int(max(widths, default=self.figure.canvas.get_logical_size()[0])))
 
     @property
     def _window(self):
@@ -1285,7 +1293,8 @@ class Viewer:
         half = self.span / 2
         away = min(half, max(-half, self.time - self.center))
         # The cursor stops at an end of the session before it loses its place.
-        center = min(self.stop - max(0, away), max(self.start - min(0, away), center))
+        lo, hi = self.start - min(0, away), self.stop - max(0, away)
+        center = min(hi, max(lo, center))
         self._clock.pause()
         self._clock.move(center)
         self._clock.point(self.center + away)
@@ -1307,9 +1316,10 @@ class Viewer:
         if self._clock.back():
             self._after_seek()
             for panel in self.panels:
-                # A lock from before holds, a later one waits.
                 if panel.fits and panel not in self._fits:
-                    self._fits[panel], panel.scale.given = False, panel.scale.locked
+                    self._fits[panel] = False  # only the range
+                    # One that is locked by now holds. A later lock takes the new range.
+                    panel.scale.given = panel.scale.locked
 
     def _step_unit(self, view, forward):
         """Go to another spike of the selected unit. Beyond the loaded ones the worker looks."""
@@ -1456,15 +1466,7 @@ class Viewer:
         """Place the loaded data at its true time, including during a seek."""
         for camera in self.cameras.values():
             camera.sync(self.time)
-        view = self.selected
-        known = view is not None and self._in_sight(view)
-        for probe in self.probe_views:
-            # With one row its contact is selected, and the first row on it in each other view.
-            site = probe.link.site(view.name, view.picked) if known else None
-            for other in (probe, *probe.panels):
-                row = site if other is probe else probe.link.row(other, site)
-                if other is not view and other.picked != row:
-                    self._pick(other, row)
+        self._link_selection()
         half = self.span / 2
         bounds = self._offset - half, self._offset + half
         for panel in self.time_panels:
@@ -1472,6 +1474,17 @@ class Viewer:
             panel.fit_rows()
             if panel.interval_layers:
                 panel.resize_bands()
+
+    def _link_selection(self):
+        """Select the contact of a selected row too, and the first row on it in each other view."""
+        view = self.selected
+        known = view is not None and self._in_sight(view)
+        for probe in self.probe_views:
+            site = probe.link.site(view.name, view.picked) if known else None
+            for other in (probe, *probe.panels):
+                row = site if other is probe else probe.link.row(other, site)
+                if other is not view and other.picked != row:
+                    self._pick(other, row)
 
 
 def show(
