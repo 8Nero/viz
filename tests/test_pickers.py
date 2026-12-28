@@ -478,6 +478,22 @@ def test_reverse_and_the_limits_change_the_map_that_the_arrows_have_reached(widg
         assert panel.paint.map.name == "magma_r" and panel.paint.limits == (250, 500)
 
 
+def test_a_typed_limit_does_not_take_the_map_under_the_pointer(widgets):
+    with open_viewer({"units": raster()}, center=1, span=2) as v:
+        view = v.panels[0]
+        v.set_color("units", by="depth", cmap="viridis")
+        inspect(v, widgets, "units")
+        menu(v, widgets, "color")
+        other = widgets["magma"]
+        start_typing(v, widgets, "limit0", "100")
+        hover(v, other)
+        assert view.paint.map.name == "viridis"
+        strike(v, "Enter")
+        draw(v)
+        assert view.rules["rows"].maps == {"depth": "viridis"}
+        assert view.paint.limits == (100, 500)
+
+
 def test_the_maps_stay_in_place_while_one_of_them_shows_in_the_plot(widgets):
     signal = nap.TsdFrame(t=T, d=np.linspace(-1, 1, 36).reshape(12, 3))
     with open_viewer({"signal": signal}, center=1, span=2) as v:

@@ -179,7 +179,7 @@ class Lines:
                 self._words(item, x, middle, width)
                 continue
             clicked, hot = w.target(item.text, f"item{i}", x + 4, middle, width - 12, self.row)
-            if hot and not self._arrows:
+            if hot and not self._arrows and not w.typing:  # Enter takes the number alone
                 pointed = i
             self._line(item, x, middle, width, i == (self._at if self._arrows else pointed))
             if clicked:
