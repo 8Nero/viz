@@ -1548,8 +1548,17 @@ def _release(figure):
     fastplotlib lists every graphic until it is deleted. The collector cannot look into its array
     of subplots, which lead back to the figure.
     """
-    figure.clear()
-    figure._subplots[...] = None
+    from pygfx.utils import trackable
+
+    # The collector runs at any moment, in any thread, also while another figure draws. pygfx then
+    # notes each attribute that is read as one of the graphic it prepares, which breaks that one.
+    with trackable.global_lock:
+        noting, trackable.global_context = trackable.global_context, None
+        try:
+            figure.clear()
+            figure._subplots[...] = None
+        finally:
+            trackable.global_context = noting
 
 
 def show(

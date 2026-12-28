@@ -14,6 +14,7 @@ import asyncvideo
 import numpy as np
 import pynapple as nap
 import pytest
+from pygfx.utils.trackable import PropTracker
 
 import viz
 from tests._offscreen import (
@@ -112,6 +113,30 @@ def test_a_closed_viewer_releases_its_data_and_its_figure():
     del figure
     gc.collect()
     assert [ref() for ref in refs] == [None] * 5
+
+
+def test_a_closed_figure_can_go_while_another_one_draws(monkeypatch):
+    """The garbage collector runs between any two steps, also while pygfx notes what it reads."""
+    signal = nap.Tsd(t=[0, 1, 2], d=[0, 1, 0])
+    closed = viz.show({"signal": signal}, center=1, span=2)
+    draw(closed)
+    closed.close()
+    alive, begin = weakref.ref(closed), PropTracker._track_init
+
+    def collect(tracker, label):
+        for i, _ in enumerate(tracker._stores.items()):
+            if i == 1 and alive() is not None:
+                gc.collect()
+        begin(tracker, label)
+
+    with open_viewer({"signal": signal}, center=1, span=2) as viewer:
+        draw(viewer)
+        monkeypatch.setattr(PropTracker, "_track_init", collect)
+        del closed
+        material = viewer.panels[0].primary.graphic.world_object.material
+        material.depth_test = not material.depth_test  # so that pygfx prepares it anew
+        draw(viewer)
+        assert alive() is None  # and the fixture finds no error
 
 
 def test_the_figure_draws_again_after_a_frame_that_was_lost(monkeypatch):
