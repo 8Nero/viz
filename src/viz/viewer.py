@@ -1004,7 +1004,7 @@ class Viewer:
             raise ValueError("Traces have this range. Use set_color for the limits of an image")
         if gain is not None and not 0 < gain < math.inf:
             raise ValueError("The gain must be positive and finite")
-        dest.set_scale(mode, locked, limits)
+        dest.set_scale(mode, bool(locked), limits)
         if gain is not None:
             dest.set_gain(gain)
 
