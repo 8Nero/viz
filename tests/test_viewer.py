@@ -567,7 +567,7 @@ def test_a_layout_places_the_views_chooses_looks_and_puts_views_on_top(session):
         (["units + camera place"], "single trace"),
         (["speed + rate"], "units"),
         (["0 + speed + rate"], "units"),
-        (["camera place:path + laps"], "time panel"),
+        (["camera place:path + laps"], "time view"),
         (["rate", "camera place:image + speed"], "interval bands"),
     ],
 )

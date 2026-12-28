@@ -182,7 +182,7 @@ class ProbeSelection:
         if not isinstance(step, Integral) or isinstance(step, bool) or step < 1:
             raise ValueError("Choose a positive integer row step")
         if not targets <= self.contacts.keys():
-            raise ValueError(f"Choose panels attached to {self.probe.name}")
+            raise ValueError(f"Choose views attached to {self.probe.name}")
         self.selected, self.step, self.targets = selected, step, targets
         # Units always follow the entire selection, including skipped LFP rows.
         self.sampled = self.sample(selected)

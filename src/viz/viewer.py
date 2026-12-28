@@ -94,7 +94,7 @@ class Viewer:
             for name, probe in probes.items():
                 name = str(name)
                 if name not in tracks or name in self._probe_for:
-                    raise ValueError(f"Unknown or repeated probe panel {name!r}")
+                    raise ValueError(f"Unknown or repeated view {name!r} in probes")
                 if not isinstance(probe, Probe):
                     raise TypeError("probes must map input names to Probe objects")
                 if probe not in self._probes:
@@ -466,9 +466,9 @@ class Viewer:
         """
         look = look or panel.view_type.lower()
         if panel not in self.panels or look == "path":
-            return None, "Choose a time panel"
+            return None, "Choose a time view"
         if source not in self.panels:
-            return None, f"{source.type_name} needs its own panel"
+            return None, f"{source.type_name} needs its own view"
         track = source.track
         if track.kind == "intervals":
             return "bands", None
@@ -489,11 +489,11 @@ class Viewer:
         if single and panel.track.is_group:
             return "trace", None  # with a scale of its own
         if not single or panel.track.kind != "trace" or len(panel.track.labels) != 1:
-            return None, "Both panels must contain a single trace"
+            return None, "Both views must contain a single trace"
         names = panel.name, *(panel.layers if beside is None else beside)
         given = next(filter(None, map(self._units.get, names)), None)
         if given and unit and given != unit:
-            return None, f"Incompatible units ({given} and {unit}). Use separate panels"
+            return None, f"Incompatible units ({given} and {unit}). Use separate views"
         return "trace", None
 
     def add_layer(self, name, *, source):
@@ -524,7 +524,7 @@ class Viewer:
         """Take the layer `source` off the view `name`. The view of `source` stays."""
         dest, layer = self._layer(name, source)
         if layer is dest.primary:
-            raise ValueError("Hide the primary layer or its panel instead")
+            raise ValueError("This is the view's own layer. Hide it or the view instead")
         dest.detach(layer.name)
         if dest.shares_range:
             dest.unit = next(

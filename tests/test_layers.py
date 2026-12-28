@@ -175,7 +175,7 @@ def test_bands_replace_the_tint_and_removal_detaches(comparison):
     v.remove_layer("raw", "filtered")
     draw(v)
     assert line not in raw.subplot.graphics and filtered.graphic.visible and not reads
-    with pytest.raises(ValueError, match="primary"):
+    with pytest.raises(ValueError, match="own layer"):
         v.remove_layer("raw", "raw")
 
 
