@@ -614,6 +614,24 @@ def test_a_reset_also_brings_back_the_look_that_took_what_lay_on_top():
         assert place.state is None and place.layers["laps"].graphic.visible
 
 
+@pytest.mark.parametrize("layout", [None, ["speed", "place"], ["place:traces"]])
+def test_a_path_gives_up_the_layers_of_its_traces_for_another_layout(layout):
+    t = np.arange(20) / 10
+    objects = {
+        "place": nap.TsdFrame(t, np.c_[np.sin(t), np.cos(t)], columns=["x", "y"]),
+        "speed": nap.Tsd(t, t),
+        "laps": nap.IntervalSet(0.2, 0.9),
+    }
+    with open_viewer(objects) as v:
+        for arrange in (lambda: v.set_layout(layout), v.reset_layout):
+            v.set_traces("place")
+            v.add_layer("place", source="laps")
+            v.set_state_space("place", "x", "y")
+            arrange()
+            draw(v)
+            assert v.views["place"].layers.keys() == {"place"}
+
+
 def test_thin_rows_keep_their_pixels_in_any_window_and_beside_the_inspector(session):
     v = session
     v.group_intervals("laps", "side", separate=True)
