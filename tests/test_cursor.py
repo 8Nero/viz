@@ -15,6 +15,7 @@ from tests._offscreen import (
     pending_read,
     place,
     rgb,
+    told,
 )
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -196,6 +197,26 @@ def test_a_line_between_two_samples_tells_the_nearest_one():
         v.seek(50.4, span=0.2)
         draw(v)
         assert lines[0].values_at(50.4) is None  # a gap
+
+
+def test_steps_tell_the_value_that_they_hold():
+    support = nap.IntervalSet([0, 20], [10, 30])
+    chance = nap.Tsd([2, 6, 8, 24], [0.5, 0.8, np.nan, 0.2], time_support=support)
+    with open_viewer({"chance": chance}, center=15, span=30) as v:
+        v.set_marks("chance", shape="steps")
+        for time, value in (2, 0.5), (5.9, 0.5), (6, 0.8), (7.9, 0.8), (29, 0.2):
+            v.time = time
+            draw(v)
+            assert told(v, "chance") == f"chance  {value:.3f} a.u."
+        for time in 1, 9, 15, 23:  # before a step, without a value, in a gap and before a step
+            v.time = time
+            draw(v)
+            assert told(v, "chance") == "chance"
+        v.seek(5.5, span=0.2)
+        draw(v)
+        panel = v.views["chance"]
+        assert [*panel.samples_at(5.5, 0).values()] == [(2, 0.5)]  # what the dot marks
+        assert panel.live("now", v.time) == 0.5
 
 
 def test_the_rms_at_the_cursor_is_that_of_its_cell():

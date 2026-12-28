@@ -784,21 +784,22 @@ class Track:
         times = self.support[:, 0] if self.kind == "intervals" else self.source.t
         return int(times.searchsorted(t))
 
-    def nearest_sample(self, data, t):
+    def nearest_sample(self, data, t, stepped=False):
         """Time and values of the sample next to a time in view, or None in a gap.
 
-        Zoomed in between two samples it lies outside of the window.
+        For steps it is the one that is held there. Zoomed in between two samples it lies
+        outside of the window.
         """
         lo, hi = data.window.bounds
         if not lo <= t <= hi:
             return None
         times, values = data.near
-        i = nearest(times, self.support, t, 6 * data.window.pixel)
+        i = nearest(times, self.support, t, 6 * data.window.pixel, stepped)
         return None if i is None else (times[i], values[i])
 
-    def sample_at(self, data, t, row):
+    def sample_at(self, data, t, row, stepped=False):
         """The same for one row, or None if its value is missing."""
-        sample = self.nearest_sample(data, t)
+        sample = self.nearest_sample(data, t, stepped)
         if sample is None:
             return None
         time, values = sample

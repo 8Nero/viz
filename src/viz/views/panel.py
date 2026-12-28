@@ -817,8 +817,10 @@ class Panel(View):
         """Time and value of the loaded sample next to t, for each line in this row."""
         samples = {}
         for layer in self._loaded_traces:
+            if not layer.drawn:
+                continue
             column = self.rows.loaded[row] if layer is self.primary else 0
-            sample = layer.track.sample_at(layer.data, t, column) if layer.drawn else None
+            sample = layer.track.sample_at(layer.data, t, column, layer.stepped)
             if sample is not None:
                 samples[layer] = sample
         return samples
