@@ -222,6 +222,21 @@ def test_the_only_column_keeps_a_color_of_its_own_in_another_plot(widgets):
         assert layer.color == color and "filtered" in told(v, "raw")
 
 
+def test_the_mark_of_a_line_has_no_color_that_the_line_has_not(monkeypatch):
+    t = np.arange(12) / 6
+    theta = nap.TsdFrame(t=t, d=np.cos(t)[:, None], metadata={"depth": [300]})
+    with open_viewer({"raw": nap.Tsd(t=t, d=t), "theta": theta}, center=1, span=2) as v:
+        v.add_layer("raw", source="theta")
+        legends = v.controls.legends
+        mark = Mock(wraps=legends._band_swatch)
+        monkeypatch.setattr(legends, "_band_swatch", mark)
+        for by in ("each", "depth"):
+            v.set_color("theta", by=by)
+            draw(v)
+            line = v.views["raw"].layers["theta"].graphic
+            np.testing.assert_array_equal(mark.call_args.args[1], line.colors.value[:1])
+
+
 def test_layers_answer_a_click_whatever_their_names_hold(widgets):
     names = "rest###1", "run###1"
     sets = {name: nap.IntervalSet(i, i + 1) for i, name in enumerate(names)}
