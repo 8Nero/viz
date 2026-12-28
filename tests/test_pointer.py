@@ -67,6 +67,22 @@ def test_the_name_lines_tell_the_values_at_the_pointer_and_else_at_the_cursor(ma
     assert v.time == 5
 
 
+def test_a_band_tells_its_label_at_the_pointer_and_else_at_the_cursor():
+    t = np.arange(0, 10, 0.1)
+    trials = nap.IntervalSet([1, 5], [3, 8], metadata={"choice": ["left", "right"]})
+    with open_viewer({"raw": nap.Tsd(t=t, d=t), "trials": trials}, center=5, span=10) as v:
+        v.add_layer("raw", source="trials")
+        v.time = 2
+        draw(v)
+        assert told(v, "raw") == "raw  2.00 a.u.  trials  left"
+        assert told(v, "raw", 6) == "raw  6.00 a.u.  trials  right"
+        assert told(v, "raw", 4) == "raw  4.00 a.u.  trials"  # between two of them
+        point(v, *BAR)
+        v._pan(8)
+        draw(v)
+        assert told(v, "raw") == "raw  trials"  # the cursor is out of view
+
+
 def test_numbers_that_change_leave_everything_after_them_in_place():
     t = np.arange(0, 20, 0.01)
     # Its ends, -9.8 and 10.2, have as many characters but not the same width.
