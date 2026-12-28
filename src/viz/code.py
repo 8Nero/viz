@@ -406,7 +406,7 @@ def _followed(view):
     options = {} if by == usual else {"by": by}
     if by in rule.limits and view.paint.limits is not None:  # else they wait for another map
         options["limits"] = _ends(*rule.limits[by])
-    yield from _mapped(name, rule.maps.get(by), options)
+    yield from _mapped(view, rule.maps.get(by), options)
 
 
 def _own_rows(view, colors):
@@ -418,13 +418,16 @@ def _own_rows(view, colors):
     return _call("set_color", view.name, dict(zip(keys, map(color_name, colors.values()))))
 
 
-def _mapped(name, cmap, options):
+def _mapped(view, cmap, options):
     """What the colors follow, through which map. One of your own has colors but no name."""
     if isinstance(cmap, str):
         options["cmap"] = cmap
     elif cmap is not None and cmap.colors is not None:
-        options["cmap"] = [hex_color(color[:3]) for color in cmap.colors]
+        # A list would give numbers a gradient, also where this map has none.
+        if not cmap.single or view.paint.suits in ("label", "row"):
+            options["cmap"] = [hex_color(color[:3]) for color in cmap.colors]
     if options:
-        yield _call("set_color", name, **options)
+        yield _call("set_color", view.name, **options)
     if cmap is not None and "cmap" not in options:
-        yield f"# The color map of {_write(name)} is your own and has no name to write here"
+        name = _write(view.name)
+        yield f"# The color map of {name} is your own and has no name to write here"

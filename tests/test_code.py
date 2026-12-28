@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pynapple as nap
 import pytest
+from cmap import Colormap
 from imgui_bundle import imgui
 
 import viz
@@ -245,6 +246,18 @@ def test_a_comment_tells_what_no_call_can_say():
         assert '# The color map of "speed" is your own' in text
         assert text.count("#") == 3
         run(text, v, {})
+
+
+def test_single_colors_become_a_list_only_where_it_means_the_same():
+    steps = Colormap(["navy", "orange", "teal"], interpolation="nearest")
+    with open_viewer({"units": raster(layer=[1, 2, 3] * 2)}) as v:
+        v.set_color("units", by="layer", cmap=steps)
+        colors = '["#000080", "#ffa500", "#008080"]'
+        assert v.code() == f'viewer.set_color("units", by="layer", cmap={colors})'
+        v.set_color("units", by="depth", cmap=steps)  # a list would be a gradient here
+        call, comment = v.code().splitlines()
+        assert call == 'viewer.set_color("units", by="depth")'
+        assert comment.startswith('# The color map of "units" is your own')
 
 
 def test_the_code_of_a_path_also_runs_on_its_own_viewer():
