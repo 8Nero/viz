@@ -600,6 +600,15 @@ def test_a_figure_opens_with_a_layout_and_reset_returns_to_it():
             viz.show(objects, layout=wrong)
 
 
+def test_a_reset_knows_the_layout_even_if_its_list_has_changed():
+    layout = ["a", ("b", ["c"])]
+    with open_viewer(dict.fromkeys("abc", nap.Tsd([0, 1], [0, 1])), layout=layout) as v:
+        layout[1][1].append("nobody")
+        layout.remove("a")
+        v.reset_layout()
+        assert v.layout.shown == ["a", "b", "c"]
+
+
 def test_a_reset_also_brings_back_the_look_that_took_what_lay_on_top():
     t = np.arange(20) / 10
     objects = {
