@@ -26,6 +26,7 @@ from tests._offscreen import (
     write,
 )
 from viz.data.adapters import StateReader
+from viz.style import overlays
 from viz.style.theme import rgba
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -550,6 +551,29 @@ def test_a_fit_of_a_path_includes_the_colors_that_follow_a_trace(spiral, widgets
         draw(v)
         corner_menu(v, widgets, v.views["path"], "Fit to the data")
         assert state.paint.limits == (68, 72)
+
+
+@pytest.mark.parametrize(
+    "size, place", [(60, (512_345.6, 5_248_321.7)), (6e-4, (8.541234, 47.376543))]
+)
+def test_a_small_path_far_from_zero_looks_like_one_near_it_and_tells_its_values(size, place):
+    """Such as a flight around a tree in meters on a map or in degrees."""
+    t = np.arange(0, 60, 0.1)
+    flight = size * np.column_stack((np.cos(t / 9), np.sin(t / 5)))
+    pictures = []
+    for start in (0, 0), place:
+        path = nap.TsdFrame(t=t, d=start + flight, columns=["x", "y"])
+        units = nap.TsGroup({0: nap.Ts(t[7::50])})
+        with open_viewer({"path": path, "units": units}, center=20, span=30) as v:
+            v.set_state_space("path", "x", "y", reference=path.time_support)
+            strike(v, "ArrowDown")  # a unit, whose spikes lie on the path
+            draw(v)
+            state = v.views["path"].state
+            assert all(graphic.visible for graphic in state.graphics)
+            pictures.append(v.figure.export_numpy().astype(int))
+            ((x, y),) = overlays.on_screen(state, path.d[200:201])
+            assert state.hover_at(x, y).cell == tuple(path.d[200])
+    assert abs(np.subtract(*pictures)).max() < 10
 
 
 def test_the_spikes_of_a_selected_unit_lie_on_the_path_in_its_color():

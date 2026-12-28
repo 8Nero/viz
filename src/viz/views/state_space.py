@@ -20,6 +20,7 @@ class StateSpace:
         self.reader = None
         self.data = self.cloud = None
         self.current = None  # original (time, x, y) of the sample at the cursor
+        self.origin = np.zeros(2)  # the pair that is drawn at zero
         self.ends = None  # what the trace behind the colors of a trail spans in the window
         self._late = False  # whether the path on screen belongs to an earlier choice
         self._fit_pending = True  # whether the camera waits for samples to fit
@@ -83,7 +84,7 @@ class StateSpace:
     def _show_spikes(self, places):
         if places is not self._places:
             self._places = places
-            upload(self.spikes, () if places is None else places)
+            upload(self.spikes, self._local(places))
 
     def recolor(self, reader):
         """Follow a new choice. The path stays while the values behind its colors load."""
@@ -150,7 +151,7 @@ class StateSpace:
         data = results.get(self.reader.read_key)
         if cloud is not self.cloud:
             self.cloud = cloud
-            upload(self.reference, cloud.xy if cloud is not None else ())
+            upload(self.reference, self._local(cloud and cloud.xy))
         ends = results.get(self.reader.ends_key)
         changed, self.ends = ends != self.ends, ends
         waits = data is None and self._late and patient
@@ -158,7 +159,7 @@ class StateSpace:
         if (self._late or data is not self.data) and not waits:
             self.data = data
             self._late = False
-            xy = data.xy if data is not None else ()
+            xy = self._local(data and data.xy)
             upload(self.graphic, xy)
             upload(self.samples, xy)
             changed = True
@@ -169,7 +170,7 @@ class StateSpace:
         current = results.get(self.reader.point_key)
         if current is not self.current:
             self.current = current
-            upload(self.marker, [current[1:]] if current is not None else ())
+            upload(self.marker, self._local(current and [current[1:]]))
         if self._fit_pending and data is not None:
             around = self.reader.around
             self.refit(around and results.get(around.read_key))
@@ -193,7 +194,10 @@ class StateSpace:
             return
         low = np.minimum.reduce([b[0] for b in bounds], dtype=float)
         high = np.maximum.reduce([b[1] for b in bounds], dtype=float)
-        x, y = (low + high) / 2
+        # A path that is small for its distance from zero, as in meters on a map, needs more
+        # digits than float32 has. Up to this distance they resolve a hundredth of a pixel.
+        self._draw_from(np.where(abs(low) > 100 * (high - low), low, 0))
+        x, y = self._local((low + high) / 2)
         # Clear of the name line above, and as much on the other sides.
         room = self.subplot.viewport.rect[2:]
         pad = 34 if min(room) >= 220 else 14
@@ -211,13 +215,33 @@ class StateSpace:
             )
         self._fit_pending = False
 
+    def _local(self, pairs):
+        """Where these pairs are drawn, if there are any."""
+        return () if pairs is None or not len(pairs) else pairs - self.origin
+
+    def _draw_from(self, origin):
+        """Put this pair at zero and move everything on screen with it."""
+        if (origin == self.origin).all():
+            return
+        self.origin = origin
+        cloud, path = (part and part.xy for part in (self.cloud, self.data))
+        point = self.current and [self.current[1:]]
+        for graphic, pairs in zip(self.graphics, (cloud, path, path, self._places, point)):
+            upload(graphic, self._local(pairs))
+
+    @property
+    def ranges(self):
+        """The lowest and the highest value in sight, of x and of y."""
+        ends = np.array((self.subplot.x_range, self.subplot.y_range))
+        return ends + self.origin[:, None]
+
     def hover_at(self, x, y):
         """The drawn sample within 14 px of a place on the canvas, on the path or else around it."""
         for part in (self.data, self.cloud):
             if part is None or not part.bounds:
                 continue
             every = max(1, len(part.xy) // 100_000)  # so that a long session stays quick
-            points = overlays.on_screen(self.subplot, part.xy[::every])
+            points = overlays.on_screen(self, part.xy[::every])
             away = np.hypot(points[:, 0] - x, points[:, 1] - y)
             i = int(np.where(np.isfinite(away), away, np.inf).argmin())
             if away[i] <= 14:
@@ -238,7 +262,7 @@ class StateSpace:
         self.panel.show_status(draw, waiting, problem)
         if hover is not None and hover.cell is not None:
             left, top, width, height = self.subplot.viewport.rect
-            colors, (point,) = self.panel.colors, overlays.on_screen(self.subplot, [hover.cell])
+            colors, (point,) = self.panel.colors, overlays.on_screen(self, [hover.cell])
             draw.push_clip_rect((left, top), (left + width, top + height))
             overlays.marker(draw, tuple(point), colors.bright, colors.surface)
             draw.pop_clip_rect()
