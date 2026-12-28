@@ -135,7 +135,8 @@ class Clock:
         center = _finite(center, "Center")
         span = self.span if span is None else self._positive(span)
         if self.playing:  # reads for the window before no longer bring the time
-            self.time = self.sample()[0]
+            # When a loop has just started over, the next frame takes cursor and window back.
+            self.time = max(self.time, self.sample()[0])
         self.center, self.span = self._clamp(center), span
 
     def resize(self, span, about):
