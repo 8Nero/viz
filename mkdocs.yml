@@ -14,6 +14,7 @@ nav:
       - Open a session: reference/index.md
       - Inputs: reference/inputs.md
       - The viewer: reference/viewer.md
+  - Internals: internals.md
 
 # Pages keep their names, so that pictures in HTML have the same path here and on GitHub.
 use_directory_urls: false
