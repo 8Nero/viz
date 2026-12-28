@@ -248,7 +248,7 @@ def _rows(viewer, panel):
     usual = tuple(range(len(track.labels)))
     if link is not None and name in link.targets:
         usual = link.source_rows(name)  # which can still be in an order of their own
-    if panel.columns not in (None, usual) and not (opened.path and is_path):
+    if panel.columns not in (None, usual) and not is_path:
         yield _try(_columns, panel)
     if drawn != before:
         yield drawn

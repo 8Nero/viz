@@ -217,6 +217,16 @@ def test_a_comment_tells_what_no_call_can_say():
         run(text, v, {})
 
 
+def test_the_code_of_a_path_also_runs_on_its_own_viewer():
+    given = {"pose": nap.TsdFrame(T, np.column_stack((T, T, T)), columns=["x", "y", "z"])}
+    with open_viewer(given) as v:
+        v.set_columns("pose", ["x", "y"])  # which a path does not show
+        v.set_state_space("pose", "x", "y")
+        text = v.code()
+        run(text, v, given)
+        assert v.code() == text == 'viewer.set_state_space("pose", "x", "y")'
+
+
 def test_no_call_hides_every_row():
     given, links = session(), probes()
     with open_viewer(given, probes=links) as v:
