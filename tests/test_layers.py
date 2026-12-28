@@ -379,6 +379,29 @@ def test_sample_dots_keep_the_color_of_their_row_at_the_plot_edges():
             )
 
 
+def test_columns_that_change_places_in_a_gap_take_their_colors_along():
+    support = nap.IntervalSet([0, 20], [9, 29])
+    frame = nap.TsdFrame(
+        t=np.r_[0:10, 20:30],
+        d=np.ones((20, 3)),
+        time_support=support,
+        metadata={"depth": [3, 2, 1]},
+    )
+    with open_viewer({"signal": frame}, center=4.5, span=5) as v:
+        v.set_color("signal", by="each")
+        draw(v)
+        v.center = 14.5
+        draw(v)
+        v.sort_by("signal", "depth")
+        v.center = 24.5  # with as many samples as before the gap
+        draw(v)
+        layer = v.panels[0].primary
+        for graphic in layer.graphics:
+            drawn = graphic.colors.value[: graphic.data.buffer.draw_range[1]]
+            rows = drawn.reshape(3, -1, 4)[:, 0]
+            np.testing.assert_array_equal(rows, layer.paint.table[::-1])
+
+
 def test_dots_mark_samples_and_not_the_vertices_of_reduced_epochs():
     starts = np.arange(10) * 10.0
     epochs = nap.IntervalSet(starts, starts + 0.1)
