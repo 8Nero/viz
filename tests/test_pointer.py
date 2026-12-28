@@ -1,5 +1,7 @@
 """Pointing, clicking, measuring and scrolling over the plots on a real canvas."""
 
+from time import perf_counter
+
 import numpy as np
 import pynapple as nap
 import pytest
@@ -284,3 +286,22 @@ def test_a_release_that_never_came_ends_a_drag(maze):
     send(v, "pointer_move", x=x + 90, y=y, button=0, buttons=())
     draw(v)
     assert v.center == before != 5
+
+
+def test_a_move_that_comes_late_neither_ends_a_drag_nor_brings_the_pointer_back(maze):
+    """A notebook holds each move back for up to 20 ms and sends all else at once."""
+    v = maze
+    x, y = place(v, "speed", 5)
+    point(v, x + 9, y)
+    late = {"x": x + 3, "y": y, "button": 0, "buttons": (), "time_stamp": perf_counter()}
+    send(v, "pointer_down", x=x, y=y, button=1, buttons=(1,))
+    send(v, "pointer_move", **late)
+    pull_to(v, x - 100, y)
+    release(v, x - 200, y)
+    assert v.time == 5 and v.center == pytest.approx(5 + 200 * v._window.pixel)
+
+    point(v, x, y)
+    late["time_stamp"] = perf_counter()
+    send(v, "pointer_leave")
+    send(v, "pointer_move", **late)
+    assert v.controls.hovered is None and v.controls.pointer is None
