@@ -1,6 +1,6 @@
 # Interactive test recordings
 
-Two sessions of the [pynaviz examples](https://pynapple-org.github.io/pynaviz/examples.html) test videos beside neural data. The [examples](../../docs/examples.md) are smaller and need no preparation. [Restore a session](#restore-the-data), then run the [gallery launcher](../../proto.py) from the project root with `uv run --locked proto.py ibl`. Replace `ibl` with `head_direction` for the other preset.
+These two sessions of the [pynaviz examples](https://pynapple-org.github.io/pynaviz/examples.html) are for testing videos beside neural data. The [examples](../../docs/examples.md) are smaller and need no preparation. [Restore a session](#restore-the-data), then run the [gallery launcher](../../proto.py) from the project root with `uv run --locked proto.py ibl`. Replace `ibl` with `head_direction` for the other preset.
 
 To inspect the inputs, start a Python prompt with the local loaders in scope.
 
@@ -45,4 +45,4 @@ The recordings and derived files are ignored by Git. [sources.json](sources.json
 uv run --locked --with pyarrow python -m tests.data.prepare head_direction
 ```
 
-Replace `head_direction` with `ibl` or `all` and allow about 25 GB for either. Rerun after an interrupted transfer to resume. `ibl` needs PyArrow for its trial table, and `head_direction` FFmpeg with libx264 for the seekable copy of its video.
+This gets 26 MB. Replace `head_direction` with `ibl` or `all` for about 25 GB. Rerun after an interrupted transfer to resume. `ibl` needs PyArrow for its trial table, and `head_direction` FFmpeg with libx264 for the seekable copy of its video.
