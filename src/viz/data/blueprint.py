@@ -11,7 +11,6 @@ from zipfile import is_zipfile
 import numpy as np
 import pandas as pd
 import pynapple as nap
-from scipy.interpolate import make_interp_spline
 
 from .adapters import Track
 from .inputs import Image, Raster
@@ -317,6 +316,9 @@ def _cut(path, part, contacts):
     start, stop = int(part["start"]), int(part["stop"])
     if not 0 <= start < stop <= count:
         raise ValueError(f"sessions.csv says samples {start} to {stop}, but it has {count}")
+    # Few sessions need it, and it takes a quarter of the time to import viz.
+    from scipy.interpolate import make_interp_spline
+
     # Beyond the first and last pulse the clocks go on at the rate between the nearest two.
     to_adc = make_interp_spline(*np.load(path / "sync_map.npy").T, k=1)
     times = to_adc(np.arange(start, stop) / part["rate"]) + part["offset"]
