@@ -1,5 +1,2 @@
 # Local recordings and derived Pynapple files. Restore with prepare.py.
-/head_direction/
-/lfp/
-/dlc/
-/ibl/
+/*/
