@@ -439,7 +439,7 @@ class Inspector(ImguiWindow):
             elif changed and new > 0:
                 viewer.set_scale(view.name, limits=(scale.center - new, scale.center + new))
         else:
-            changed, new = w.ends("range", ends, x, y, width, own=own, known=known)
+            changed, new = w.knobs("range", ends, x, y, width, own=own, known=known)
             if changed and new is None:
                 view.free_range()
             elif changed:
@@ -493,7 +493,9 @@ class Inspector(ImguiWindow):
         middles = (np.arange(48) + 0.5) / 48  # of the steps of the strip
         colors = paint.at(limits[0] + (limits[1] - limits[0]) * middles)
         w.strip([u32(color) for color in colors], left, y + 11, room, 4)
-        new = w.spread("Range", "spread", counts, ends, limits, x, y, width, handles=not turns)
+        new = w.histogram(
+            "Range", "spread", counts, ends, limits, x, y, width, handles=not turns
+        )
         if new != limits:
             self.viewer._set_rule(view, rule.with_limits(VALUE, new))
         texts = [within(value, ends[1] - ends[0]) for value in limits]
@@ -634,7 +636,7 @@ class Inspector(ImguiWindow):
         self.at += 6
         x, y, width = self._row("Length", 50)
         w.rect(x, y + 9, width, 4, self.ui.colors.surface, 0)
-        new = w.spread("Length", "lengths", counts, ends, limits, x, y, width)
+        new = w.histogram("Length", "lengths", counts, ends, limits, x, y, width)
         if new is None:
             viewer.show_lengths(view.name)
         elif new != limits:

@@ -14,7 +14,7 @@ class Menus:
         self.ui = controls
         self.viewer = controls.viewer
         self._asked = False
-        self._entries = None  # draws the entries of the open menu, False once they are stale
+        self._entries = None  # draws the entries of the open menu, or returns False if stale
 
     def open(self, view):
         """What can be done with a whole view."""
@@ -37,27 +37,26 @@ class Menus:
         imgui.pop_style_var(2)
 
     def _view(self, view):
-        v = self.viewer
-        if not v._has_plot(view):
+        viewer, keys = self.viewer, self.ui.shortcuts
+        if not viewer._has_plot(view):
             return False
-        hint, fill = (self.ui.shortcuts[name].label for name in ("inspect", "fill"))
         opened = self.ui.inspector.view is view
-        if imgui.menu_item("Inspect", hint, opened)[0]:
+        if imgui.menu_item("Inspect", keys["inspect"].label, opened)[0]:
             self.ui.inspector.toggle(view)
         if not view.visible:  # only its bands are here, over another plot
             if imgui.menu_item("Show in its own view", "", False)[0]:
-                v.show(view.name)
+                viewer.show(view.name)
             return True
         fits = view.fits and not view.areas
         if fits and imgui.menu_item("Fit to the data", "", False)[0]:
-            v.refit(view.name)
-        full, several = bool(v.maximized), len(v.placed.views) > 1
+            viewer.refit(view.name)
+        full, several = bool(viewer.maximized), len(viewer.placed.views) > 1
         label = "Bring the others back" if full else "Fill the window"
-        if (full or several) and imgui.menu_item(label, fill, False)[0]:
-            v.maximize(None if full else view.name)
+        if (full or several) and imgui.menu_item(label, keys["fill"].label, False)[0]:
+            viewer.maximize(None if full else view.name)
         if imgui.menu_item("Hide", "", False)[0]:
-            v.hide(view.name)
-        self._copy(view, view.picked if v.selected is view else None)
+            viewer.hide(view.name)
+        self._copy(view, view.picked if viewer.selected is view else None)
         return True
 
     def _copy(self, view, index):

@@ -20,7 +20,7 @@ LINES = 13  # that it shows without scrolling
 class Find(Lines):
     """With nothing typed it tells every key and what the pointer does."""
 
-    row = 28
+    row = 28  # height of one line
 
     def __init__(self, controls):
         super().__init__(controls)
@@ -58,8 +58,8 @@ class Find(Lines):
                 yield Item(view.name, partial(self._show, view), hint=view.type_name + hidden)
         left, more = MOST, 0
         for view in views:
-            rows, known = self._matches(view, words)
-            yield from self._rows(view, rows[:left], known)
+            rows, joined = self._matches(view, words)
+            yield from self._rows(view, rows[:left], joined)
             more += len(rows[left:])
             left -= len(rows[:left])
         if more:
@@ -86,9 +86,9 @@ class Find(Lines):
         Digits mean a label such as 12 and not a text with them, such as the region CA1, unless
         a text has them after the word before, such as layer 5. The words come back so joined.
         """
-        spans = _spans(view)
+        intervals = _has_intervals(view)
         # A path is made of samples and has no rows to select.
-        if not (spans or view.has_rows) or view.look == "path":
+        if not (intervals or view.has_rows) or view.look == "path":
             return np.empty(0, np.intp), words
         if view.name not in self._known:
             self._known[view.name] = _texts(view)
@@ -97,16 +97,17 @@ class Find(Lines):
         words = with_numbers(words, lambda text: any(_has(t, text).any() for t in texts))
         title = f"{view.name} {view.noun}".lower()
         found, named = np.ones(len(ids), dtype=bool), np.zeros(len(ids), dtype=bool)
-        if spans and view.track.visible is not None:
+        if intervals and view.track.visible is not None:
             found &= view.track.visible
         for word in words:
             named |= ids == word
-            if not word.isdigit() and word in title:
-                continue
-            has = _has(ids, word)
-            for labels, codes in fields if not word.isdigit() else ():
-                has |= _has(labels, word)[codes]
-            found &= has
+            if word.isdigit():
+                found &= _has(ids, word)
+            elif word not in title:
+                has = _has(ids, word)
+                for labels, codes in fields:
+                    has |= _has(labels, word)[codes]
+                found &= has
         rows = np.flatnonzero(found & named), np.flatnonzero(found & ~named)
         return np.concatenate(rows), words
 
@@ -114,14 +115,16 @@ class Find(Lines):
         # An image colors values and not rows.
         table = view.paint.table if len(rows) and view.look != "image" else None
         for i in rows.tolist():
-            hint, start = self._field(view, i, words) or view.noun, None
-            if _spans(view):
+            if _has_intervals(view):
                 track, start = view.track, float(view.track.support[i, 0])
                 hint = f"{start:.2f} s"
                 if track.groups:
                     hint = f"{track.groups.names[track.groups.codes[i]]}, {hint}"
-            elif not view.shows(i):
-                hint += ", hidden"
+            else:
+                start = None
+                hint = self._field(view, i, words) or view.noun
+                if not view.shows(i):
+                    hint += ", hidden"
             colors = () if table is None else (table[i],)
             choose = partial(self._select, view, i, start)
             yield Item(f"{view.name} {view.row_name(i)}", choose, hint=hint, colors=colors)
@@ -217,7 +220,8 @@ class Find(Lines):
         x, y = round((size.x - width) / 2), max(16, round(size.y / 10))
         # The keys are many, but all of them should be in sight.
         fitting = int((size.y - y - HEAD - 40) // self.row)
-        lines = max(1, min(len(self._items), LINES if self._text else fitting, fitting))
+        limit = min(LINES, fitting) if self._text else fitting
+        lines = max(1, min(len(self._items), limit))
         height = HEAD + lines * self.row + 8
         w.card(x, y, width, height, 7)
         w.glyph(x + 20, y + 22, icons.ICON_FA_MAGNIFYING_GLASS, colors.hint, 12)
@@ -268,7 +272,7 @@ class Find(Lines):
         w.text(left, y, fit(item.text, right - left), ink or colors.text)
 
 
-def _spans(view):
+def _has_intervals(view):
     return view.view_type == "Intervals"
 
 
@@ -282,7 +286,7 @@ def _texts(view):
 
     All in lower case. A million rows can share a few labels, or each have their own.
     """
-    if _spans(view):
+    if _has_intervals(view):
         ids = np.asarray(view.track.source.index).astype(f"U{len(str(view.count))}")
     else:
         ids = np.char.lower(np.array([view.row_name(i) for i in range(view.count)], str))

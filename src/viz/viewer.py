@@ -719,7 +719,7 @@ class Viewer:
 
     def _in_sight(self, view):
         """Whether a plot shows this input, if only as a tint, or the timeline what is selected."""
-        if view.visible or self.controls.timeline.marks(view.name):
+        if view.visible or self.controls.timeline.shows_picked(view.name):
             return True
         return any(q.enabled and q.panel.visible for q in self._layers(view))
 

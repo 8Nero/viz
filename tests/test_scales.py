@@ -10,7 +10,6 @@ from viz.style.scales import (
     Axis,
     TraceScale,
     column_axis,
-    duration,
     nice_distance,
     number,
     ticks,
@@ -63,25 +62,18 @@ def test_y_ticks_use_data_values_at_the_drawn_positions():
 
 
 @pytest.mark.parametrize(
-    "limit, distance, label",
-    [
-        (0.00075, 0.0005, "500 µs"),
-        (0.001, 0.001, "1 ms"),
-        (0.2, 0.2, "200 ms"),
-        (0.6, 0.5, "500 ms"),
-        (1.9, 1, "1 s"),
-        (6100, 5000, "5000 s"),
-    ],
+    "limit, distance",
+    [(0.00075, 0.0005), (0.001, 0.001), (0.2, 0.2), (0.6, 0.5), (1.9, 1), (6100, 5000)],
 )
-def test_time_bar_rounds_down_and_labels_the_distance(limit, distance, label):
-    rounded = nice_distance(limit)
-    assert rounded == pytest.approx(distance)
-    assert duration(rounded) == label
+def test_the_length_of_a_scale_bar_rounds_down(limit, distance):
+    assert nice_distance(limit) == pytest.approx(distance)
 
 
 @pytest.mark.parametrize(
     "span, text",
     [
+        (0.0005, "500 µs"),
+        (0.001, "1 ms"),
         (0.25, "250 ms"),
         (0.99961, "1 s"),
         (10, "10 s"),

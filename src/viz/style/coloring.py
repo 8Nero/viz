@@ -71,7 +71,7 @@ def _endless(cmap, limits, turn):
 
 
 def _bent(cmap, limits):
-    """Whether zero, which keeps the middle of a diverging map, lies off its middle."""
+    """Whether limits lie unevenly around zero, which keeps the middle of a diverging map."""
     low, high = limits
     return cmap.kind == "diverging" and low < 0 < high and -low != high
 
@@ -105,12 +105,11 @@ class Paint:
         self.suits = self.automatic = None  # what the map stands for, and the one viz takes
         self.limits = None  # the values at the ends of a map that is not taken label by label
         self.swatches = None  # one color per label of the field, then one for a missing label
-        self.color = self.plain = rule.color or base if by == ONE else None
+        self._own = {i: color for (owner, i), color in rule.own.items() if owner is None}
+        self.plain = (rule.color or base) if by == ONE else None  # of rows without their own
+        self.color = None if self._own else self.plain  # of all rows, if they share one
         if by != ONE:
             self._follow(rule, palette)
-        self._own = {i: color for (owner, i), color in rule.own.items() if owner is None}
-        if self._own:
-            self.color = None  # that all rows share
 
     @cached_property
     def table(self):
@@ -120,7 +119,7 @@ class Paint:
         elif self.swatches is not None:
             table = self.swatches[self.field.codes]  # -1 is the last one
         elif self.field is None:
-            table = self.map.each(self.count).copy()
+            table = self.map.each(self.count)
         else:
             values = self.field.values.to_numpy(dtype=float, na_value=np.nan)
             table = _colors(self.map, values, self.limits, self.field.turn, self._missing)
@@ -142,17 +141,18 @@ class Paint:
         elif labels:
             self.suits, count = "label", len(field.names)
         else:
-            self.suits, count = "number" if field.kind == "id" else field.kind, 0
+            self.suits, count = ("number" if field.kind == "id" else field.kind), 0
         self.automatic = automatic(self.suits, palette, count, field and field.cmap)
         chosen = rule.maps.get(by)
         cmap = self.automatic if chosen is None else colormap(chosen, palette)
-        # Numbers count as labels if the map is made for labels, whatever they look like.
-        labels = cmap.kind == "labels" or labels and (not numeric or cmap.colors is not None)
-        if labels:
+        # Rows and texts always count as labels. Numbers do with a map that is made for labels,
+        # and those that look like labels also with one that has single colors.
+        by_label = not numeric or cmap.kind == "labels" or labels and cmap.colors is not None
+        if by_label:
             cmap = spread(cmap, self.count if field is None else len(field.names))
         self.map = cmap = cmap.clear_of(palette.surface)
         self._missing = missing = rgba([palette.muted])
-        if not labels:
+        if not by_label:
             # A full turn gives an angle the same color, whatever the others are.
             turn = field.turn or cmap.kind == "cyclic" and _turn(*field.limits)
             usual = _around(cmap, turn) if turn else field.limits
@@ -168,11 +168,10 @@ class Paint:
 
 def check_paint(paint, rule, limits):
     """Raise ValueError if the rule behind a paint, with these new limits, cannot color rows."""
+    # Limits from before stay in the rule without an error, for when another map takes them.
     if limits is not None and paint.limits is None:
-        # The rule keeps them, for when the user goes on to another map.
         numeric = paint.field is not None and paint.field.numeric
-        needs = "a map that is not made for labels"
-        needs = needs if numeric else f"numbers, not {paint.by!r}"
+        needs = "a map that is not made for labels" if numeric else f"numbers, not {paint.by!r}"
         raise ValueError(f"Color limits need {needs}")
     if paint.swatches is None and any(owner == paint.by for owner, _ in rule.own):
         raise ValueError(f"{paint.by} is a number on a scale. Its colors come from cmap")
@@ -202,6 +201,10 @@ class ValueColors:
         self._resolve()
 
     def fit(self, span):
+        """Take in the lowest and the highest value of a window.
+
+        After the first one, only the guess of a cyclic map can still change.
+        """
         if self.span is None:
             self.span = self.seen = span
         elif self.turn or self.map.kind != "cyclic":
@@ -214,6 +217,7 @@ class ValueColors:
         self._resolve()
 
     def refit(self):
+        """Let the next window decide again."""
         self.span = None
 
     def trial(self, span, *choice):
@@ -269,7 +273,8 @@ class ValueColors:
     def places(self, values):
         """Where the vertices of a line lie along its map, also beyond the ends.
 
-        From one to the next the color then changes where the line passes a limit.
+        Cut off at the ends, the color would begin to change at a vertex and not where the
+        line passes a limit.
         """
         low, high = self.limits
         places = (values - low) / (high - low)
@@ -277,7 +282,7 @@ class ValueColors:
             places -= np.floor(np.fmin.reduce(places))  # small numbers for the graphics
         return places
 
-    def image(self, data, order):
+    def image(self, data, loaded):
         """RGBA pixels of the loaded cells. Alpha zero is reserved for missing data."""
         if self._ramp is None:
             self._ramp = np.zeros((257, 4), dtype=np.uint8)
@@ -290,4 +295,4 @@ class ValueColors:
         if data.pixels is not None:
             indices = indices[data.pixels]
             indices[data.pixels < 0] = 256
-        return np.take(self._ramp, indices.T[order], axis=0)
+        return np.take(self._ramp, indices.T[loaded], axis=0)

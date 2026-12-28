@@ -666,6 +666,6 @@ class Pickers:
         if not has_ends or limits is None:
             return
         names, own = ("From", "To"), by in rule.limits
-        changed, new = w.ends("limit", limits, x + 8, y + 47, width - 16, names=names, own=own)
+        changed, new = w.knobs("limit", limits, x + 8, y + 47, width - 16, names=names, own=own)
         if changed:
             take(rule.with_limits(by, new))
