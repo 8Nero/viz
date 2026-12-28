@@ -344,7 +344,7 @@ class Timeline:
         """The left and the right edge of the window on the session, wide enough to find."""
         low, high = (self._x(t) for t in self.viewer._window.bounds)
         end = self.left + self.width
-        low, high = min(max(low, self.left - 3), end), min(max(high, self.left), end + 3)
+        low, high = min(max(low, self.left - 2), end), min(max(high, self.left), end + 2)
         wide = max(4, high - low)
         low = min(max((low + high - wide) / 2, self.left - 2), end - wide + 2)
         return round(low), round(low + wide)
