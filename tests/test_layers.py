@@ -505,6 +505,29 @@ def test_a_lone_row_of_events_has_taller_ticks():
         assert [panel.primary.tick for panel in v.panels] == [30, 24]
 
 
+def test_only_a_raster_without_a_line_or_a_spike_in_view_calls_itself_empty():
+    objects = {
+        "units": nap.TsGroup({0: nap.Ts([1.0, 59]), 1: nap.Ts([2.0])}),
+        "speed": nap.Tsd(t=np.arange(60), d=np.arange(60)),
+        "sleep": nap.IntervalSet(0, 60),
+    }
+    with open_viewer(objects, center=30, span=4) as v:
+
+        def empty():
+            draw(v)
+            return any("No data in view" in args for _, args in overlaid(v))
+
+        assert empty()
+        v.add_layer("units", source="sleep")
+        assert empty()  # intervals only lie behind the spikes
+        v.add_layer("units", source="speed")
+        assert not empty()
+        v.set_layer_visible("units", "speed", False)
+        assert empty()
+        v.seek(2)
+        assert not empty()
+
+
 def test_a_line_over_a_raster_stands_out_and_can_be_fitted_again(widgets):
     t = np.arange(0, 60, 0.1)
     objects = {

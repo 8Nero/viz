@@ -894,7 +894,8 @@ class Panel(View):
             return state.data is not None and not state.data.bounds and state.current is None
         loaded = False
         for layer in self.layers.values():
-            if layer.track.kind == self.track.kind and layer.data is not None:
+            # A line on top counts too, but not the intervals behind.
+            if layer.track.kind in (self.track.kind, "trace") and layer.data is not None:
                 if any(graphic.visible for graphic in layer.graphics):
                     return False
                 loaded = True
