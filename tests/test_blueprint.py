@@ -171,6 +171,21 @@ def test_a_number_or_text_finds_the_folder(project, sub, ses):
     assert set(viz.load_session(project, sub, ses)) == {"speed"}
 
 
+def test_a_dash_belongs_to_the_value_of_a_folder(project):
+    for value in ("15", "2026-10-15", "pre-1"):
+        path = file(project, "behav/data-speed.npz", ses=f"ses-{value}")
+        path.parent.mkdir(parents=True)
+        nap.Tsd(T, 0 * T + len(value)).save(path)
+    for wanted in (15, "2026-10-15", "ses-2026-10-15", "pre-1", "ses-pre-1"):
+        value = str(wanted).removeprefix("ses-")
+        assert viz.load_session(project, 7, wanted)["speed"].d[0] == len(value)
+    subject = viz.load_subject(project, 7)
+    assert -15 not in subject and "pre-2" not in subject
+    assert set(dict(subject)) == {"02", "15", "2026-10-15", "pre-1"}
+    with pytest.raises(FileNotFoundError, match="No ses -15"):
+        viz.load_session(project, 7, -15)
+
+
 def test_a_wrong_folder_says_which_there_are(project, tmp_path):
     with pytest.raises(FileNotFoundError, match="No sub 8 .*Found: sub-007"):
         viz.load_session(project, 8, 2)

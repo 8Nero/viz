@@ -130,7 +130,7 @@ def _value(path):
 
 def _same(value, wanted):
     """Whether 2, "02" or "ses-02" stands for the value of a folder."""
-    wanted = str(wanted).split("_")[0].rpartition("-")[2]
+    wanted = str(wanted).split("_")[0].removeprefix("sub-").removeprefix("ses-")
     numbers = value.isdecimal() and wanted.isdecimal()
     return int(value) == int(wanted) if numbers else value == wanted
 
