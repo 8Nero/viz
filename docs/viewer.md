@@ -173,8 +173,8 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | I | Open or close the [inspector](#the-inspector) |
 | D | Show or fold the rows of the [session](#the-session) |
 | F | Fill the window with the view clicked last, and back |
-| R | Reset time and all views: the window that the figure opened with, without a loop, and what a double-click does in each view. The contacts of a probe stay. The same as `viewer.reset()` |
-| Backspace | Go back to the view before the last jump. After **R** this brings back the time, but not the ranges |
+| R | Reset the window and all views. The cursor stays at its time. The window is the one that the figure opened with, or as long a one around the cursor if that lies elsewhere. The loop ends, and every view does what it does on a double-click, except that the contacts of a probe stay. The same as `viewer.reset()` |
+| Backspace | Go back to the view before the last jump. After **R** this brings back the window and the loop, but not the ranges |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
 | / or Cmd K | [Find](#find) anything, or see all keys. **?** works too |
 | Esc | Close or let go, one thing at a time: a list or menu, a drag, the selection or the measured time, a view that fills the window, the inspector and the session rows |

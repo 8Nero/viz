@@ -118,6 +118,23 @@ def test_back_restores_the_cursor_the_window_and_the_loop(wall):
     assert clock.back() and view(clock) == (50, 80, 10) and clock.loop == (78, 82)
 
 
+def test_a_reset_restores_the_window_and_keeps_the_cursor(wall):
+    clock = Clock(0, 100, 3, 10)
+    clock.seek(6)
+    clock.move(60, 2)
+    clock.reset()
+    assert view(clock) == (6, 3, 10)  # exactly as it opened, although it begins before zero
+    clock.seek(40, 2)
+    clock.loop = 39, 41
+    clock.play()
+    advance(clock, wall, 0.5)
+    clock.reset()
+    assert view(clock) == (40.5, 40.5, 10) and not clock.playing and clock.loop is None
+    clock.seek(100, 2)
+    clock.reset()
+    assert clock.time == 100 and clock.in_view and clock.span == 10
+
+
 def test_playback_moves_the_cursor_and_then_the_window(wall):
     clock = Clock(0, 100, 50, 10)
     clock.seek(48)

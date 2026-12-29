@@ -270,6 +270,7 @@ def test_axes_and_spatial_gestures_leave_the_clock_alone(features, widgets):
         assert (v.center, v.span) == (4.5, 4)
         v.seek(8, span=2)
         draw(v)
+        v.seek(4.5)
         v.reset()
         draw(v)
         assert (v.center, v.span) == (4.5, 4)
@@ -403,12 +404,14 @@ def loop(request):
 def scroll(v, state, notches, at=None):
     """Zoom with the wheel at the current point, or at another place on the canvas."""
     x, y = state.on_screen([state.current[1:]])[0] if at is None else at
+    controller = v.views["path"].subplot.controller
+    # At once, because how many frames a smooth zoom takes depends on the computer.
+    usual, controller.damping = controller.damping, 0
     for _ in range(notches):
         send(v, "wheel", x=x, y=y, dx=0, dy=-300)
-    for _ in range(100):
-        if not v.views["path"].subplot.controller._actions:
-            break
-        draw(v)
+    draw(v)
+    assert not controller._actions
+    controller.damping = usual
 
 
 def within(state):
@@ -759,8 +762,9 @@ def test_a_small_path_far_from_zero_looks_like_one_near_it_and_tells_its_values(
                 pictures.append(v.figure.export_numpy().astype(int))
     half = len(pictures) // 2
     differ = abs(np.subtract(pictures[:half], pictures[half:])).max(axis=-1) >= 10
-    # Where the walls of a box cut or dots touch, a few single pixels can round differently.
-    assert differ.sum() <= (0 if len(columns) == 2 else 30)
+    # A few single pixels can round differently, and more of them where the walls of a box cut.
+    # Thousands differ if float32 has to tell the places apart so far from zero.
+    assert differ.sum() <= (3 if len(columns) == 2 else 30)
 
 
 def test_the_spikes_of_a_selected_unit_lie_on_the_path_in_its_color():

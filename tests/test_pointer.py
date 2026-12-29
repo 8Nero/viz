@@ -212,7 +212,7 @@ def test_a_double_click_on_an_image_fits_its_colors_again():
         assert v.views["image"].paint.limits == (0, 1) and v.span == 10
 
 
-def test_r_resets_time_and_every_view_and_a_double_click_only_its_own(maze):
+def test_r_resets_the_window_and_every_view_and_a_double_click_only_its_own(maze):
     v = maze
     speed, licks = v.views["speed"], v.views["licks"]
     camera = v.views["path"].subplot.camera
@@ -240,7 +240,7 @@ def test_r_resets_time_and_every_view_and_a_double_click_only_its_own(maze):
     v._set_marks(licks, height=2)
     strike(v, "r", "r")
     draw(v)
-    assert (v.center, v.span, v.loop) == (opened.center, opened.span, None)
+    assert (v.time, v.center, v.span, v.loop) == (3, opened.center, opened.span, None)
     assert licks.marks.height == speed.scale.gain == 1
     assert speed.scale.span == pytest.approx(fitted)
     assert camera.width == pytest.approx(width)

@@ -587,6 +587,8 @@ def test_a_motion_that_still_runs_ends_with_the_path(flight, held):
             v.set_state_space("path", "x", "y", "z")
             draw(v)
             view.subplot.controller.damping = 1000  # it glides for minutes, at any frame rate
+            # On a fast computer two rounds are a double-click, and its fit ends the motion.
+            imgui.get_io().mouse_double_click_time = 0
             x, y = center(view)
             view.state.zoom(4)
             low, angle = view.state.low, view.state.angle

@@ -173,11 +173,18 @@ class Clock:
         self._past.append(here)
 
     def reset(self):
-        """Pause at the opening window without a loop. back() can undo it."""
+        """Pause and restore the window without a loop. The cursor stays. back() can undo it.
+
+        It is the opening window, or one of that length around a cursor that lies outside of it.
+        """
         self.pause()
         self.remember()
-        center, self.span = self._opening
-        self.put(center)
+        self.center, self.span = self._opening
+        if self.in_view:
+            self._rest_here()
+        else:
+            self.hold = 0.5
+            self._come()
         self.loop = None
 
     def back(self):

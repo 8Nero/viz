@@ -1415,9 +1415,11 @@ class Viewer:
         self.loader.cancel()
 
     def reset(self):
-        """Pause, clear the loop, restore the opening window and refit all views.
+        """Pause, clear the loop, restore the window and refit all views. The cursor stays.
 
-        Ticks get back their automatic height. `back` returns to the window from before.
+        The window is the one that the figure opened with, or as long a one around a cursor
+        outside of it. Ticks get back their automatic height. `back` returns to the window from
+        before.
         """
         self._clock.reset()
         self._after_seek()

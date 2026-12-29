@@ -236,9 +236,10 @@ def test_actions_without_a_key_are_in_the_list(widgets):
         assert speed.gain == 1 and not speed.locked and speed.span > 9
         do("reset layout")
         assert v.views["laps"].visible
-        v.seek(30)
-        do("reset time")
-        assert v.time == 5
+        v.jump(30, span=3)
+        opening = v._clock._opening[1]
+        do("reset the window")
+        assert (v.time, v.span) == (30, opening)
         do("faster")
         do("faster")
         assert v.speed == 4

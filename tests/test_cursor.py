@@ -327,7 +327,7 @@ def test_results_that_arrive_late_keep_their_own_time():
         assert state.current[0] == 70 and state.data.bounds[0][0] == 65
 
 
-def test_back_and_reset_restore_the_cursor_and_its_window():
+def test_back_restores_the_cursor_and_reset_only_its_window():
     with open_viewer({"trace": session()["trace"]}, center=50, span=10) as v:
         v.seek(53)
         v.frame(60, 70)
@@ -335,7 +335,7 @@ def test_back_and_reset_restore_the_cursor_and_its_window():
         v.jump(68)
         assert (v.time, v.center, v.span) == (68, 65, 13)
         v.reset()
-        assert (v.time, v.center, v.span) == (50, 50, 10)
+        assert (v.time, v.center, v.span) == (68, 68, 10)
         for view in ((68, 65, 13), (60, 65, 13), (53, 50, 10)):
             v.back()
             assert (v.time, v.center, v.span) == view

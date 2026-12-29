@@ -357,7 +357,7 @@ def test_backspace_returns_through_jumps_and_fits_the_traces_again():
         viewer.center = 5
 
         # A louder window that arrives after the way back must not widen the range.
-        for leave in viewer.back, viewer.reset:
+        for leave in viewer.back, lambda: (viewer.seek(5), viewer.reset()):
             viewer.jump(40, span=1)
             with pending_read(viewer, panel.track):
                 leave()
@@ -382,6 +382,7 @@ def test_backspace_returns_through_jumps_and_fits_the_traces_again():
         # Reset takes effect even when a jump and Backspace overtake its read.
         viewer.jump(40)
         with pending_read(viewer, panel.track):
+            viewer.seek(5)
             viewer.reset()
             viewer.jump(10)
             viewer.back()
@@ -855,6 +856,7 @@ def test_partial_upload_cannot_be_reused_after_reset(monkeypatch, caplog):
             canvas.draw()
         assert viewer.error == "RuntimeError · upload"
         caplog.clear()
+        viewer.seek(5)
         viewer.reset()
         draw(viewer)
         for panel in viewer.panels:
@@ -1497,6 +1499,7 @@ def test_refit_restores_a_zoomed_video_camera(rgb_camera, widgets):
         viewer.seek(3)
         draw(viewer)
         viewer.reset()  # the image is hidden until the camera returns to coverage
+        viewer.seek(1)
         draw(viewer)
         assert (camera.zoom, camera.local.x) == fitted
 
@@ -1938,6 +1941,7 @@ def test_another_scale_that_is_chosen_while_a_fit_waits_fits_the_new_samples():
         draw(viewer)
         assert scale().span == pytest.approx(loud / 100, rel=0.05) and scale().gain == 1
         viewer.views["lfp"].set_gain(8)
+        viewer.seek(45)
         viewer.reset()
         viewer.set_scale("lfp")
         draw(viewer)
@@ -2108,6 +2112,7 @@ def test_a_gain_stays_with_its_stack_and_reset_refits_both_panels():
         draw(viewer)
         assert other.scale.spacing > 50 * opening
         assert stack.scale.gain == 2
+        viewer.seek(0.5)
         viewer.reset()
         draw(viewer)
         assert stack.scale.gain == 1 and other.scale.spacing == opening

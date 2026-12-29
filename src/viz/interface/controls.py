@@ -109,7 +109,7 @@ KEYS = [
     Shortcut("I", "inspect", "Open or close the inspector", ["i"]),
     Shortcut("D", "session", "Show or fold the rows of the session", ["d"]),
     Shortcut("F", "fill", "Fill the window with the view clicked last, and back", ["f"]),
-    Shortcut("R", "reset", "Reset time and all views", ["r"]),
+    Shortcut("R", "reset", "Reset the window and all views", ["r"]),
     Shortcut("Backspace", "back", "Go back to the view before the last jump", ["Backspace"]),
     Shortcut(f"{COMMAND} C", "copy", "Copy the selection as Python", ["Control+c"]),
     Shortcut(f"/  or  {COMMAND} K", "find", "Find anything, or see all keys", ["?"]),
