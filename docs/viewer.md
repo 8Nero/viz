@@ -205,7 +205,8 @@ Press **D** or click the arrow in the bar. Each input has a row with its own tim
 
 ![The session open below the plots, with one row for each of six inputs. The pointer reads an interval.](images/session.png)
 
-- **Point** at a row to read the nearest event or interval, the firing rate of a group or the sampling rate of a signal. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. A drag moves the cursor.
+- **Highlight.** The bright row is that of the view that the keys act on.
+- **Point** at a row to read the nearest event or interval, the firing rate of a group or the sampling rate of a signal, beside the time below the rows. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. A drag moves the cursor.
 - **Zoom.** Hold Cmd or Ctrl and scroll over the rows or the bar to see a part of the session around the pointer, and scroll sideways to move along. The window of the plots stays as it is. A thin line at the upper edge tells which part of the session is on show. You can zoom in until single timestamps stand apart, also far into the window. When the window leaves that part, the timeline brings it back into the middle. A part shorter than two windows follows the cursor instead. It holds still while you drag or if you look elsewhere during playback. Double-click or press **R** for the whole session.
 - **Eye.** Hide a view or bring it back. A click on the name of a hidden one shows it, too.
 - **Drag a name** to give the view a [place](#arrange-the-views).

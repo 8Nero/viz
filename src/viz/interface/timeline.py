@@ -38,7 +38,7 @@ class Lane(NamedTuple):
     name: str
     y: float
     height: int
-    lit: bool = False  # whether the pointer is on its row
+    ground: object = None  # behind the row of the pointer and that of the chosen view
 
 
 def _tall(rates):
@@ -263,23 +263,21 @@ class Timeline:
             view = views[i]
             name, shown = view.name, viewer._shown(view)
             here = imgui.is_window_hovered() and y - ROW / 2 <= mouse.y < y + ROW / 2
-            if here:
-                w.rect(
-                    0, y - ROW / 2, self.right, ROW, mix(colors.surface, colors.hover, 0.7), 0
-                )
+            chosen, ground = view is viewer.focused, None
+            if here or chosen:
+                ground = mix(colors.surface, colors.hover, 0.7 if here else 0.45)
+                w.rect(0, y - ROW / 2, self.right, ROW, ground, 0)
+            if chosen:
+                w.rect(0, y - ROW / 2 + 3, 3, ROW - 6, colors.bright, 0)
             timed = name in self.stamps
             if timed and self.width >= 40:
                 self._times(i, name, y)
-            words = self._words(self._spot) if here and self._spot else None
-            with w.font(bold=True, size=NAME):  # the name is worth more than what follows it
-                room = min(self.left - 38 - text_width(name), self.left - 80)
-            about = words or (view.type_name if here else "")
-            # Words on the pointer can be cut. A type is there as a whole or not at all.
-            whole = text_width(about) <= room
-            about = fit(about, room) if whole or words and room > 40 else ""
-            ink = colors.text if words else colors.hint
-            w.text(self.left - 14, y, about, ink, right=True)
-            self._name(i, view, y, shown, here, self.left - 38 - text_width(about))
+            if here:
+                with w.font(bold=True, size=NAME):
+                    room = self.left - 38 - text_width(name)
+                if text_width(view.type_name) <= room:  # as a whole or not at all
+                    w.text(self.left - 14, y, view.type_name, colors.hint, right=True)
+            self._name(i, view, y, shown, here or chosen)
             if timed:
                 w.text(self.right - 62, y, self.counts.get(name, ""), colors.hint, right=True)
             glyph = icons.ICON_FA_EYE if shown else icons.ICON_FA_EYE_SLASH
@@ -287,15 +285,15 @@ class Timeline:
             ink = colors.text if shown else colors.muted
             if w.icon(glyph, tip, f"shown{i}", self.right - 21, y, ink=ink, width=24):
                 (viewer.hide if shown else viewer.show)(name)
-            yield Lane(name, y, 14, here)
+            yield Lane(name, y, 14, ground)
 
-    def _name(self, i, view, y, shown, here, room):
+    def _name(self, i, view, y, shown, lit):
         """Click it to bring a view on screen, drag it to place the view."""
         w, colors = self.ui.widgets, self.ui.colors
         clicked, _ = w.target(view.name, f"view{i}", 0, y, self.left - 6, ROW)
         with w.font(bold=True, size=NAME):
-            text = fit(view.name, room)
-            ink = (colors.bright if here else colors.text) if shown else colors.hint
+            text = fit(view.name, self.left - 38)
+            ink = (colors.bright if lit else colors.text) if shown else colors.hint
             w.text(14, y, text, ink)
         if text != view.name:
             w.tip(view.name)
@@ -457,10 +455,10 @@ class Timeline:
 
     def _lane(self, draw, lane, light, low=-math.inf, high=math.inf):
         """The marks of one row, or only those between two places in the `light` of the window."""
-        name, y, height, lit = lane
+        name, y, height, ground = lane
         colors, ends = self.ui.colors, (self.left, self.left + self.width)
-        if light and lit:
-            ground = mix(mix(colors.surface, colors.hover, 0.7), colors.bright, LIGHT)
+        if light and ground is not None:
+            ground = mix(ground, colors.bright, LIGHT)
             draw.add_rect_filled((low, y - ROW / 2), (high, y + ROW / 2), u32(ground))
         words = self._instead(name)
         if words is not None and self.open:
@@ -627,23 +625,37 @@ class Timeline:
         digits = decimals(self.length / 2000) + 2 * spot.exact
         return f"{spot.time:.{min(6, digits)}f}"
 
+    def _told(self, spot):
+        """The width of the time on the card, the words after it and the width of both.
+
+        The open rows light up the name of the input, so there the words leave it out.
+        """
+        size = self.ui.widgets.width(self._written(spot), bold=True) + 14
+        words = spot.name and self._words(spot)
+        about = "  ".join(filter(None, (None if self.open else spot.name, words)))
+        about = fit(about, self.width - size - 10)
+        return size, about, size + (text_width(about) + 10 if about else 0)
+
+    def _place(self, spot, wide):
+        """The left edge of a card on the axis, around the pointer as far as there is room."""
+        x = math.floor(self._x(spot.time)) - wide / 2
+        return max(self.left - 4, min(x, self.left + self.width - wide + 4))
+
     def _flag(self, end):
         """The time under the pointer, on the axis or above the bar with what is there."""
         w, colors, spot = self.ui.widgets, self.ui.colors, self._spot
         time, x = self._written(spot), math.floor(self._x(spot.time))
         draw = imgui.get_window_draw_list()
         line = u32(mix(colors.surface, colors.bright, 0.5))
-        size = w.width(time, bold=True) + 14
+        size, about, wide = self._told(spot)
         if self.open:
             draw.add_rect_filled((x, self.top + 1), (x + 1, end + 5), line)
-            place = min(max(x - size / 2, self.left - 4), self.left + self.width - size + 4)
-            w.card(place, end + 5, size, 18, 3)
+            place = self._place(spot, wide)
+            w.card(place, end + 5, wide, 18, 3)
             w.text(place + 7, end + 14, time, colors.bright, bold=True)
+            w.text(place + size + 3, end + 14, about, colors.text)
             return
         draw.add_rect_filled((x, self.top + 1), (x + 1, self.bottom - 3), line)
-        words = spot.name and self._words(spot)
-        about = "  ".join(filter(None, (spot.name, words)))
-        wide = size + (text_width(about) + 10 if about else 0)
         place, y = max(4, min(x - wide / 2, self.right - wide - 4)), self.top - 20
         place = self.ui.rulers.beside(place, y, wide)
         front = imgui.get_foreground_draw_list()  # over the rulers, which are windows
@@ -660,8 +672,11 @@ class Timeline:
         digits = max(0, -math.floor(math.log10(step) + 1e-9))
         first = math.ceil(self.start / step - 1e-9)
         last = math.floor((self.start + self.length) / step + 1e-9)
-        flag = self._spot and self._x(self._spot.time)
-        room = self._spot and w.width(self._written(self._spot), bold=True) / 2 + 12
+        low = high = -math.inf  # the ends of the card, which hides no half of a label
+        if self._spot is not None:
+            wide = self._told(self._spot)[2]
+            low = self._place(self._spot, wide)
+            high = low + wide
         for k in range(first, last + 1):
             x = self._x(k * step)
             text = f"{k * step:.{digits}f}" if digits else grouped(round(k * step))
@@ -669,7 +684,7 @@ class Timeline:
             w.rect(math.floor(x), y + 1, 1, 5, colors.muted, 0)
             half = text_width(text) / 2
             x = min(x, self.left + self.width + 6 - half)  # clear of the speed
-            if flag is None or abs(x - flag) > half + room:
+            if x + half + 5 < low or x - half - 5 > high:
                 w.text(x - half, y + 15, text, colors.hint)
 
     def _bar(self, y):

@@ -439,6 +439,47 @@ def test_a_click_in_the_bar_answers_for_the_input_it_shows(session):
     assert v.selected is v.views["licks"] and v.selected.picked == 2 and v.time == 60
 
 
+def test_the_row_of_the_view_that_the_keys_act_on_stands_out(session):
+    v = session
+    show_rows(v)
+    point(v)  # on no row
+
+    def grounds():
+        image = np.asarray(v.figure.canvas.draw())[..., :3]
+        rows = {name: round(on_session(v, name, 0)[1]) for name in v.views}
+        plain = rgb(v.palette.surface)
+        lit = [name for name, y in rows.items() if image[y - 9, 180].tolist() != plain]
+        marked = [
+            name for name, y in rows.items() if image[y, 1].tolist() == rgb(v.palette.bright)
+        ]
+        return lit, marked
+
+    for name in "units", "laps", "speed":
+        v.controls.focus(v.views[name])
+        draw(v)
+        assert grounds() == ([name], [name])
+
+
+@pytest.mark.parametrize("width", [700, 1280])
+def test_the_card_on_the_axis_tells_all_of_a_label_and_stays_on_it(width):
+    label = "a rather long label of a behavioral state"
+    laps = nap.IntervalSet([0, 40, 95], [5, 60, 100], metadata={"state": [label] * 3})
+    with open_viewer({"laps": laps}, center=50, span=10) as v:
+        v.figure.canvas.set_logical_size(width, 600)
+        v.group_intervals("laps", "state")
+        draw(v)
+        show_rows(v)
+        timeline = v.controls.timeline
+        for t in 0.1, 50, 99.9:
+            point(v, *on_session(v, "laps", t))
+            spot = timeline._spot
+            _, about, wide = timeline._told(spot)
+            assert label in about and about.endswith(" s")
+            left = timeline._place(spot, wide)
+            assert timeline.left - 4 <= left
+            assert left + wide <= timeline.left + timeline.width + 4
+
+
 def test_a_row_shows_hides_and_places_its_view(session, widgets):
     v = session
     v.hide("rest")
@@ -665,21 +706,27 @@ def test_pointing_at_a_row_of_the_session_does_not_shorten_its_name(monkeypatch)
     given = dict(zip(names, (laps, frame, nap.Tsd(t, np.sin(t)))))
     with open_viewer(given, center=50, span=10) as v:
         strike(v, "d")
-        said, fit = [], viz.interface.timeline.fit
-        monkeypatch.setattr(
-            viz.interface.timeline, "fit", lambda *a: said.append(fit(*a)) or said[-1]
-        )
+        said, w = [], v.controls.widgets
+        text = w.text
+
+        def record(x, y, words, *args, **options):
+            said.append(words)
+            return text(x, y, words, *args, **options)
+
+        monkeypatch.setattr(w, "text", record)
         for i, name in enumerate(names):
             point(v, 40, v.controls.timeline.top + 6 + viz.interface.timeline.ROW * (i + 0.5))
+            said.clear()
             draw(v)
-            assert name in said[-6:], said
-        assert "Tsd" in said[-6:]  # a short name leaves room for the type
+            assert name in said, said
+        assert "Tsd" in said  # a short name leaves room for the type
         lane = v.controls.timeline
         point(
             v, lane._x(20), lane.top + 6 + viz.interface.timeline.ROW / 2
         )  # on the first interval
+        said.clear()
         draw(v)
-        assert names[0] in said[-6:], said
+        assert names[0] in said and any(words.endswith("25.00 s") for words in said), said
 
 
 def test_a_row_of_samples_is_as_high_as_its_rate_and_has_marks_while_there_is_room():
