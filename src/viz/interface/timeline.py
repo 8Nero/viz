@@ -21,6 +21,7 @@ BAR, ROW = 30, 24  # pixels of the bar, and of one row of the session
 LANES = {1: (12, 0), 2: (7, 3), 3: (5, 2), 4: (4, 2)}
 PINS = 3
 SPEEDS = [0.25, 0.5, 1.0, 2.0, 4.0]
+CLOSEST = 2  # windows that the timeline shows at least
 LIGHT = 0.13  # share of the bright color in what lies in the window
 
 
@@ -67,8 +68,11 @@ class Timeline:
         self.ui = controls
         self.viewer = viewer = controls.viewer
         self.open = False
+        # The part of the session on show, at first all of it.
         self.start = viewer.start
-        self.length = (viewer.stop - viewer.start) or 1.0
+        self.length = self.whole = (viewer.stop - viewer.start) or 1.0
+        self._window = None  # the last one that this part was checked for
+        self._away = False  # whether a zoom or a swipe here left the window behind
         # A probe has no times.
         sources = {name: camera.video for name, camera in viewer.cameras.items()}
         sources |= {panel.name: panel.track for panel in viewer.panels}
@@ -145,6 +149,62 @@ class Timeline:
             self.ui.size = size
             self.viewer._arrange()
 
+    # The part of the session on show.
+
+    @property
+    def zoomed(self):
+        return self.length < self.whole
+
+    def show_all(self):
+        self._show(self.viewer.start, self.whole)
+
+    def zoom(self, factor):
+        """Show more or less of the session around the pointer."""
+        t = self._time_at(imgui.get_io().mouse_pos.x)
+        length = min(self.whole, max(self.length * factor, self._shortest))
+        self._show(t - (t - self.start) / self.length * length, length)
+        self._away = not self._has_window
+
+    def pan(self, pixels):
+        self._show(self.start + pixels / self.width * self.length, self.length)
+        self._away = not self._has_window
+
+    def _show(self, start, length):
+        first = self.viewer.start
+        self.start, self.length = max(first, min(start, first + self.whole - length)), length
+        for stamps in self.stamps.values():
+            stamps.look(self.start, self.start + length)
+
+    @property
+    def _shortest(self):
+        return min(self.whole, CLOSEST * self.viewer.span)
+
+    @property
+    def _has_window(self):
+        """Whether all of the window that lies in the session is on show."""
+        viewer, (low, high) = self.viewer, self.viewer._window.bounds
+        low, high = max(low, viewer.start), min(high, viewer.start + self.whole)
+        slack = 1e-9 * self.whole  # the last digits of a sum
+        return self.start - slack <= low and high <= self.start + self.length + slack
+
+    def _follow(self):
+        """Bring the window back once it leaves the part on show, into the middle.
+
+        That part holds still while the pointer drags in it, because the time under the pointer
+        would run away. During playback one can look elsewhere.
+        """
+        viewer = self.viewer
+        if viewer._window == self._window or self._grip is not None:
+            return
+        self._window = viewer._window
+        if self.length < self._shortest:
+            self._show(self.start, self._shortest)
+        if self._has_window:
+            self._away = False
+        elif not (self._away and viewer.playing):
+            self._show(viewer.center - self.length / 2, self.length)
+            self._away = False
+
     # Timestamps in files.
 
     def _fetch(self, name):
@@ -199,6 +259,7 @@ class Timeline:
         self.left = 132 if size.x < 760 else 196
         self.width = int(size.x - self.left - 62 - max(42, widest + 8))
         self._spot = None
+        self._follow()
         ui.widgets.rect(0, self.top, size.x, 1, colors.divider, 0)
         if self.width >= 40:
             lanes = list(self._rows() if self.open else self._lanes())
@@ -213,6 +274,8 @@ class Timeline:
         with ui.widgets.font(size=NAME):
             self._bar(self.bottom - BAR / 2)
         imgui.end()
+        if not imgui.is_mouse_down(0):
+            self._grip = None  # only now, because the draw that lets go still needs it
 
     def _lanes(self):
         """The pinned rows and the guest share the height of the bar, around its middle."""
@@ -315,8 +378,11 @@ class Timeline:
         clicked, _ = self.ui.widgets.target(
             "", f"times{i}", self.left - 4, y, self.width + 8, ROW
         )
-        x = imgui.get_io().mouse_pos.x
+        io = imgui.get_io()
+        x = io.mouse_pos.x
         if imgui.is_item_hovered():
+            if io.key_ctrl or io.key_super:  # else the wheel scrolls the rows
+                self.ui.scroll(None, self.viewer._anchor_time)
             self._spot = self._aim(name, x)
             imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
         if self._drags():
@@ -328,7 +394,7 @@ class Timeline:
                 self.viewer.pause()
                 self.viewer.seek(t)
         elif clicked and not dragged():
-            self._go(self._aim(name, x))
+            self._click(self._aim(name, x))
 
     def _drags(self):
         """Whether the pointer drags the last item, also in the draw that lets it go.
@@ -338,6 +404,13 @@ class Timeline:
         if imgui.is_item_activated():
             self._grip = None
         return (imgui.is_item_active() or imgui.is_item_deactivated()) and dragged()
+
+    def _click(self, spot):
+        """Go there. The second click of two shows the whole session again."""
+        if self.zoomed and imgui.get_io().mouse_clicked_last_count[0] == 2:
+            self.show_all()
+        else:
+            self._go(spot)
 
     def _go(self, spot):
         viewer = self.viewer
@@ -360,14 +433,16 @@ class Timeline:
             y = imgui.get_io().mouse_pos.y
             below = (lane.name for lane in lanes if y < lane.y + lane.height / 2 + 1.5)
             name = None if self.open or not lanes else next(below, lanes[-1].name)
+            self.ui.scroll(None, viewer._anchor_time)
             spot = self._spot = self._aim(name, x)
             imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
-            self.ui.scroll(None, viewer._anchor_time)
         if self._drags():
             if self._grip is None:
                 low, high = self._window_edges()
                 press = x - imgui.get_mouse_drag_delta(0, 0).x
-                held = low - 3 <= press <= high + 3
+                start, stop = viewer._window.bounds
+                seen = start < self.start + self.length and stop > self.start
+                held = seen and low - 3 <= press <= high + 3
                 self._grip = self._x(viewer.center) - press if held else 0.0
                 viewer._clock.remember()
             # Beyond the ends too, or the window could not get there with its edge held.
@@ -375,7 +450,7 @@ class Timeline:
             if t != viewer.center:
                 viewer._carry(t)
         elif clicked and spot is not None and not dragged():
-            self._go(spot)
+            self._click(spot)
 
     def _window_edges(self):
         """The left and the right edge of the window on the session, wide enough to find."""
@@ -396,7 +471,10 @@ class Timeline:
         above = self.top + 6 if self.open else top  # where rows that scroll are cut
         if self.open:
             self._axis(end)
-        draw.push_clip_rect((0, above), (self.right, bottom))
+        if self.zoomed:
+            self._part(draw)
+        sides = self.left - 4, self.left + self.width + 4
+        draw.push_clip_rect((sides[0], above), (sides[1], bottom))
         for lane in lanes:
             self._lane(draw, lane, 0)
         draw.pop_clip_rect()
@@ -414,14 +492,26 @@ class Timeline:
         draw.pop_clip_rect()
         edge = u32(mix(colors.surface, colors.bright, 0.75))
         draw.add_rect((low, top), (high, bottom), edge, 2)
+        draw.push_clip_rect((sides[0], top), (sides[1], bottom))
         if viewer.loop is not None:
             start, stop = map(self._x, viewer.loop)
             corners = (start, bottom - 2), (max(stop, start + 2), bottom)
             draw.add_rect_filled(*corners, u32(colors.bright))
         now = math.floor(self._x(viewer.time))
         draw.add_rect_filled((now, top), (now + 2, bottom), u32(colors.bright))
+        draw.pop_clip_rect()
         if self._spot is not None:
             self._flag(end)
+
+    def _part(self, draw):
+        """A line for the whole session at the upper edge, brighter where the part on show is."""
+        colors, y = self.ui.colors, self.top
+        wide = max(8, self.length / self.whole * self.width)
+        share = (self.start - self.viewer.start) / (self.whole - self.length)
+        x = self.left + share * (self.width - wide)
+        end = self.left + self.width
+        draw.add_rect_filled((self.left, y), (end, y + 2), u32(colors.rail))
+        draw.add_rect_filled((x, y), (x + wide, y + 2), u32(colors.text))
 
     def _lane(self, draw, lane, light, low=-math.inf, high=math.inf):
         """The marks of one row, or only those between two places in the `light` of the window."""
@@ -479,7 +569,8 @@ class Timeline:
     def _drawn(self, name, height):
         """Rectangles around the middle of a row: left, right, half the height and two inks.
 
-        They stay the same until the input, its colors or the size of the window change.
+        They stay the same until the input, its colors, the size of the window or the part
+        on show change.
         """
         view, stamps, colors = self.viewer.views[name], self.stamps[name], self.ui.colors
         if not stamps.ready:
@@ -490,7 +581,7 @@ class Timeline:
         shown = view.track.visible if stamps.kind == "intervals" else None
         # The objects themselves, so that no other one gets the identity of an old one.
         needs = paint, groups, shown, colors
-        sizes = height, row, self.left, self.width
+        sizes = height, row, self.left, self.width, self.start, self.length
         last = self._marks.get(name)
         if last and last[1] == sizes and all(a is b for a, b in zip(last[0], needs)):
             return last[2]
@@ -514,7 +605,7 @@ class Timeline:
             halves = np.where(rates > 0, 0.5 if few else np.rint(height * _tall(rates)) / 2, 0)
             for x0, x1, half in _steps(halves):
                 yield left + x0, left + max(x1, x0 + 1.5), half, *inks
-            for t in stamps.times() if few else ():
+            for t in stamps.times_in_view() if few else ():
                 x = math.floor(self._x(t))
                 yield x, x + 1, min(height, 10) / 2, *inks
         elif stamps.kind == "intervals":
@@ -545,7 +636,7 @@ class Timeline:
         """Single marks while there is room for them. Where they crowd, height is how many."""
         count = self._columns
         if stamps.few(count, row):
-            for t in stamps.times(row):
+            for t in stamps.times_in_view(row):
                 x = math.floor(self._x(t))
                 yield x, x + 2, height / 2, *inks
             return
@@ -588,7 +679,7 @@ class Timeline:
             return f"frame {grouped(view.video.index_at(t))}"
         rate = stamps.rates(self.width)[min(self.width - 1, int(self._x(t) - self.left + 1e-4))]
         # A sample that is alone in its epoch has none.
-        return f"{grouped(float(f'{rate:.3g}'))} Hz" if rate * self.length > 1.01 else None
+        return f"{grouped(float(f'{rate:.3g}'))} Hz" if rate * self.whole > 1.01 else None
 
     def _written(self, spot):
         digits = decimals(self.length / 2000) + 2 * spot.exact

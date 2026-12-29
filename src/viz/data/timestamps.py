@@ -33,11 +33,12 @@ class Timestamps:
 
     A group that keeps its spikes in a file is not `ready` until `read` has run once, on the
     worker of the loader. Only its kind, count and spans are known before.
-    Rows and positions are those of the source.
+    Rows and positions are those of the source. What is drawn lies in the `view`, which is a
+    part of the session once the timeline is zoomed in. Edges to step to come from all of it.
     """
 
     def __init__(self, source, start, stop):
-        self.start, self.stop = start, stop
+        self.start, self.stop = self.view = start, stop
         self._cache = {}
         self._filter = None, None  # the mask and the label codes behind the cached intervals
         self._times = self._units = None
@@ -71,6 +72,23 @@ class Timestamps:
         self._units = np.split(events.t[units.argsort(kind="stable")], ends[:-1])
         self._times = events.t  # last, because now it is ready
 
+    def look(self, start, stop):
+        """Draw another part of the session."""
+        if (start, stop) != self.view:
+            self.view = start, stop
+            # What does not depend on it has a name alone as its key.
+            self._cache = {k: v for k, v in self._cache.items() if isinstance(k, str)}
+
+    def _within(self, bounds):
+        """The slice of sorted (start, end) rows that touch the view."""
+        low, high = self.view
+        first = bounds[:, 1].searchsorted(low)
+        return slice(first, max(first, bounds[:, 0].searchsorted(high, side="right")))
+
+    def times_in_view(self, row=None):
+        times, (low, high) = self.times(row), self.view
+        return times[times.searchsorted(low) : times.searchsorted(high, side="right")]
+
     def times(self, row=None):
         """All timestamps in order, or those of one unit."""
         if row is None:
@@ -91,7 +109,7 @@ class Timestamps:
         return self._cached((n, row), self._columns, n, row)
 
     def _columns(self, n, row):
-        counts = crowd(self.times(row), self.start, self.stop, n)
+        counts = crowd(self.times(row), *self.view, n)
         return counts, max(1, int(counts.max()))
 
     def few(self, n, row=None, room=3):
@@ -107,8 +125,8 @@ class Timestamps:
         times, spans, rates = self._times, self.spans, np.zeros(n)
         if not len(times) or not len(spans):
             return rates
-        edges = np.linspace(self.start, self.stop, n + 1)
-        for first, stop in runs(spans, self.start, self.stop, n):
+        edges = np.linspace(*self.view, n + 1)
+        for first, stop in runs(spans[self._within(spans)], *self.view, n):
             rates[first:stop] = 1.0
         # The steps between the samples around a column tell its rate. Their number in it would
         # go up and down where it holds only a few. Those of another epoch are left out.
@@ -210,16 +228,18 @@ class Timestamps:
         return self._cached(n, self._blocks, n, *shown)
 
     def _blocks(self, n, rows, bounds, codes):
-        pixel = (self.stop - self.start) / n
+        low, high = self.view
+        pixel, seen = (high - low) / n, self._within(bounds)
+        rows, codes, bounds = rows[seen], codes[seen], np.clip(bounds[seen], low, high)
         # One of two pixels or more covers a whole one, so nothing can hide it.
         short = bounds[:, 1] - bounds[:, 0] < 2 * pixel
         own = np.bincount(codes[~short], minlength=codes.max(initial=0) + 1)
-        columns, best = _share(bounds[short] - self.start, codes[short], pixel, n, own)
-        edges = np.linspace(self.start, self.stop, n + 1)
+        columns, best = _share(bounds[short] - low, codes[short], pixel, n, own)
+        edges = np.linspace(low, high, n + 1)
         filled = np.zeros(n, dtype=bool)
         filled[columns] = True
         long = bounds[~short]
-        first, last = _pixels(long - self.start, pixel, n)
+        first, last = _pixels(long - low, pixel, n)
         start = np.where(filled[first], edges[first + 1], long[:, 0])
         end = np.where(filled[last], edges[last], long[:, 1])
         return (

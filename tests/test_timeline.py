@@ -10,6 +10,7 @@ from imgui_bundle import imgui
 import viz
 from tests._offscreen import (
     click,
+    double_click,
     drag,
     draw,
     flick,
@@ -220,6 +221,126 @@ def test_a_drag_in_the_bar_moves_the_window_and_keeps_the_place_of_the_cursor(se
         draw(v)
         assert v.span < before[1]
         assert (t - v.center) / v.span == pytest.approx(before[0], abs=0.01)
+
+
+def scroll(v, at, up=0, sideways=0, held=("Control",)):
+    """Turn the wheel over a place, with Cmd or Ctrl unless told otherwise."""
+    x, y = at
+    point(v, x, y)
+    v.controls._scrolled = 0.0, 0.0, 0.0  # a gesture of its own
+    send(v, "wheel", x=x, y=y, dx=-sideways, dy=-up, modifiers=held)
+    draw(v)
+    send(v, "pointer_move", x=x, y=y, button=0, buttons=())
+
+
+def part(v):
+    timeline = v.controls.timeline
+    return timeline.start, timeline.start + timeline.length
+
+
+@pytest.mark.parametrize("held", ["Control", "Meta"])
+def test_the_timeline_zooms_around_the_pointer_and_leaves_the_window_alone(session, held):
+    v = session
+    timeline, window = v.controls.timeline, v._window
+    for name in None, "licks":
+        if name:
+            show_rows(v)
+        window = v._window  # the rows take some of the height, but no time
+        at = x, _ = on_session(v, name, 40)
+        scroll(v, at, 400, held=(held,))
+        assert timeline.zoomed and timeline._time_at(x) == pytest.approx(40, abs=0.2)
+        assert v._window == window
+        before = part(v)
+        scroll(v, at, sideways=60, held=(held,))
+        assert timeline.length == pytest.approx(before[1] - before[0])
+        assert part(v)[0] != before[0] and v._window == window
+        for _ in range(12):
+            scroll(v, at, 400, held=(held,))
+        assert timeline.length == 2 * v.span
+        for _ in range(12):
+            scroll(v, at, -400, held=(held,))
+        assert part(v) == (v.start, v.start + timeline.whole) and not timeline.zoomed
+    # Without the key it still zooms the window.
+    scroll(v, on_session(v, None, 50), 200, held=())
+    assert v.span < window.span and not timeline.zoomed
+
+
+def test_a_second_click_or_a_reset_shows_the_whole_session_again(session):
+    v = session
+    timeline = v.controls.timeline
+    for name in None, "speed":
+        if name:
+            show_rows(v)
+        scroll(v, on_session(v, name, 50), 400)
+        at = on_session(v, name, 45)
+        double_click(v, (at, at))
+        draw(v)
+        assert not timeline.zoomed and v.time == pytest.approx(45, abs=0.2)
+        v.seek(50)
+        draw(v)
+    scroll(v, on_session(v, None, 50), 400)
+    strike(v, "r", "r")
+    assert not timeline.zoomed
+
+
+def test_the_timeline_follows_a_window_that_leaves_it_but_lets_one_look_elsewhere(session):
+    v = session
+    timeline = v.controls.timeline
+    scroll(v, on_session(v, None, 50), 400)
+    start, stop = part(v)
+    assert 20 < stop - start < 60
+    v.seek(51)
+    draw(v)
+    assert part(v) == (start, stop)  # still in it
+    v.seek(90)
+    draw(v)
+    assert part(v)[0] <= 85 and part(v)[1] >= 95
+    assert timeline.length == pytest.approx(stop - start)
+    v.seek(50)
+    v.span = 80  # longer than the part on show
+    draw(v)
+    assert part(v)[0] <= 10 and part(v)[1] >= 90
+
+    v.seek(50, span=5)
+    timeline.show_all()
+    draw(v)
+    scroll(v, on_session(v, None, 0), 800)
+    elsewhere = part(v)
+    assert elsewhere[1] < 47
+    draw(v)
+    assert part(v) == elsewhere
+    v.play()
+    for _ in range(5):
+        v._clock.move(v.center + 1)
+        v.figure.canvas.draw()
+    assert part(v) == elsewhere
+    v.pause()
+    v.seek(80)
+    draw(v)
+    assert part(v)[0] <= 77.5 and part(v)[1] >= 82.5
+
+
+def test_a_drag_in_a_zoomed_timeline_is_finer_and_follows_only_after_it(session):
+    v = session
+    timeline = v.controls.timeline
+    scroll(v, on_session(v, None, 50), 400)
+    shown, step = part(v), timeline.length / timeline.width
+    x, y = on_session(v, None, 50)
+    sweep(v, (x, y), (x + 40, y))
+    assert v.center == pytest.approx(50 + 40 * step) and step < 0.6 * 100 / timeline.width
+    end = timeline.left + timeline.width
+    pull_to(v, end, y)
+    for _ in range(3):
+        draw(v)
+    assert part(v) == shown and v.center == pytest.approx(shown[1], abs=0.1)
+    release(v, end, y)
+    draw(v)
+    draw(v)
+    assert part(v)[0] > shown[0] and timeline._has_window
+    x, _ = on_session(v, None, v.center)
+    before = v.center
+    drag(v, y, x, x + 10)
+    assert v.center == pytest.approx(before + 10 * step)
 
 
 def test_the_frame_in_the_bar_ends_where_the_window_does(session):

@@ -274,3 +274,38 @@ def test_the_edges_are_those_of_epochs_or_of_the_intervals_on_show():
     assert [laps.edge(t, False) for t in (8, 5, 3)] == [(5, 1), (3, 1), (1, 0)]
     track.show_lengths((1.5, np.inf))
     assert laps.edge(5, True) is None
+
+
+def test_a_part_of_the_session_is_drawn_like_a_session_of_its_own():
+    rng = np.random.default_rng(0)
+    ends = np.sort(rng.uniform(0, 100, 400)).reshape(-1, 2)
+    label = np.array(list("abc"))[rng.integers(0, 3, len(ends))]
+    epochs = nap.IntervalSet([0, 40, 80], [30, 60, 100])
+    laps = nap.IntervalSet(ends[:, 0], ends[:, 1], metadata={"label": label})
+    events = nap.Ts(np.sort(rng.uniform(0, 100, 5000)))
+    signal = nap.Tsd(np.arange(0, 100, 0.01), np.zeros(10_000), time_support=epochs)
+    for low, high in (20, 45), (31, 39), (99, 100), (50.001, 50.002):
+        rows = [stamps(data, 0, 100) for data in (events, signal, laps)]
+        steps = [row.edge(50, True) for row in rows[1:]]
+        for row in rows:
+            row.look(low, high)
+        counts, _ = rows[0].columns(50)
+        seen = events.t[(events.t >= low) & (events.t <= high)]
+        np.testing.assert_array_equal(counts, np.histogram(seen, 50, (low, high))[0])
+        np.testing.assert_array_equal(rows[0].times_in_view(), seen)
+
+        middles = low + (np.arange(50) + 0.5) * (high - low) / 50
+        inside = ((epochs.start <= middles[:, None]) & (middles[:, None] <= epochs.end)).any(1)
+        rates = rows[1].rates(50)
+        np.testing.assert_allclose(rates[inside], 100, rtol=0.02)
+        assert (rates > 0).sum() <= inside.sum() + 2  # an epoch can end within a column
+
+        bounds, positions = rows[2].interval_blocks(500)
+        assert (bounds >= low - 1e-9).all() and (bounds <= high + 1e-9).all()
+        touched = (laps.start < high) & (laps.end > low)
+        assert set(positions) <= set(np.flatnonzero(touched))
+        assert len(positions) or not touched.any()
+        # The keys still step through all of the session.
+        assert [row.edge(50, True) for row in rows[1:]] == steps
+        rows[0].look(0, 100)
+        assert rows[0].columns(50)[0].sum() == 5000

@@ -2,6 +2,7 @@
 
 import math
 import re
+import sys
 from bisect import bisect_left
 from contextlib import contextmanager
 from functools import lru_cache
@@ -13,6 +14,7 @@ from imgui_bundle import imgui
 from .scales import within
 from .theme import u32
 
+COMMAND = "Cmd" if sys.platform == "darwin" else "Ctrl"
 FONT_SIZE = 14  # of most words, 12 px in the units of a web page
 NAME = 15  # of names and values in the plots and of the labels of a setting
 ICON = 24, 22  # hit target of a bare glyph

@@ -9,7 +9,7 @@ from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
 from ..style.scales import grouped
-from ..style.widgets import FONT_SIZE, NAME, fit, text_width
+from ..style.widgets import COMMAND, FONT_SIZE, NAME, fit, text_width
 from .pickers import Item, Lines, with_numbers
 
 WIDTH, HEAD = 460, 44  # of the list, and height of the line to type in
@@ -340,5 +340,6 @@ def gestures(viewer):
             if count > 1 or viewer.maximized
             else "Close the view",
         )
+    yield f"{COMMAND} + scroll", "Zoom the session in the bar. Double-click for all"
     yield "Session row", "Click to go to the nearest event or interval and select it"
     yield "Row name", "Click to show the view, drag to place it"

@@ -1432,12 +1432,15 @@ class Viewer:
     def reset(self):
         """Pause, clear the loop, restore the window and refit all views. The cursor stays.
 
+        The timeline shows the whole session again.
+
         The window is the one that the figure opened with, or as long a one around a cursor
         outside of it. Ticks get back their automatic height. `back` returns to the window from
         before.
         """
         self._clock.reset()
         self._after_seek()
+        self.controls.timeline.show_all()
         for view in (*self.panels, *self.cameras.values()):
             self._reset_view(view)
 

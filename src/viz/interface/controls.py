@@ -1,7 +1,6 @@
 """The keyboard, gestures over the views and what is drawn on top of them."""
 
 import math
-import sys
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -22,7 +21,7 @@ from ..style.coloring import VALUE, full_turn
 from ..style.overlays import PLATE, sample_dots, time_marks, wrapped_text
 from ..style.scales import between, bounded
 from ..style.theme import u32
-from ..style.widgets import FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
+from ..style.widgets import COMMAND, FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
 from ..views.legends import Legends
 from .find import Find
 from .inspector import SIZES, Inspector
@@ -55,7 +54,6 @@ class Shortcut(NamedTuple):
         return zip(self.both, keys, (partial(action, -1), partial(action, 1)))
 
 
-COMMAND = "Cmd" if sys.platform == "darwin" else "Ctrl"
 # One table feeds the key handler, the tooltips, the menus and Find.
 KEYS = [
     Shortcut("Space", "toggle", "Play or pause", [" "]),
@@ -878,7 +876,8 @@ class Controls(ImguiWindow):
     def scroll(self, panel, t):
         """Zoom, move the window or size the marks. The sum of a gesture tells if it goes sideways.
 
-        On the timeline there is no panel with marks to size.
+        On the timeline there is no panel with marks to size. With Cmd or Ctrl that one zooms and
+        moves itself.
         """
         io, viewer, now = imgui.get_io(), self.viewer, perf_counter()
         sideways, up = io.mouse_wheel_h, io.mouse_wheel
@@ -889,10 +888,16 @@ class Controls(ImguiWindow):
             across = along = 0.0
         across, along = across + sideways, along + up
         self._scrolled = across, along, now + 0.2
-        if io.key_alt and panel is not None:
+        flat = abs(across) > abs(along)
+        if panel is None and (io.key_ctrl or io.key_super):
+            if flat:
+                self.timeline.pan(self._swipe * sideways)
+            elif up:
+                self.timeline.zoom(2 ** (-up / 4))
+        elif io.key_alt and panel is not None:
             # macOS turns the wheel sideways while Shift is held.
             self._resize_marks(panel, up or sideways, io.key_shift)
-        elif abs(across) > abs(along):
+        elif flat:
             width = viewer._pixels if panel is None else panel.subplot.viewport.rect[2]
             viewer._pan(viewer.center + self._swipe * sideways * viewer.span / max(1, width))
         elif up:
