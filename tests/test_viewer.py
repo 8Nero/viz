@@ -2035,7 +2035,7 @@ def test_viz_loads_imgui_before_a_script_loads_fastplotlib():
     assert out.stdout.split() == ["True", "False", "False"], out.stderr
 
 
-def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
+def test_guides_sit_in_the_plots_and_theme_switch_reuses_graphics(labels):
     t = np.linspace(0, 10, 301)
     inputs = {
         "signal": nap.Tsd(t=t, d=10 + np.cos(t)),
@@ -2044,31 +2044,31 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
     }
     with open_viewer(inputs, center=5, span=10, units={"signal": "mV"}) as viewer:
         draw(viewer)
-        assert viewer.theme == "dark" and viewer.guides == "none"
+        assert viewer.theme == "dark" and viewer.guides is False
         signal, events, epochs = viewer.panels
         assert signal.scale.center == pytest.approx(10, abs=0.001)
         assert signal.unit == "mV"
         assert events.unit == epochs.unit == ""
         canvas = viewer.figure.canvas
 
-        def bar(panel):
-            """Count the pixels as bright as a scale bar in a plot's bottom-right corner."""
-            left, top, width, height = (round(v) for v in panel.subplot.viewport.rect)
-            corner = np.asarray(canvas.draw())[top + height - 50 : top + height]
-            pixels = corner[:, left + width - 120 : left + width, :3]
-            return np.count_nonzero(np.all(pixels > 215, axis=2))
+        def marked():
+            """The labels in the plots."""
+            labels.clear()
+            canvas.draw()
+            return labels
 
-        assert not bar(signal) and not bar(events)
-        viewer.controls.switch_scales()
-        assert viewer.guides == "bars"
+        assert not marked()
+        viewer.guides = True
         for width in (940, 460):
             canvas.set_logical_size(width, 420)
             draw(viewer)
             rects = [p.subplot.viewport.rect for p in (signal, events)]
             assert {(x, w) for x, y, w, h in rects} == {(0, width)}
             assert viewer.loader.loaded.pixels == viewer._pixels == width
-            # Both in the only plot that is high enough for them.
-            assert bar(signal) > 20 and not bar(epochs)
+            # All of them at the right edge of the only plot that has values.
+            assert marked() and all(text.endswith(" mV") for text, *_ in labels)
+            bottom = signal.subplot.viewport.rect[3]
+            assert all(x == width - 10 and y < bottom for _, x, y in labels)
         graphics = [p.graphic for p in viewer.panels]
         loaded = viewer.loader.loaded
         viewer.controls.switch_theme()
@@ -2081,8 +2081,9 @@ def test_scale_bars_sit_in_the_plots_and_theme_switch_reuses_graphics():
         viewer.controls.switch_theme()
         draw(viewer)
         assert np.asarray(canvas.draw())[40, 10, 0] < 60
-        viewer.controls.switch_scales()
-        assert viewer.guides == "none" and not any(map(bar, viewer.panels))
+        viewer.guides = False
+        draw(viewer)
+        assert not marked()
         assert (viewer.center, viewer.span) == (5, 10)
 
 
@@ -2092,7 +2093,7 @@ def test_a_gain_stays_with_its_stack_and_reset_refits_both_panels():
         "raw": nap.TsdFrame(t=t, d=np.column_stack([t, -t])),
         "other": nap.Tsd(t=[0, 1, 2, 3], d=[0, 1, 0, 100]),
     }
-    with open_viewer(inputs, center=0.5, span=1, guides="bars", theme="light") as viewer:
+    with open_viewer(inputs, center=0.5, span=1, guides=True, theme="light") as viewer:
         draw(viewer)
         stack, other = viewer.panels
         opening = other.scale.spacing

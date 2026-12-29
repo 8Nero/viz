@@ -620,6 +620,11 @@ class Panel(View):
         return self.track.is_frame or self.track.is_group
 
     @property
+    def has_guides(self):
+        """Whether it has values or named rows, unlike intervals and single events."""
+        return self.track.kind == "trace" or self.track.is_group
+
+    @property
     def lane(self):
         """Top and height on the canvas of what the rows share, below the name of the view.
 
@@ -910,7 +915,7 @@ class Panel(View):
                 loaded = True
         return loaded
 
-    def overlay(self, window, waiting, problem, guides, hover):
+    def overlay(self, window, waiting, problem, hover):
         # The ImGui background sits above the plots and below hover tooltips.
         draw = imgui.get_background_draw_list()
         left, top, width, height = self.subplot.viewport.rect
@@ -925,19 +930,22 @@ class Panel(View):
         self.show_status(draw, waiting, problem)
         if not len(self.labels):
             return
-        pointed = hover is not None and guides != "axes"
-        guided = pointed or guides == "bars"  # pointing shows here what bars show everywhere
-        single = self.has_trace and len(self.labels) == 1
-        if self.axis is not None and guided or single and pointed:
-            overlays.value_axis(draw, self)
-        elif self.axis is None and self.has_rows and not self.areas and guided:
-            overlays.row_names(draw, self, hover and hover.row)
-        if self.axis is not None and self.track.is_group and hover is not None:
-            overlays.row_names(draw, self, hover.row)  # only the pointed unit, by its value
+        if self.guides or hover is not None:
+            self._draw_guides(draw, hover and hover.row)
         if self.picked_row is not None and not self.areas:
             overlays.selected_row(draw, self)
-        if guides != "axes" and self.has_trace:
-            row = hover.row if pointed else None
-            # The scale of a single trace is beside its axis already.
-            if not (pointed and single) and (row is not None or guides == "bars"):
+
+    def _draw_guides(self, draw, row):
+        """The values of a plot, or the names of its rows with their scale. One `row` is lit.
+
+        They are the same for a pointer as when they stay, so that pointing changes none.
+        """
+        stacked = self.has_trace and len(self.labels) > 1
+        if self.axis is not None or self.areas or self.has_trace and not stacked:
+            overlays.value_axis(draw, self)
+            if self.track.is_group and row is not None:
+                overlays.row_names(draw, self, row)  # only the pointed unit, by its value
+        elif self.has_rows:
+            overlays.row_names(draw, self, row)
+            if stacked:
                 overlays.amplitude_bar(draw, self, row)

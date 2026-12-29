@@ -58,7 +58,8 @@ def probes():
 
 def styled(v, given):
     """Change something of every kind."""
-    v.theme, v.guides = "light", "bars"
+    v.theme = "light"
+    v.show_guides("units")
     v.group_intervals("laps", "side", separate=True, named=False)
     v.set_category_visible("laps", 'o"dd', False)
     v.show_lengths("laps", 2.5)

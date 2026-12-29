@@ -139,8 +139,11 @@ def look(viewer):
     lines = []
     if viewer.theme != "dark":
         lines.append(f"viewer.theme = {_write(viewer.theme)}")
-    if viewer.guides != "none":
-        lines.append(f"viewer.guides = {_write(viewer.guides)}")
+    if viewer.guides:
+        lines.append("viewer.guides = True")
+    else:
+        kept = (view.name for view in viewer.views.values() if view.guides)
+        lines.extend(_call("show_guides", name) for name in kept)
     for panel in viewer.panels:
         if panel.track.kind == "intervals":
             lines.extend(_intervals(viewer, panel))

@@ -142,7 +142,7 @@ class StateSpace3D(StateSpace):
             "zoom": 1,
         }
 
-    def settle(self, guides):
+    def settle(self):
         """Follow the size of the view, and put a grid on the walls if they have numbers."""
         if self.turning:
             since, start, goal = self._turn
@@ -156,9 +156,9 @@ class StateSpace3D(StateSpace):
                 self.look(*goal)
         self.subplot.camera.set_state(self.view)
         size = self.subplot.viewport.rect[2:]
-        seen = *size, guides == "axes"
+        seen = *size, self.panel.guides
         if seen != self._seen:
-            self._seen, self._room = seen, min(size * self._share) if guides == "axes" else 0
+            self._seen, self._room = seen, min(size * self._share) if self.panel.guides else 0
             self._draw_box()
             self._cut()
 
@@ -513,10 +513,13 @@ class StateSpace3D(StateSpace):
                 self.axis = axis
         return super().hover_at(x, y) if self.axis is None else Hover(None, None)
 
-    def _guide(self, draw, hover, guides):
-        """Name the axes for a pointer. A line below a pointed sample tells its height."""
+    def _guide(self, draw, hover):
+        """Name the axes. Their values need room, so only guides that stay have them.
+
+        A line below a pointed sample tells its height.
+        """
         self._names = {}
-        if not self.box.visible or hover is None and guides == "none":
+        if not self.box.visible or hover is None and not self.panel.guides:
             return
         (x0, y0, level), (x1, y1, _) = self._sides
         # Two axes along the rim in front, and an upright edge. From the places inside a line of

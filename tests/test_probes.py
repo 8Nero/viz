@@ -103,7 +103,7 @@ def test_geometry_is_copied_and_joins_are_validated_before_opening(probe, source
 
 
 def test_filtered_raster_preserves_ids_colors_sorting_and_events(sources, probe):
-    with linked(sources, probe, guides="axes") as v:
+    with linked(sources, probe, guides=True) as v:
         a, b = v.panels
         assert "shank" not in sources["LFP"].metadata
         for name in sources:

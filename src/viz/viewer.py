@@ -67,7 +67,7 @@ class Viewer:
         span=None,
         theme="dark",
         units=None,
-        guides="none",
+        guides=False,
         probes=None,
         layout=None,
     ):
@@ -110,7 +110,7 @@ class Viewer:
                     track.share_labels(stack.labels)
         self._theme = theme
         self.palette = palette(theme)
-        self.guides = guides
+        _check_guides(guides)
         filmed = [(v.t[0], v.t[-1]) for v in videos.values()]
         bounds = [t.bounds for t in self.tracks if t.bounds is not None] + filmed
         if not bounds:
@@ -146,6 +146,7 @@ class Viewer:
         self.figure.canvas.set_title("viz  |  " + "  /  ".join(map(str, objects)))
         self.figure.remove_imgui_right_click()
         self._make_views(videos)
+        self.guides = guides
         self.selected = None  # the view with a selected row, interval, event or body part
         self._range = None
         self._focused = None  # the view that was clicked last
@@ -247,14 +248,26 @@ class Viewer:
 
     @property
     def guides(self):
-        """What stays on screen in every plot: 'none', scale 'bars' or boxed 'axes'."""
-        return self._guides
+        """Whether all views keep their row names, values and scale bars on screen.
+
+        A view without them shows them under the pointer. Set True or False for all views at
+        once, or use `show_guides` for one.
+        """
+        views = [view for view in self.views.values() if view.has_guides]
+        return bool(views) and all(view.guides for view in views)
 
     @guides.setter
-    def guides(self, mode):
-        if mode not in ("none", "bars", "axes"):
-            raise ValueError("guides must be 'none', 'bars' or 'axes'")
-        self._guides = mode
+    def guides(self, visible):
+        _check_guides(visible)
+        for view in self.views.values():
+            view.guides = visible and view.has_guides
+
+    def show_guides(self, name, visible=True):
+        """Keep the row names, values and scale bar of one view on screen, or stop with False."""
+        view = self._view(name)
+        if not view.has_guides:
+            raise ValueError(f"{view.name} has no rows or values to name")
+        view.guides = bool(visible)
 
     @property
     def theme(self):
@@ -1532,7 +1545,7 @@ class Viewer:
             camera.sync(self.time)
         self._link_selection()
         for panel in self.spatial_panels:
-            panel.state.settle(self.guides)
+            panel.state.settle()
         half = self.span / 2
         bounds = self._offset - half, self._offset + half
         for panel in self.time_panels:
@@ -1566,6 +1579,12 @@ class Viewer:
                     self._pick(other, row)
 
 
+def _check_guides(visible):
+    """Refuse other values, such as a word, that would silently count as True."""
+    if not isinstance(visible, bool | np.bool_):
+        raise TypeError(f"guides must be True or False, not {visible!r}")
+
+
 def _release(figure):
     """Let the garbage collector have a closed figure, with some 40 MB of buffers and textures.
 
@@ -1592,7 +1611,7 @@ def show(
     span=None,
     theme="dark",
     units=None,
-    guides="none",
+    guides=False,
     probes=None,
     layout=None,
 ):
@@ -1607,7 +1626,8 @@ def show(
     a view too. A `layout` arranges the views as in `Viewer.set_layout`. These three win over
     what an object brings along.
 
-    The `theme` is "dark" or "light", and `guides` are "none", "bars" or "axes".
+    The `theme` is "dark" or "light", and `guides=True` keeps row names, values and
+    scale bars on screen, as with `Viewer.guides`.
     """
     return Viewer(
         objects,

@@ -216,9 +216,9 @@ def test_actions_without_a_key_are_in_the_list(widgets):
             assert not v.controls.find.opened
 
         do("light")
-        do("guides row names")
+        do("guides of all")
         do("pin units")
-        assert (v.theme, v.guides) == ("light", "bars")
+        assert (v.theme, v.guides) == ("light", True)
         assert v.controls.timeline.pins == ("units", "laps")
         v.select_contacts("probe", [0, 1])
         do("swap")

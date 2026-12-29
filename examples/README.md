@@ -5,6 +5,7 @@ After [setup](../README.md#run-locally), run any script from the repository root
 | Script | Shows | Data |
 |---|---|---|
 | [quickstart.py](quickstart.py) | Every data type on one timeline | Synthetic |
+| [frames.py](frames.py) | Every way to draw a `TsdFrame`, and which one it opens as | Synthetic |
 | [linked_probe.py](linked_probe.py) | LFP and units that follow the contacts of a probe | Synthetic |
 | [flight.py](flight.py) | A flight in 3D and the places where units fire | Synthetic |
 | [head_direction.py](head_direction.py) | Where a mouse faces, decoded from its spikes awake and in REM sleep | 26 MB |

@@ -174,6 +174,8 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | I | Open or close the [inspector](#the-inspector) |
 | D | Show or fold the rows of the [session](#the-session) |
 | F | Fill the window with the view clicked last, and back |
+| G | Keep the [guides](#guides) of the view clicked last on screen, or leave them to the pointer |
+| Shift G | The same for all views |
 | R | Reset the window and all views. The cursor stays at its time. The window is the one that the figure opened with, or as long a one around the cursor if that lies elsewhere. The loop ends, and every view does what it does on a double-click, except that the contacts of a probe stay. The same as `viewer.reset()` |
 | Backspace | Go back to the view before the last jump. After **R** this brings back the window and the loop, but not the ranges |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
@@ -215,7 +217,7 @@ The inspector at the right edge tells what a view is, how it looks and what its 
 
 ![The inspector of twelve units next to the plots, with a list of color maps that previews in the raster](images/inspector.png)
 
-Every inspector has the same order, with a line between two parts:
+The ruler icon at the top keeps the [guides](#guides) of the view on screen. Below it every inspector has the same order, with a line between two parts:
 
 1. **What is shown:** the way to draw it, the range of traces, order, labels and filters.
 2. **How it looks:** colors, the range of an image, sizes and names.
@@ -255,7 +257,7 @@ viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the
 - **A name** finds a view, also a hidden one, and opens it with its inspector.
 - **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. The list has 40 rows at most and tells how many more there are.
 - **A number** goes to that time in seconds. It also finds rows by their name, but no label such as `CA1`. After a word it finds a label with both, such as `layer 5`.
-- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, [guides](#guides), the kept contacts of a probe, and the resets of the layout and of sizes, ranges and colors. The pins of the inputs appear once you type `pin`.
+- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, the kept contacts of a probe, and the resets of the layout and of sizes, ranges and colors. The pins of the inputs appear once you type `pin`.
 
 ### Copy as Python
 
@@ -302,15 +304,21 @@ By default, [three cameras lie above licks and trials](images/gallery-ibl-layout
 
 ### Guides
 
-The view under the pointer always shows its row names and scale. Guides keep them on screen in every view, without changing the size of the plots.
+The view under the pointer shows what its height means. Guides keep that on screen, with the same marks and without changing the size of the plots.
 
-- **None** is the Python default.
-- **Scale bars** give traces with a shared range an amplitude bar, rows on a scale their ticks and a path in 3D the names of its axes. The [examples](examples.md) start in this mode.
-- **Boxed axes** frame each time plot and path. Values, such as those of a single trace or of rows on a scale, have ticks at the right edge, as with scale bars. A stack has the ID of each channel at the left edge. The ticks of a path follow its zoom. In 3D they stand along the edges of its box, each at a line of a grid on the walls.
+- **Values.** A single trace, areas and rows on a scale have lines across the plot with their values at the right edge. A path has ticks at the left and the lower edge that follow its zoom.
+- **Names.** A stack, a raster and an image have the names of their rows at the left edge. A stack whose rows share a range also has a scale bar.
+- **A path in 3D** needs room for its values. Under the pointer it shows the names of its axes, and with guides also their values, each at a line of a grid on the walls.
 
-Type `guides` in [Find](#find) to switch them. In Python, pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`.
+**G** switches the guides of the view clicked last and **Shift G** those of all views. The ruler icon in the [inspector](#the-inspector) does it for the view it tells about. Intervals and single events have none. At first only the pointer shows them. The [examples](examples.md) start with all of them.
 
-![A boxed path beside time plots with aligned ticks, with one speed sample read under the pointer](images/guides.png)
+```python
+viewer = viz.show(session, guides=True)  # in all views
+viewer.show_guides("lfp", False)         # but not in this one
+viewer.guides = False                    # in none
+```
+
+![A path with ticks along two edges beside time plots with values at the right edge and row names at the left, with one speed sample read under the pointer](images/guides.png)
 
 Traces and rasters start below the name of their view, so that the first row is as readable as the others. A view lower than 100 px has no room for that and uses its whole height. Images, areas and intervals in one row always do. Several rows of intervals start below the name too.
 
@@ -439,8 +447,8 @@ viewer.set_marks("camera", brightness=1.4)
 - **Range** fits the traces and expands with them. Drag or type a fixed one, or close the **lock** to keep the present one, so that a larger peak elsewhere does not rescale the plot. Open the lock, double-click the range or the plot to follow the data again.
 - **Shared** compares amplitudes across the channels of a stack. The middle of each row is zero. Channels that lie far from zero for how much they change, such as 1000 ± 1, would be flat lines, so each one has its own middle. They still share one range. **Per row** fits each channel separately and offers a common **Gain**. With a lock, a column you add later fits once and then holds too.
 - **Alt + scroll** over the plot changes the amplitude of either kind and of a single trace. At a high gain a peak can extend into a neighboring row.
-- **Sort** keeps equal keys in source order and puts missing entries last. Each row keeps its color when it moves.
-- **On a scale.** Once a number sorts the units of a raster, such as a depth or a preferred direction, a ruler icon appears beside **Sort**. Click it to place each unit at its value. The arrow turns the scale around. Units without a value stay below the scale. An image with numbers as columns has **Rows** instead, **In order** or **On a scale**.
+- **Sorting.** Click a head of the table in the inspector. A second click turns the order around and a third restores the given one. A click on the first head turns the given order around. A `TsdFrame` also has a **Sort** line that searches all fields. Equal keys keep their source order, and missing entries come last. Each row keeps its color when it moves.
+- **On a scale.** **Rows → On a scale** places each unit of a raster at its value, such as a depth or a preferred direction. It takes the number that sorts the units, or else the first one in the table. Another click on the head of that number turns the scale around. Units without a value stay below the scale. An image with numbers as columns has the same line.
 
 ```python
 viewer.set_scale("skeleton", "independent")  # each row for itself
@@ -455,6 +463,18 @@ viewer.set_color("units", by="preferred_direction")
 ```
 
 For descending order, pass `descending=True`. On a scale the highest value is on top anyway. There pass `descending=False` to have the lowest one on top, such as for a depth below the surface. Pass `None` as the field to restore source order.
+
+### The looks of a TsdFrame
+
+The first line of the inspector has every way to draw a `TsdFrame`, always in the same order. The columns decide which of them it opens as:
+
+| Columns | Opens as | Also |
+|---|---|---|
+| Most frames | **Traces** | **Image**, **Path** |
+| Up to 12 names that [add up to one](#probabilities) | **Areas** | **Traces**, **Image**, **Path** |
+| Others that add up to one: more names, or even steps of a number | **Image** | **Traces**, **Areas**, **Path** |
+
+**Areas** needs columns that add up to one, because only those fill the plot, and **Path** needs two columns with different names. Every look keeps its own settings. [frames.py](examples.md#every-kind-of-tsdframe) shows them all.
 
 ### Images
 
@@ -530,7 +550,7 @@ viewer.set_state_space("Path", "x", "y", "z", trail=3, angle=(-60, 25))
 - **Zoom and move.** The box is the frame of this path. Scroll for a closer look at the sample closest to the pointer, and Shift + drag to see what lies beside it. The box stays where it is, and its walls cut the rest. Outside, a thin gray line shows where the path goes on, and the current point is a small dot. Seen along an axis, a zoom keeps what lies in front and behind, as on a flat path. **Follow the current point** moves what the box holds along with it. Scroll back to see the whole path again, or double-click.
 - **Angle** in the inspector turns it with two numbers. **Turn** is the azimuth and **Tilt** the elevation of the viewer in degrees, in the order of `angle`. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
 - **Depth.** The shadow of the path lies on the floor, right below it, and a line joins the current point to it. Where the path crosses itself, the part in front covers the other one. The current point and the spikes are never covered. There is no perspective, so a length along an axis looks the same anywhere in the box. From below there is no shadow.
-- **Box.** It holds what the last fit saw, and makes room for a path that leaves it. A side that a zoom has cut waits with this until you scroll back. Only the edges behind the path are drawn. Point at the view to see the names of its axes. [Guides](#guides) keep them on screen, and boxed axes add numbers and a grid.
+- **Box.** It holds what the last fit saw, and makes room for a path that leaves it. A side that a zoom has cut waits with this until you scroll back. Only the edges behind the path are drawn. Point at the view to see the names of its axes. [Guides](#guides) keep them on screen and add values and a grid.
 
 ### Interval labels and lengths
 

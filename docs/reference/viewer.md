@@ -59,6 +59,8 @@ The guide shows how to [arrange the views](../viewer.md#arrange-the-views).
 
 ::: viz.Viewer.guides
 
+::: viz.Viewer.show_guides
+
 ## Kinds of views
 
 The guide shows each [kind](../viewer.md#kinds-of-views).

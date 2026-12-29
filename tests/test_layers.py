@@ -758,7 +758,7 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         columns=["y", "x", "z"],
         metadata={"group": [2, 1, 2], "channel": [11, 7, 23]},
     )
-    with open_viewer({"pose": frame}, center=1, span=2, guides="bars") as v:
+    with open_viewer({"pose": frame}, center=1, span=2, guides=True) as v:
         inspect(v, widgets, "pose")
         panel = v.panels[0]
         graphic = panel.graphic

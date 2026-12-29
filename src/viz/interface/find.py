@@ -151,10 +151,6 @@ class Find(Lines):
                 partial(ui.invert_contacts, probe),
             )
             yield f"Keep all contacts of {probe.name}", "", partial(ui.keep_all, probe)
-        kept = "hide" if viewer.guides == "bars" else "keep"
-        yield f"Guides: {kept} row names and scale bars", "", ui.switch_scales
-        axes = "hide" if viewer.guides == "axes" else "show"
-        yield f"Guides: {axes} boxed axes", "", ui.switch_axes
         yield "Copy the layout and look as Python", "", ui.copy_look
         other = "Light" if viewer.theme == "dark" else "Dark"
         yield f"{other} theme", "", ui.switch_theme

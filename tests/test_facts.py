@@ -587,7 +587,7 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
         eye(v, widgets, 5)
         eye(v, widgets, 2)
         assert panel.order.tolist() == [7, 6, 4, 3, 1, 0]
-        hover(v, widgets["sort"])  # above the table
+        hover(v, widgets["placed0"])  # above the table
         refresh(v, widgets)
         assert rows(widgets) == [7, 6, 4, 3, 1, 0, 2, 5]
         assert {role for role in widgets if role[:3] == "eye"} == {"eye2", "eye5"}

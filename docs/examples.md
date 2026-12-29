@@ -6,7 +6,7 @@ Each example is a script. Run it from the root of a [local copy](https://github.
 uv run examples/quickstart.py
 ```
 
-The first three make their own data. The others open published recordings, which arrive on the first run, are checked and stay in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The first four make their own data. The others open published recordings, which arrive on the first run, are checked and stay in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Every data type
 
@@ -19,6 +19,16 @@ The first three make their own data. The others open published recordings, which
 
 - Press **L**, then **Space** to loop one side of the path. The units fire in turn as the dot moves, and the signals grow with speed.
 - Click a unit to see its spikes on the path, and the name **units** to change the colors.
+
+## Every kind of TsdFrame
+
+![Eight views of an animal that walks around a loop: LFP traces and the same channels as an image, a spectrogram on a scale, tracking with gaps, areas of three states, the decoded place on a scale, 16 sections in rows, and the path](images/example-frames.png)
+
+[frames.py](https://github.com/8Nero/viz/blob/main/examples/frames.py) draws eight frames of one session. An animal walks around a loop, and the columns of each frame decide [how it opens](viewer.md#the-looks-of-a-tsdframe).
+
+- Click the name **decoded** and go through **Traces**, **Image**, **Areas** and **Path**. The inspectors of **states** and **sections** offer the same four, because their columns add up to one as well.
+- Click the name **tracking** and choose **Scale → Shared**. The likelihood becomes a flat line beside centimeters.
+- Press **Shift G** to hide all names and values, and point at a view to see its own.
 
 ## A shared probe
 

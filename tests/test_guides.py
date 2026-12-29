@@ -6,15 +6,19 @@ import pytest
 
 import viz
 from tests._offscreen import (
+    click,
     drag,
     draw,
+    inspect,
     log_reads,
+    menu,
     on_ruler,
     open_viewer,
     overlaid,
     place,
     point,
     rgb,
+    strike,
     told,
 )
 from viz.style import overlays
@@ -73,7 +77,7 @@ def test_plates_cover_pale_data(theme):
 
 def test_scale_bars_hide_little_of_what_is_behind_them():
     data = {"trace": nap.Tsd(t=[0, 10], d=[0, 1]), "epoch": nap.IntervalSet(0, 10)}
-    with open_viewer(data, center=5, span=4, guides="bars") as v:
+    with open_viewer(data, center=5, span=4, guides=True) as v:
         draw(v)
         bottom = round(v.panels[0].subplot.viewport.rect[3])
         # Both bars are in this corner of the band, away from the trace.
@@ -81,34 +85,109 @@ def test_scale_bars_hide_little_of_what_is_behind_them():
         assert np.all(corner == corner[0, 0], axis=2).mean() > 0.8
 
 
-def test_switch_guides_in_place_and_leave_time_to_the_ruler(labels):
-    data = nap.Tsd(t=[0, 1, 2], d=[-1, 0, 1])
-    with pytest.raises(ValueError, match="guides"):
-        viz.show({"a": data}, center=1, span=2, guides="grid")
-    with open_viewer(
-        {"a": data, "b": data}, center=1, span=2, guides="bars", units={"a": "V"}
-    ) as v:
+def session():
+    """An input of every kind that has something to name, and two that have nothing."""
+    t = np.arange(0, 10, 0.1)
+    wave = np.sin(t[:, None] + np.arange(3))
+    share = np.exp(wave) / np.exp(wave).sum(axis=1, keepdims=True)
+    units = {i: nap.Ts(t[i::7]) for i in range(4)}
+    return {
+        "trace": nap.Tsd(t, 10 * wave[:, 0]),
+        "stack": nap.TsdFrame(t, wave, columns=["a", "b", "c"]),
+        "image": viz.Image(nap.TsdFrame(t, wave, columns=["d", "e", "f"])),
+        "areas": nap.TsdFrame(t, share, columns=["rest", "run", "groom"]),
+        "path": viz.Path(nap.TsdFrame(t, 10 * wave[:, :2], columns=["x", "y"]), "x", "y"),
+        "units": nap.TsGroup(units, metadata={"depth": [100, 300, 600, 900]}),
+        "events": nap.Ts(t[::9]),
+        "laps": nap.IntervalSet([1, 5], [3, 8]),
+    }
+
+
+def test_guides_are_the_marks_that_pointing_shows_and_move_nothing(labels):
+    with pytest.raises(TypeError, match="guides must be True or False, not 'bars'"):
+        viz.show(session(), guides="bars")
+    with open_viewer(session(), center=5, span=8, units={"trace": "V"}) as v:
+        v.figure.canvas.set_logical_size(1200, 1100)
+        v.sort_by("units", "depth", scale=True)
         draw(v)
-        assert v.guides == "bars"
-        rects = [p.subplot.viewport.rect for p in v.panels]
+        rects = {name: view.subplot.viewport.rect for name, view in v.views.items()}
         window, reads = v._window, log_reads(v)
-        v.controls.switch_axes()
-        draw(v)
-        assert v.guides == "axes"
-        assert any(text.endswith(" V") for text, _, _ in labels)
-        assert not any(text.endswith(" s") for text, _, _ in labels)
-        # All four edges of the upper box, including both vertical edges.
-        image = np.asarray(v.figure.canvas.draw())
-        _, _, w, h = map(round, rects[0])
-        for edge in (image[0, :w], image[h - 1, :w], image[:h, 0], image[:h, w - 1]):
-            assert np.median(edge[:, 0]) > 45
-        v.controls.switch_scales()
-        assert v.guides == "bars"
-        v.guides = "axes"
-        v.controls.switch_axes()
-        assert v.guides == "none"
-        assert rects == [p.subplot.viewport.rect for p in v.panels]
+        named = [name for name, view in v.views.items() if view.has_guides]
+        assert named == ["trace", "stack", "image", "areas", "path", "units"]
+
+        def written(name, x, y):
+            """The labels in one plot with the pointer at this place."""
+            left, top, width, height = rects[name]
+            point(v, x, y)
+            labels.clear()
+            v.figure.canvas.draw()
+            return {
+                (text, x, y)
+                for text, x, y in labels
+                if left <= x <= left + width and top <= y <= top + height
+            }
+
+        away = 600, 1099  # on the bar
+        for name in named:
+            left, top, width, height = rects[name]
+            assert not written(name, *away)
+            # Beside the row of a unit, whose own name comes with the pointer.
+            inside = left + 0.55 * width, top + (12 if name == "units" else 0.6 * height)
+            pointed = written(name, *inside)
+            v.show_guides(name)
+            assert pointed and written(name, *away) == pointed == written(name, *inside)
+            assert [other for other in named if v.views[other].guides] == [name]
+            v.show_guides(name, False)
+            assert not written(name, *away)
+        for name in ("events", "laps"):
+            with pytest.raises(ValueError, match=f"{name} has no rows or values"):
+                v.show_guides(name)
+        v.guides = True
+        assert {text for text, *_ in written("trace", *away)} >= {"-10 V", "0 V", "10 V"}
+        assert {text for text, *_ in written("areas", *away)} >= {"0.5"}
+        assert rects == {name: view.subplot.viewport.rect for name, view in v.views.items()}
         assert v._window == window and not reads
+
+
+def test_a_key_and_the_ruler_keep_the_guides_of_one_view_or_of_all(widgets):
+    with open_viewer(session(), center=5, span=8) as v:
+        v.figure.canvas.set_logical_size(1200, 1100)
+        draw(v)
+
+        def kept():
+            return {name for name, view in v.views.items() if view.guides}
+
+        every = {name for name, view in v.views.items() if view.has_guides}
+        click(v, middle_of(v.views["stack"]))
+        strike(v, "g", "g")
+        assert kept() == {"stack"} and not v.guides
+        strike(v, "g", "G")  # with Caps Lock, which is not Shift
+        assert not kept()
+        click(v, middle_of(v.views["laps"]))
+        draw(v)  # ImGui takes a click after typed characters a frame late
+        strike(v, "g", "g")
+        assert not kept()  # it has none
+        click(v, middle_of(v.views["stack"]))
+        draw(v)
+        strike(v, "g", "g")
+        strike(v, "G", "G", modifiers=("Shift",))
+        assert kept() == every and v.guides
+        strike(v, "G", "G", modifiers=("Shift",))
+        assert not kept() and not v.guides
+        for name, view in v.views.items():
+            inspect(v, widgets, name)
+            assert ("guides" in widgets) == view.has_guides
+            if view.has_guides:
+                menu(v, widgets, "guides")
+                assert kept() == {name}
+                menu(v, widgets, "guides")
+                assert not kept()
+
+
+def middle_of(view):
+    """The middle of a plot, as a widget."""
+    left, top, width, height = view.subplot.viewport.rect
+    return (left + 0.6 * width, top + height / 2), (left + 0.6 * width, top + height / 2)
 
 
 def test_units_are_display_labels_only():
@@ -185,7 +264,7 @@ def test_row_names_leave_room_for_each_other_and_for_the_name_of_the_view(labels
     units = {i: nap.Ts([i / 4]) for i in range(12)}
     support = nap.IntervalSet(0, 3)
     group = nap.TsGroup(units, support, metadata={"depth": np.arange(12.0)})
-    with open_viewer({"units": group}, center=1, span=3, guides="bars") as v:
+    with open_viewer({"units": group}, center=1, span=3, guides=True) as v:
         canvas, view = v.figure.canvas, v.views["units"]
 
         def names(height):
@@ -209,7 +288,7 @@ def test_row_names_leave_room_for_each_other_and_for_the_name_of_the_view(labels
 
 def test_isolating_one_channel_switches_to_numeric_y_ticks(labels):
     frame = nap.TsdFrame(t=[0, 1, 2], d=[[0, 90], [1, 100], [2, 110]], columns=["x", "y"])
-    with open_viewer({"coords": frame}, center=1, span=2, guides="axes") as v:
+    with open_viewer({"coords": frame}, center=1, span=2, guides=True) as v:
         v.set_scale("coords", "independent")
         draw(v)
         rect = v.panels[0].subplot.viewport.rect
@@ -246,10 +325,10 @@ def test_values_stand_at_the_right_edge_and_names_at_the_left_in_every_mode(labe
             assert all(x < 20 or x > width - 20 for _, x in below)
             return [{text for text, x in below if (x > width / 2) == right} for right in (0, 1)]
 
-        v.guides = "bars"
+        v.guides = True
         names, values = ticks()
         assert not names and {"200", "800", "20", "80"} <= values
-        v.guides = "axes"
+        v.guides = True
         assert ticks() == [names, values]
         point(v, *place(v, "units", 1, v.views["units"].row_center(1)))
         assert ticks() == [{"3"}, values]  # the unit under the pointer
@@ -259,7 +338,7 @@ def test_values_stand_at_the_right_edge_and_names_at_the_left_in_every_mode(labe
 
 def test_the_name_of_a_view_fits_a_thin_row_and_appears_once(labels):
     data = {f"row {i}": nap.Ts(t=[0, 1, 2]) for i in range(10)}
-    with open_viewer(data, center=1, span=2, guides="axes") as v:
+    with open_viewer(data, center=1, span=2, guides=True) as v:
         draw(v)
         assert not {text for text, _, _ in labels} & data.keys()
         v.figure.canvas.set_logical_size(600, 200)
@@ -294,7 +373,7 @@ def test_the_pointer_finds_the_cell_of_an_image_and_the_spike_of_a_sparse_unit(l
     events = nap.TsGroup(
         {4: nap.Ts(t=[0, 2]), 8: nap.Ts(t=[0.75, 0.75], time_support=nap.IntervalSet(0, 2))}
     )
-    with open_viewer({"image": frame, "spikes": events}, center=1, span=2, guides="axes") as v:
+    with open_viewer({"image": frame, "spikes": events}, center=1, span=2, guides=True) as v:
         v.set_heatmap("image", columns=["c", "a", "b"])
         draw(v)
         assert [s for s, _, _ in labels if s in frame.columns][-3:] == ["c", "a", "b"]
@@ -310,7 +389,7 @@ def test_every_tick_has_the_unit_of_what_it_measures(labels):
     pose = nap.TsdFrame(t=t, d=np.column_stack((t, np.sin(t))), columns=["x", "y"])
     objects = {"raw": nap.Tsd(t=t, d=np.sin(t)), "pose": pose}
     units = {"raw": "mV", "pose": "cm"}
-    with open_viewer(objects, center=5, span=8, units=units, guides="axes") as v:
+    with open_viewer(objects, center=5, span=8, units=units, guides=True) as v:
         v.set_state_space("pose", "x", "y")
         draw(v)
         labels.clear()
@@ -332,7 +411,7 @@ def test_the_cursor_passes_behind_a_long_name():
 
 def test_dense_stack_bar_follows_gain_without_a_gutter(labels, monkeypatch):
     stack = nap.TsdFrame(t=[0, 1, 2], d=np.tile([-10, 0, 10], (60, 1)).T)
-    with open_viewer({"channels": stack}, center=1, span=2, guides="bars") as v:
+    with open_viewer({"channels": stack}, center=1, span=2, guides=True) as v:
         v.figure.canvas.set_logical_size(350, 250)
         draw(v)
         panel = v.panels[0]
@@ -354,17 +433,13 @@ def test_dense_stack_bar_follows_gain_without_a_gutter(labels, monkeypatch):
         panel.set_gain(2)
         draw(v)
         assert calls[-1][1] / calls[-1][2] == pytest.approx(11 / dy)
-        calls.clear()
-        v.guides = "axes"
-        draw(v)
-        assert not calls and any(s.isdigit() for s, _, _ in labels)
         assert rect == v.panels[0].subplot.viewport.rect
 
 
 @pytest.mark.parametrize("start", [1, 5_248_321])
 def test_path_axes_follow_the_spatial_camera(labels, start):
     data = nap.TsdFrame(t=[0, 1, 2], d=start + np.array([[0, 0], [1, 1], [2, 3]]))
-    with open_viewer({"xy": data}, center=1, span=2, guides="axes") as v:
+    with open_viewer({"xy": data}, center=1, span=2, guides=True) as v:
         v.set_state_space("xy", 0, 1)
         draw(v)
         area = v.panels[0].subplot

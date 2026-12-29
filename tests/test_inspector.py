@@ -270,8 +270,8 @@ def test_frames_offer_the_looks_that_suit_their_columns(widgets):
         "plain": (frame(), ["Traces", "Image", "Path"]),
         "single": (frame("a"), ["Traces", "Image"]),
         "twins": (frame("aa"), ["Traces", "Image"]),
-        "states": (shares(["rest", "run", "groom"]), ["Areas", "Traces", "Image"]),
-        "decoded": (shares(np.arange(20) * 5 + 2.5), ["Image", "Traces"]),
+        "states": (shares(["rest", "run", "groom"]), ["Traces", "Image", "Areas", "Path"]),
+        "decoded": (shares(np.arange(20) * 5 + 2.5), ["Traces", "Image", "Areas", "Path"]),
     }
     data = {name: source for name, (source, _) in objects.items()}
     with inspected(widgets, data, "plain", theme="light") as v:
@@ -279,7 +279,8 @@ def test_frames_offer_the_looks_that_suit_their_columns(widgets):
             inspect(v, widgets, name)
             offered = {"Areas", "Traces", "Image", "Path"} & widgets.keys()
             assert sorted(offered, key=lambda look: widgets[look][0].x) == looks
-            assert v.views[name].view_type == looks[0]
+            opened = {"states": "Areas", "decoded": "Image"}.get(name, "Traces")
+            assert v.views[name].view_type == opened
             for look in reversed(looks):
                 menu(v, widgets, look)
                 assert v.views[name].view_type == look
@@ -457,40 +458,43 @@ def test_a_single_trace_offers_only_what_it_can_use(widgets):
 def test_units_sort_turn_around_and_lie_on_a_scale(widgets):
     with inspected(widgets, {"units": raster()}, "units") as v, nothing_read(v):
         panel = v.views["units"]
-        assert heights(panel) == [0, 1, 2, 3] and "scaled" not in widgets
-        menu(v, widgets, "sort", "region")
-        assert heights(panel) == [1, 0, 2, 3] and "scaled" not in widgets
-        menu(v, widgets, "sort", "depth")
+        v.show_fields("units", "region", "depth")
+        refresh(v, widgets)
+        assert heights(panel) == [0, 1, 2, 3]
+        assert not {"sort", "turn"} & widgets.keys()  # the heads of the table do both
+        menu(v, widgets, "region")
+        assert heights(panel) == [1, 0, 2, 3]
+        menu(v, widgets, "depth")
         assert heights(panel) == [1, 3, 0, 2]  # the one without a depth stays last
-        menu(v, widgets, "turn")
+        menu(v, widgets, "depth")
         assert heights(panel) == [1, 3, 2, 0]
-        menu(v, widgets, "scaled")
+        menu(v, widgets, "On a scale")
         first, missing, second, third = heights(panel)
         assert third < first < second < missing
         assert (second - first) / (first - third) == pytest.approx(
             (30.5 - 10.5) / (40.5 - 30.5)
         )
-        menu(v, widgets, "turn")  # as for a depth below the surface
+        v.sort_by("units", "depth", scale=True)
+        menu(v, widgets, "depth")  # as for a depth below the surface
         turned = heights(panel)
         assert turned[2] < turned[0] < turned[3] < turned[1] == missing
         assert panel.order.tolist() == [2, 0, 3, 1]
-        menu(v, widgets, "scaled")
-        assert heights(panel) == [1, 3, 0, 2]
-        menu(v, widgets, "sort", "As given")
+        menu(v, widgets, "In order", "depth")
+        assert heights(panel) == [1, 3, 2, 0]
+        menu(v, widgets, "depth")
         assert heights(panel) == [0, 1, 2, 3]
-        # The highest value is on top until told otherwise, also after a detour.
-        for detour in [], ["turn", "turn"], ["scaled", "column0", "sort", "depth"]:
-            menu(v, widgets, "sort", "depth", *detour)
-            if panel.axis is None:
-                menu(v, widgets, "scaled")
+        # In their given order or by a text they have no scale, so the first number sorts them.
+        for by in ([], ["region"]):
+            menu(v, widgets, *by, "On a scale")
+            assert panel.sort_field == "depth"
             assert heights(panel) == [first, missing, second, third]
-            menu(v, widgets, "scaled")
+            v.sort_by("units", None)
 
 
 def test_units_in_their_given_order_turn_around_with_their_names(widgets):
     with inspected(widgets, {"units": raster()}, "units") as v, nothing_read(v):
         panel = v.views["units"]
-        menu(v, widgets, "turn")
+        menu(v, widgets, "column0")
         assert list(panel.labels) == [9, 7, 5, 2]
         assert heights(panel) == [3, 2, 1, 0]
 
@@ -860,7 +864,7 @@ def test_every_inspector_goes_from_what_is_shown_to_its_look_and_the_other_views
     objects = {"signals": frame(depth=[3, 1, 2]), "units": raster(), "sides": sides}
     orders = {
         "signals": ("look", "range", "scale", "sort", "color", "width", "add"),
-        "units": ("sort", "color", "height", "add"),
+        "units": ("placed", "color", "height", "add"),
         "sides": ("labels", "lengths", "show0", "source", "opacity", "names", "shade", "keep"),
     }
     with open_viewer(objects, center=5, span=10) as v:

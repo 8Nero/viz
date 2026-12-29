@@ -82,108 +82,76 @@ def _row_label(draw, panel, row, y, ink=None):
     _tick_label(draw, panel.colors, name, left + 10, y, ink=ink, opacity=opacity)
 
 
-def _axis_marks(panel, unit=""):
-    """Place on the canvas and label of round values on the scale of the rows or the trace."""
+def _value_marks(panel):
+    """Place on the canvas and label of round values, for rows on a scale, areas or a trace."""
     (top, height), axis = panel.lane, panel.axis
-    if axis is None:
+    if axis is not None:
+        unit = f" {axis.unit}" if axis.unit and axis.turn is None else ""
+        marks = axis.ticks((1 - axis.margin) * height)
+        return [
+            (top + height * (1 - float(axis.fraction(q))), text + unit) for q, text in marks
+        ]
+    if panel.areas:  # their shares fill the plot from 0 to 1
+        center, span = 0.5, 1.0
+    else:
         scale = panel.scale.row(panel.rows.loaded[0])
-        marks = ticks(scale.center, scale.spacing, height, 40)
-        return [(top + height - y, text + unit) for y, text in marks]
-    unit = f" {axis.unit}" if axis.unit and axis.turn is None else ""
-    marks = axis.ticks((1 - axis.margin) * height)
-    return [(top + height * (1 - float(axis.fraction(q))), text + unit) for q, text in marks]
+        center, span = scale.center, scale.spacing
+    unit = f" {panel.value_unit}".rstrip()
+    return [(top + height - y, text + unit) for y, text in ticks(center, span, height, 40)]
 
 
 def _level(draw, panel, left, right, y):
-    """A line across the plot. An edge sets it off from the colors of an image."""
+    """A line across the plot. An edge sets it off from the colors of an image or areas."""
     y, colors = math.floor(y), panel.colors
     ink = u32(mix(colors.surface, colors.bright, 0.08))
-    if panel.heatmap:
+    if panel.primary.fills:
         draw.add_rect_filled((left, y - 1), (right, y + 2), u32(colors.surface, 0.35))
         ink = u32(colors.bright, 0.35)
     draw.add_rect_filled((left, y), (right, y + 1), ink)
 
 
 def value_axis(draw, panel):
-    """Label the scale that the rows lie on, at the right edge of lines across the plot."""
+    """Label the values of a plot, at the right edge of lines across it."""
     left, top, width, height = panel.subplot.viewport.rect
-    colors = panel.colors
-    ink = colors.text if panel.axis else colors.hint
     draw.push_clip_rect((left, top), (left + width, top + height))
-    for y, label in _axis_marks(panel):  # the name line has the unit of a trace
-        # Leave room for the corner tools.
-        if not top + 34 <= y <= top + height - 8:
+    for y, label in _value_marks(panel):
+        room = text_width(label) + 18
+        # Leave room for the corner tools, and most of a narrow plot for its data.
+        if not top + 34 <= y <= top + height - 8 or room > width / 2:
             continue
-        end = left + width - text_width(label) - 18
-        _level(draw, panel, left, end, y)
-        _tick_label(draw, colors, label, left + width - 10, y, 1, ink)
+        _level(draw, panel, left, left + width - room, y)
+        _tick_label(draw, panel.colors, label, left + width - 10, y, 1)
     draw.pop_clip_rect()
 
 
-def box(draw, panel):
-    """Frame the existing plot and put inward ticks on its data axes. Time has the ruler.
-
-    Values over time stand at the right edge, where scale bars and pointing have them too, and
-    the names of rows at the left one.
-    """
+def path_axes(draw, panel):
+    """Put inward ticks with their values at the lower and the left edge of a flat path."""
     left, top, width, height = panel.subplot.viewport.rect
     if width < 8 or height < 8:
         return
     right, bottom = left + width, top + height
-    colors, path = panel.colors, panel.state is not None
-    ink = u32(colors.muted)
+    colors, suffix = panel.colors, panel.state.suffix
+    (x0, x1), (y0, y1) = panel.state.ranges
+    ink, last = u32(colors.muted), left + 4
     draw.push_clip_rect((left, top), (right, bottom))
-    draw.add_rect((left, top), (right, bottom), ink)
-    if path:
-        low, high = panel.state.ranges[0]
-        last = left + 4
-        for dx, label in ticks((low + high) / 2, high - low, width, 76):
-            if not 3 <= dx <= width - 3:
-                continue
-            x, text = left + dx, label + panel.state.suffix
-            draw.add_line((x, bottom - 6), (x, bottom), ink)
-            half = imgui.calc_text_size(text).x / 2
-            if height >= 48 and last < x - half and x + half < right - 4:
-                _tick_label(draw, colors, text, x, bottom - 15, 0.5)
-                last = x + half + 14
-    marks, valued = _side_marks(panel)
-    side = 1 if valued and not path else 0
-    edge, inward = (right, -1) if side else (left, 1)
-    for y, label in marks:
-        if not top + 3 <= y <= bottom - 3:
+    for dx, label in ticks((x0 + x1) / 2, x1 - x0, width, 60):
+        if not 3 <= dx <= width - 3:
             continue
-        draw.add_line((edge, y), (edge + 6 * inward, y), ink)
-        if top + 33 < y < bottom - (32 if path else 10) and (
-            imgui.calc_text_size(label).x < width / 4
-        ):
-            _tick_label(draw, colors, label, edge + 9 * inward, y, side)
+        x, text = left + dx, label + suffix
+        draw.add_line((x, bottom - 6), (x, bottom), ink)
+        half = imgui.calc_text_size(text).x / 2
+        if height >= 48 and last < x - half and x + half < right - 4:
+            _tick_label(draw, colors, text, x, bottom - 15, 0.5)
+            last = x + half + 14
+    for dy, label in ticks((y0 + y1) / 2, y1 - y0, height, 40):
+        if not 3 <= dy <= height - 3:
+            continue
+        y, text = bottom - dy, label + suffix
+        draw.add_line((left, y), (left + 6, y), ink)
+        # Clear of the name line above and of the values of the other axis below.
+        if top + 33 < y < bottom - 32 and imgui.calc_text_size(text).x < width / 4:
+            _tick_label(draw, colors, text, left + 9, y)
     draw.pop_clip_rect()
-
-
-def _side_marks(panel):
-    """Place on the canvas and label of each tick, and whether they tell values or name rows."""
-    _, top, _, height = panel.subplot.viewport.rect
-    bottom = top + height
-    if panel.state is not None:
-        low, high = panel.state.ranges[1]
-        marks = ticks((low + high) / 2, high - low, height, 40)
-        return [(bottom - dy, label + panel.state.suffix) for dy, label in marks], True
-    if panel.axis is not None or panel.has_trace and len(panel.labels) == 1:
-        return _axis_marks(panel, f" {panel.value_unit}".rstrip()), True
-    if panel.areas:
-        return [(bottom - dy, label) for dy, label in ticks(0.5, 1.0, height, 40)], True
-    if (
-        panel.primary.enabled
-        and (panel.has_trace or panel.heatmap or panel.track.kind == "events")
-        and panel.track.row_names != (panel.name,)  # the corner says that already
-    ):
-        # Row offsets identify channels. Amplitudes may have independent fits.
-        every = max(1, math.ceil(32 / panel.row_height))
-        return [
-            (top + panel.row_center(i) * height, panel.track.row_names[panel.order[i]])
-            for i in range(0, len(panel.labels), every)
-        ], False
-    return [], False
 
 
 def _half(text):
@@ -426,7 +394,7 @@ def draw_rule(draw, top, bottom, x, color, width=1):
     draw.add_rect_filled((x, top), (x + width, bottom), color)
 
 
-def time_marks(panels, window, epoch, color, span, pointer, hovered, axes):
+def time_marks(panels, window, epoch, color, span, pointer, hovered):
     """Align what belongs to a time across the visible time plots: the cursor, the pointer, the
     ends of the selected `epoch` in the `color` of its band and the measured `span`.
 
@@ -469,5 +437,3 @@ def time_marks(panels, window, epoch, color, span, pointer, hovered, axes):
                 panel.primary.over_cursor(draw, window.time, x)
         if panel.track.kind == "events":
             panel.primary.draw_picked(draw, window)  # also where the cursor is
-        if axes:
-            box(draw, panel)

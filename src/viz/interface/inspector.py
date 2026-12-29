@@ -22,6 +22,7 @@ from .pickers import Item, search, used_colors
 
 TITLE = 17.6  # font size of the name on top
 WIDTH = 288  # until the user drags the border
+GUIDE = "Keep names and values on screen"
 NARROW, WIDE = 256, 620
 LABEL = 78  # room for the word in front of a control
 SIZES = 0.25, 4.0  # how far a drag changes the size of a mark
@@ -200,7 +201,17 @@ class Inspector(ImguiWindow):
         w, colors = self.w, self.ui.colors
         left, right, y = self.left, self.right, self.at
         with w.font(bold=True, size=TITLE):
-            w.text(left, y, fit(view.name, right - left - 24), colors.bright)
+            room = right - left - (50 if view.has_guides else 24)
+            w.text(left, y, fit(view.name, room), colors.bright)
+        if view.has_guides:
+            on, key = view.guides, self.ui.shortcuts["guide"].label
+            tip = "Show names and values only under the pointer" if on else GUIDE
+            if on:
+                w.face(right - 44, y, 26, True)
+            ink = colors.bright if on else None
+            ruler = icons.ICON_FA_RULER_VERTICAL
+            if w.icon(ruler, f"{tip} ({key})", "guides", right - 31, y, ink=ink):
+                self.ui.switch_guides(view)
         if w.icon(icons.ICON_FA_XMARK, "Close the inspector", "close", right - 5, y):
             self.close()
         w.text(left, y + 21, view.type_name, colors.text)
@@ -336,17 +347,12 @@ class Inspector(ImguiWindow):
         self._groups(view, shown, looks, links, begun=begun)
 
     def _looks(self, view):
-        """The ways to draw a frame, the most telling one first."""
-        if view.states:
-            names = ["Areas", "Traces", "Image"]
-        elif view.track.shares:
-            names = ["Image", "Traces"]
-        else:
-            names = ["Traces", "Image"]
-            if len(view.track.state_columns) > 1:
-                names.append("Path")
-        if view.view_type not in names:  # chosen from Python
-            names.append(view.view_type)
+        """The ways to draw a frame. Areas need rows that add up to one."""
+        names = ["Traces", "Image"]
+        if view.track.shares:
+            names.append("Areas")
+        if len(view.track.state_columns) > 1:
+            names.append("Path")
         left, y, width = self.left, self.at, self.right - self.left
         self.at += 33
         chosen = self.w.choice("look", names, names.index(view.view_type), left, y, width)
@@ -707,11 +713,13 @@ class Inspector(ImguiWindow):
         w.middle(x, y + 27, width, text, ink)
 
     def _order(self, view):
-        """What sorts the rows, and whether their distances say how far apart they are."""
+        """What sorts the columns, and whether distances say how far apart the rows are.
+
+        The heads of the table sort units, so these need no list of their fields.
+        """
         w, facts = self.w, self._facts
         fields = {name: field for name, field in view.fields.items() if field.plain}
-        scales = view.scale_option is not None and view.track.is_group
-        if view.has_rows and view.count > 1 and not view.graded and fields:
+        if view.track.is_frame and view.count > 1 and not view.graded and fields:
             x, y, width = self._row("Sort")
 
             def items():
@@ -721,31 +729,37 @@ class Inspector(ImguiWindow):
                     choose = partial(view.sort_by, name, view.descending, view.scaled)
                     yield Item(name, choose, name == view.sort_field, field.summary)
 
-            room = width - 31 * (1 + scales)
             text = view.sort_field or "As given"
-            self._drop(view, text, "sort", items, x, y, room, hint="Search fields")
-            if scales:
-                # Beside its field and not below, so that sorting by a number moves nothing.
-                right, on = x + width, view.axis is not None
-                w.face(right - 26, y, 26, on)
-                tip = "Put the rows in order again" if on else "Put the rows on a scale"
-                ink = self.ui.colors.bright if on else None
-                ruler = icons.ICON_FA_RULER_VERTICAL
-                if w.icon(ruler, tip, "scaled", right - 13, y, ink=ink):
-                    view.sort_by(view.sort_field, view.descending, not on)
-            right, down = x + width - 31 * scales, view.down
+            self._drop(view, text, "sort", items, x, y, width - 31, hint="Search fields")
+            right, down = x + width, view.down
             ink = self.ui.colors.bright if down or view.sort_field else None
             w.face(right - 26, y, 26, False)
             arrow, tip = facts.arrow(down), "Turn the order around"
             if w.icon(arrow, tip, "turn", right - 13, y, ink=ink, size=10):
-                usual = view.axis is not None  # a scale begins with the highest
-                turned = not down if down == usual else None  # which leaves it to viz again
+                turned = None if down else True  # None leaves it to viz again
                 view.sort_by(view.sort_field, turned, view.scaled)
         if view.heatmap and view.scale_option is not None:
-            place, texts = self._row("Rows"), ("In order", "On a scale")
-            chosen = w.choice("placed", texts, int(view.graded), *place)
+            chosen = self._placed(view.graded)
             if chosen is not None:
-                self.viewer.set_heatmap(view.name, statistic=view.statistic, scale=bool(chosen))
+                self.viewer.set_heatmap(view.name, statistic=view.statistic, scale=chosen)
+        elif view.track.is_group and view.count > 1:
+            # The numbers that the table shows come first. The line is there before one of them
+            # sorts, or a click on its head would move the table.
+            numbers = [name for name in (*view.shown_fields, *fields) if name in fields]
+            numbers = [name for name in numbers if fields[name].measured]
+            chosen = self._placed(view.axis is not None) if numbers else None
+            if chosen is not None:
+                by = view.sort_field
+                if chosen and view.scale_option is None:
+                    by = numbers[0]
+                view.sort_by(by, view.descending, chosen)
+
+    def _placed(self, scaled):
+        """The line for rows in order or on a scale. Return a new choice, or None."""
+        chosen = self.w.choice(
+            "placed", ("In order", "On a scale"), int(scaled), *self._row("Rows")
+        )
+        return None if chosen is None else bool(chosen)
 
     def _sizes(self, view):
         """Factors on the automatic sizes, so that these go on following the plot."""

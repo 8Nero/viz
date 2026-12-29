@@ -58,7 +58,7 @@ def session():
 
 
 def demo():
-    return viz.show(session(), center=20, span=12, guides="bars")
+    return viz.show(session(), center=20, span=12, guides=True)
 
 
 if __name__ == "__main__":

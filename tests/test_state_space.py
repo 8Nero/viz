@@ -162,7 +162,7 @@ def test_export_has_equal_aspect_no_bridge_or_time_cursor_and_a_marker():
     frame = nap.TsdFrame(
         t=[0, 2, 6, 8], d=[[-4, -4], [-2, -2], [2, 2], [4, 4]], time_support=support
     )
-    with open_viewer({"xy": frame}, center=4, span=8, guides="bars") as v:
+    with open_viewer({"xy": frame}, center=4, span=8) as v:
         v.set_state_space("xy", 0, 1)
         draw(v)
         panel = v.views["xy"]

@@ -302,7 +302,7 @@ def test_fit_uses_the_pointed_row_and_original_bounds(annotations, widgets):
     rest = behavior.track.groups.field.code_for("Rest")
     edges = behavior.primary.edges(rest)
     geometry = behavior.graphic.positions.value.copy()
-    for mode in ("axes", "none", "bars"):
+    for mode in (True, False):
         v.guides = mode
         draw(v)
         assert behavior.primary.edges(rest) == edges

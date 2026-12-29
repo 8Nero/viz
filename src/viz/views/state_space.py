@@ -257,7 +257,7 @@ class StateSpace:
             self.subplot.camera.set_state(self._around(low, high))
         self._fit_pending = False
 
-    def settle(self, guides):
+    def settle(self):
         """Before each frame. A flat picture holds its place, whatever the size of the view."""
 
     @property
@@ -366,14 +366,14 @@ class StateSpace:
         panel = self.panel
         return f" {panel.unit}" if panel.unit and not panel.track.shares else ""
 
-    def _guide(self, draw, hover, guides):
-        """The axes, if they are wanted."""
-        if guides == "axes":
-            overlays.box(draw, self.panel)
+    def _guide(self, draw, hover):
+        """The values along both axes."""
+        if self.panel.guides or hover is not None:
+            overlays.path_axes(draw, self.panel)
 
-    def overlay(self, hover, waiting, problem, guides):
+    def overlay(self, hover, waiting, problem):
         draw = imgui.get_background_draw_list()
-        self._guide(draw, hover, guides)
+        self._guide(draw, hover)
         self.panel.show_status(draw, waiting, problem)
         if hover is not None and hover.cell is not None:
             left, top, width, height = self.subplot.viewport.rect

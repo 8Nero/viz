@@ -51,7 +51,7 @@ def ink(viewer, name, t):
 def test_the_number_of_a_row_lets_the_spikes_below_it_through(session):
     v = session
     v.shade("laps", False)
-    v.guides = "bars"
+    v.guides = True
     view = v.views["units"]
     left, top, width, height = view.subplot.viewport.rect
     v.center = 6 - 18.5 / width * v.span  # the spikes at 1 s are just right of the numbers

@@ -781,7 +781,7 @@ def test_bins_of_an_angle_open_on_a_scale_whatever_their_order(
     bins, turn, unit, quarter, labels
 ):
     """After a quarter of the turn the brightest cells are at the label of that angle."""
-    options = {"units": {"decoded": unit}, "guides": "bars"}
+    options = {"units": {"decoded": unit}, "guides": True}
     with open_viewer({"decoded": decoder(bins, turn)}, center=6, span=4, **options) as v:
         panel = v.panels[0]
         labels.clear()
@@ -832,7 +832,7 @@ def test_a_narrow_corner_names_the_most_likely_bin_or_says_nothing_about_it():
 
 def test_the_scale_and_the_source_order_swap_without_a_read(widgets, reads, labels):
     frame = decoder(np.arange(5, 360, 10.0))
-    options = {"units": {"decoded": "deg"}, "guides": "bars"}
+    options = {"units": {"decoded": "deg"}, "guides": True}
     with open_viewer({"decoded": frame}, center=6, span=4, **options) as v:
         panel = v.panels[0]
         inspect(v, widgets, "decoded")

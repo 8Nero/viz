@@ -203,7 +203,7 @@ def test_a_sample_is_drawn_where_the_pointer_finds_it_and_a_click_goes_there(fli
 
 
 def test_many_small_turns_end_at_a_straight_view_like_one_that_was_set(flight):
-    with open_viewer({"path": flight}, center=50, span=100, guides="axes") as v:
+    with open_viewer({"path": flight}, center=50, span=100, guides=True) as v:
         v.set_state_space("path", "x", "y", "z", angle=ABOVE)
         draw(v)
         state, expected = v.panels[0].state, np.asarray(v.figure.canvas.draw())
@@ -314,7 +314,7 @@ def test_a_click_on_the_name_of_an_axis_looks_along_it_and_back(
         click(v, name_of(v, labels, other))
         assert turned(v, state, clock) == (-20, 40)
     path = viz.Path(flight, "x", "y", "z", angle=straight)
-    with open_viewer({"path": path}, center=50, span=30, guides="axes") as v:
+    with open_viewer({"path": path}, center=50, span=30, guides=True) as v:
         draw(v)
         click(v, name_of(v, labels, axis))  # nothing was before this view
         assert turned(v, v.panels[0].state, clock) == (-60, 25)
@@ -330,10 +330,11 @@ def test_the_name_under_the_pointer_comes_before_a_sample_behind_it():
     samples = np.concatenate(edges)
     frame = nap.TsdFrame(np.arange(len(samples)), samples, columns=["x", "y", "z"])
     path = viz.Path(frame, "x", "y", "z")
-    with open_viewer({"path": path}, center=246, span=600, guides="bars") as v:
+    with open_viewer({"path": path}, center=246, span=600) as v:
         draw(v)
         view, state = v.panels[0], v.panels[0].state
         at_once(view)
+        point(v, 10, 60)
         places, names = state.on_screen(samples), dict(state._names)
         assert len(names) == 3
         for axis, (first, last) in names.items():
@@ -555,7 +556,7 @@ def test_a_drag_with_the_right_button_zooms_a_path_flat_or_not(flight):
 
 
 def test_a_zoom_ends_where_the_samples_are_no_finer(flight):
-    with open_viewer({"path": flight}, center=50, span=30, guides="axes") as v:
+    with open_viewer({"path": flight}, center=50, span=30, guides=True) as v:
         v.set_state_space("path", "x", "y", "z")
         draw(v)
         view, state = v.panels[0], v.panels[0].state
@@ -1136,9 +1137,8 @@ def test_axes_have_names_under_the_pointer_and_a_scale_on_demand(flight, labels)
         point(v, left + 40, top + 80)
         assert written() == ["x", "y", "z"]
         point(v, left + width + 5, top + height + 5)
-        v.guides = "bars"
-        assert written() == ["x", "y", "z"]
-        v.guides = "axes"
+        assert written() == []
+        v.guides = True
         names, numbers = written()[:3], labels[3:]
         assert names == ["x (m)", "y (m)", "z (m)"]
         # Each number stands beside the place of its value on the edge of the box.
@@ -1162,7 +1162,7 @@ def test_the_walls_have_a_grid_at_the_numbers_which_no_turn_changes(flight, labe
         draw(v)
         state = v.panels[0].state
         assert not state.grid.visible
-        v.guides = "axes"
+        v.guides = True
         draw(v)
         steps = state.steps
         assert steps == (1, 1, 0.5)  # cubes, unless a short side then has no scale
@@ -1192,21 +1192,21 @@ def test_the_walls_have_a_grid_at_the_numbers_which_no_turn_changes(flight, labe
         state.zoom(4)
         draw(v)
         assert all(new < old for new, old in zip(state.steps, steps))
-        v.guides = "bars"
+        v.guides = False
         draw(v)
         assert not state.grid.visible
 
 
 def test_every_number_belongs_to_a_line_after_any_change_of_the_view(flight, labels):
     path = viz.Path(1.37 * flight, "x", "y", "z", reference=flight.time_support)
-    with open_viewer({"path": path}, center=50, span=100, guides="axes") as v:
+    with open_viewer({"path": path}, center=50, span=100, guides=True) as v:
         draw(v)
         state, seen = v.panels[0].state, set()
         for change in (
             lambda: None,
             lambda: v.figure.canvas.set_logical_size(250, 230),
             lambda: v.figure.canvas.set_logical_size(1300, 700),
-            lambda: (setattr(v, "guides", "bars"), draw(v), setattr(v, "guides", "axes")),
+            lambda: (setattr(v, "guides", False), draw(v), setattr(v, "guides", True)),
             lambda: state.zoom(3.3),
             lambda: state.move(37, -21),
             lambda: state.look(20, 50),
@@ -1239,7 +1239,7 @@ def test_a_low_axis_has_a_number_too(labels, low, high, size):
     t = np.arange(1000) / 10
     height = low + (high - low) * (1 + np.sin(t)) / 2
     frame = nap.TsdFrame(t, np.c_[2 * np.cos(t / 3), np.sin(t / 3), height], columns=[*"xyz"])
-    with open_viewer({"path": frame}, center=50, span=100, guides="axes") as v:
+    with open_viewer({"path": frame}, center=50, span=100, guides=True) as v:
         v.figure.canvas.set_logical_size(*size)
         v.set_state_space("path", "x", "y", "z")
         labels.clear()
@@ -1258,7 +1258,7 @@ def test_a_low_axis_has_a_number_too(labels, low, high, size):
 
 
 def test_a_window_without_samples_has_no_box_to_name(crossing, labels):
-    with open_viewer({"path": crossing}, center=15, span=4, guides="axes") as v:
+    with open_viewer({"path": crossing}, center=15, span=4, guides=True) as v:
         v.set_state_space("path", "x", "y", "z")
         labels.clear()
         draw(v)
@@ -1269,7 +1269,7 @@ def test_a_window_without_samples_has_no_box_to_name(crossing, labels):
         assert {"x", "y", "z"} <= {text for text, *_ in labels}
 
 
-@pytest.mark.parametrize("guides", ["bars", "axes"])
+@pytest.mark.parametrize("guides", [False, True])
 def test_each_name_stands_at_its_own_axis(flight, monkeypatch, guides):
     given, original = [], overlays.box_axes
 
@@ -1288,7 +1288,7 @@ def test_each_name_stands_at_its_own_axis(flight, monkeypatch, guides):
     with open_viewer({"path": path}, center=50, span=30, guides=guides) as v:
         for size in ((460, 420), (900, 500)):
             v.figure.canvas.set_logical_size(*size)
-            draw(v)
+            point(v, 10, 60)  # which shows the names without guides
             state = v.panels[0].state
             # At -92, 2 and 88 degrees two edges are almost one line.
             around = *range(-170, 180, 40), -92, 2, 88
@@ -1302,14 +1302,12 @@ def test_each_name_stands_at_its_own_axis(flight, monkeypatch, guides):
                     # No name covers the path. A pointer finds it from a little further away.
                     inside = abs(path - place) < np.ptp(rectangle, axis=0) / 2 - (3, 5)
                     assert not inside.all(axis=1).any(), (size, angle, axis)
-                    if math.dist(*given[axis]) > 60 and (
-                        guides == "bars" or angle[0] % 40 == 30
-                    ):
+                    if math.dist(*given[axis]) > 60 and (not guides or angle[0] % 40 == 30):
                         own, *others = [away(place, given[(axis + i) % 3]) for i in range(3)]
                         assert own < min(others), (size, angle, axis)
 
 
-@pytest.mark.parametrize("guides", ["bars", "axes"])
+@pytest.mark.parametrize("guides", [False, True])
 @pytest.mark.parametrize(
     "names, sizes",
     [
@@ -1322,7 +1320,7 @@ def test_long_names_keep_to_their_axes_in_a_straight_view(flight, names, sizes, 
     with open_viewer({"path": path}, center=50, span=100, guides=guides) as v:
         for size in sizes:
             v.figure.canvas.set_logical_size(*size)
-            draw(v)
+            point(v, 10, 60)
             state = v.panels[0].state
             for angle, across, up in (((0, 0), 1, 2), (FRONT, 0, 2), (ABOVE, 0, 1)):
                 state.look(*angle)
@@ -1338,7 +1336,7 @@ def test_long_names_keep_to_their_axes_in_a_straight_view(flight, names, sizes, 
 
 def test_columns_without_a_name_do_not_look_like_values(flight, labels):
     frame = nap.TsdFrame(flight.t, flight.d)
-    with open_viewer({"path": frame}, center=50, span=100, guides="axes") as v:
+    with open_viewer({"path": frame}, center=50, span=100, guides=True) as v:
         v.set_state_space("path", 0, 1, 2)
         labels.clear()
         draw(v)
@@ -1374,7 +1372,7 @@ def test_the_texts_around_a_box_never_cover_each_other(flight, monkeypatch, size
     frame = nap.TsdFrame(flight.t, 1000 * flight.d, columns=names)
     with open_viewer({"path": viz.Path(frame, *names, unit="mm")}, center=50, span=100) as v:
         v.figure.canvas.set_logical_size(*size)
-        v.guides = "axes"
+        v.guides = True
         for angle in product((-90, -60, 0, 30, 135), (-50, 0, 25, 60, 90)):
             v.set_state_space("path", *names, angle=angle)
             draw(v)
@@ -1393,7 +1391,7 @@ def test_the_texts_around_a_box_never_cover_each_other(flight, monkeypatch, size
 
 @pytest.mark.parametrize("azimuth", [-90, 0, 90, 180])
 def test_axes_keep_apart_from_straight_ahead(flight, labels, azimuth):
-    with open_viewer({"path": flight}, center=50, span=100, guides="bars") as v:
+    with open_viewer({"path": flight}, center=50, span=100, guides=True) as v:
         v.set_state_space("path", "x", "y", "z", angle=(azimuth, 25))
         draw(v)
         state = v.panels[0].state
@@ -1571,7 +1569,7 @@ def test_a_zoom_along_an_axis_cuts_nothing_in_front_or_behind(crossing, axis, an
     flights = nap.TsdFrame(
         crossing.t, crossing.d[:, order], columns=names, time_support=crossing.time_support
     )
-    with open_viewer({"path": flights}, center=15, span=31, guides="axes") as v:
+    with open_viewer({"path": flights}, center=15, span=31, guides=True) as v:
         v.set_state_space("path", *names, angle=angle)
         draw(v)
         view, state = v.panels[0], v.panels[0].state

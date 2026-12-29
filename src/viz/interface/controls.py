@@ -120,6 +120,20 @@ KEYS = [
     Shortcut("I", "inspect", "Open or close the inspector", ["i"]),
     Shortcut("D", "session", "Show or fold the rows of the session", ["d"]),
     Shortcut("F", "fill", "Fill the window with the view clicked last, and back", ["f"]),
+    Shortcut(
+        "G",
+        "guide",
+        "Guides of the view clicked last, on or off",
+        ["g"],
+        lambda viewer: any(view.has_guides for view in viewer.views.values()),
+    ),
+    Shortcut(
+        "Shift G",
+        "guides",
+        "Guides of all views, on or off",
+        ["Shift+g"],
+        lambda viewer: any(view.has_guides for view in viewer.views.values()),
+    ),
     Shortcut("R", "reset", "Reset the window and all views", ["r"]),
     Shortcut("Backspace", "back", "Go back to the view before the last jump", ["Backspace"]),
     Shortcut(f"{COMMAND} C", "copy", "Copy the selection as Python", ["Control+c"]),
@@ -190,6 +204,7 @@ class Controls(ImguiWindow):
         self.view_ids = {name: i for i, name in enumerate(viewer.views)}
         self._in_menu = False
         self._pressed = None  # a printable key still waiting for its character
+        self._shifted = False  # whether Shift was down with the last key
         self._turn = "repeat"  # what the next character is: "first", "repeat" or "late"
         self._held = None  # an arrow that repeats and its shortcut
         self._down = False  # whether ImGui has seen that arrow go down
@@ -350,6 +365,31 @@ class Controls(ImguiWindow):
         else:
             self.tell_hidden()
 
+    def _guide(self):
+        view = self.viewer.focused
+        if view is None or not view.visible:
+            self.tell_hidden()
+        elif view.has_guides:
+            self.switch_guides(view)
+        else:
+            self.tell(f"{view.name} has no rows or values to name")
+
+    def _guides(self):
+        self.viewer.guides = kept = not self.viewer.guides
+        self._tell_guides("all views", kept)
+
+    def switch_guides(self, view):
+        """Keep the names and values of a view on screen, or leave them to the pointer."""
+        self.viewer.show_guides(view.name, not view.guides)
+        self._tell_guides(view.name, view.guides)
+
+    def _tell_guides(self, where, kept):
+        """Say it, as the pointer can still be on the view and show them anyway."""
+        self.tell(
+            f"Guides of {where} "
+            + ("stay on screen" if kept else "show only under the pointer")
+        )
+
     def _find(self):
         self.find.open()
 
@@ -402,12 +442,6 @@ class Controls(ImguiWindow):
             self.timeline.toggle()
 
     # Actions without a key.
-
-    def switch_scales(self):
-        self.viewer.guides = "none" if self.viewer.guides == "bars" else "bars"
-
-    def switch_axes(self):
-        self.viewer.guides = "none" if self.viewer.guides == "axes" else "axes"
 
     def switch_theme(self):
         self.viewer.theme = "light" if self.viewer.theme == "dark" else "dark"
@@ -487,6 +521,7 @@ class Controls(ImguiWindow):
         # Cmd on a Mac and Ctrl elsewhere are the same.
         modifiers = {"Control" if name == "Meta" else name for name in event["modifiers"]}
         self._late_key()
+        self._shifted = "Shift" in modifiers
         self._turn, self._held, self._down = "first", None, False
         # ImGui stops letters and arrows while a field has the keyboard, but not punctuation.
         if self._typing or modifiers - {"Shift", "Control"}:
@@ -545,6 +580,8 @@ class Controls(ImguiWindow):
             key = key.lower()
         key = SAME.get(key, key)
         binding = self._bindings.get(key)
+        if self._shifted and len(key) == 1:  # by the key, because Caps Lock types capitals too
+            binding = self._bindings.get(f"Shift+{key}", binding)
         if binding is not None:
             shortcut, action = binding
             if shortcut.available(self.viewer):
@@ -702,7 +739,7 @@ class Controls(ImguiWindow):
             here = hover if view is hovered else None
             waiting, problem = viewer._view_waiting(view), viewer._problem(view)
             if view in viewer.spatial_panels:
-                view.state.overlay(here, waiting, problem, viewer.guides)
+                view.state.overlay(here, waiting, problem)
                 if here is not None and view.state.axis is not None:
                     self.legends.point((view, view.state.axis), view.state.tip)
             else:
@@ -746,7 +783,6 @@ class Controls(ImguiWindow):
                 window,
                 viewer._view_waiting(panel),
                 viewer._problem(panel),
-                viewer.guides,
                 here,
             )
         epoch, chosen = viewer._picked_interval, viewer.selected
@@ -758,7 +794,6 @@ class Controls(ImguiWindow):
             viewer.range,
             self.pointer,
             hovered,
-            viewer.guides == "axes",
         )
         draw, colors = imgui.get_background_draw_list(), self.colors
         for panel in panels:

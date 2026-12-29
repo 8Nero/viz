@@ -47,7 +47,7 @@ def session():
 
 def demo():
     layout = ["spectrogram", "LFP + theta", "phase", 2, "units", "position", "laps"]
-    return viz.show(session(), center=18241.9, span=3, layout=layout, guides="bars")
+    return viz.show(session(), center=18241.9, span=3, layout=layout, guides=True)
 
 
 if __name__ == "__main__":

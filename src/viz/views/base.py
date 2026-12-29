@@ -48,6 +48,8 @@ class View:
     fits = False  # whether a range, colors or a camera can follow the data
     tabled = True  # whether the inspector lists the rows
     line_end = 0  # where the plate of the name line ended in the last draw
+    has_guides = False  # whether there are values or rows to name beside the data
+    guides = False  # whether these stay on screen when nothing points at the view
     late = False  # whether it has trailed the cursor for a while without an error
     columns = None  # source positions of the rows on show, if some can be hidden
     fields = color_fields = MappingProxyType({})  # what is known about each row, by name

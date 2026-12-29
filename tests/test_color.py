@@ -778,9 +778,13 @@ def test_a_body_part_keeps_its_color_when_another_one_is_missing(camera):
         np.testing.assert_array_equal(drawn(points), [paw, ear])
 
 
+SHARES = [f"0.{i}" for i in range(1, 10)]
+
+
 def written(viewer):
-    """What one draw writes on the plots."""
-    return [args[-1] for name, args in overlaid(viewer) if name == "add_text"]
+    """What one draw writes on the plots, but for the values at the right edge."""
+    texts = [args for name, args in overlaid(viewer) if name == "add_text"]
+    return [args[-1] for args in texts if args[-1] not in SHARES]
 
 
 def test_the_corner_reads_the_shares_under_the_pointer(states):
