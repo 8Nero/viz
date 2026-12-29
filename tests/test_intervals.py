@@ -498,6 +498,9 @@ def test_the_selected_interval_has_its_own_faint_color_in_every_other_time_plot(
         v.add_layer("speed", source="side")  # its band is there now
         draw(v)
         assert not speed.glow.graphic.visible
+        v.set_layer_visible("speed", "side", False)
+        draw(v)
+        assert speed.glow.graphic.visible  # a hidden band tells nothing
         v.remove_layer("speed", "side")
         draw(v)
         assert speed.glow.graphic.visible

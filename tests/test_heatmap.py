@@ -478,6 +478,26 @@ def test_the_colors_of_an_image_take_in_louder_values_later_on():
         assert paint.limits == (-3, 3)
 
 
+def test_an_image_keeps_its_map_while_its_range_grows():
+    t = np.arange(0, 40, 0.01)
+    values = 1.5 + 0.5 * np.sin(t)[:, None] * np.ones(4)
+    values[t >= 20] -= 1.5  # now on both sides of zero
+    with open_viewer({"power": nap.TsdFrame(t=t, d=values)}, center=10, span=10) as v:
+        v.set_heatmap("power")
+        draw(v)
+        paint = v.panels[0].paint
+        usual = paint.map
+        assert paint.suits == "number"
+        v.seek(30)
+        draw(v)
+        assert paint.limits[0] < 0 and paint.map is usual
+        v.set_color("power")  # viz decides again, but not on other values
+        assert paint.map is usual
+        v.refit("power")
+        draw(v)
+        assert paint.suits == "signed" and paint.map is not usual
+
+
 @pytest.mark.parametrize("place, sign", [(500, 1), (500, -1)])
 def test_one_artifact_does_not_wash_out_an_image(place, sign):
     values = np.random.default_rng(0).normal(size=(1000, 8))

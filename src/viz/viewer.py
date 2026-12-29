@@ -752,6 +752,8 @@ class Viewer:
         """Select one row, interval, event or body part of the whole figure, or nothing."""
         self._range = None
         before, self.selected = self.selected, None if index is None else view
+        if before is not None:
+            self.controls.steps.leave(before)
         if before is not None and before is not view:
             self._pick(before, None)
         if view is not None:
@@ -1541,15 +1543,12 @@ class Viewer:
         self._light_selection()
 
     def _light_selection(self):
-        """Shade the selected interval in its color in every time plot that has no band of it."""
+        """Shade the selected interval in its color in every time plot that shows no band of it."""
         view, picked, loaded = self.selected, self._picked_interval, self.loader.loaded
+        plots = self.time_panels if picked and loaded else ()
         for panel in self.panels:
-            if (
-                picked
-                and loaded
-                and panel in self.time_panels
-                and view.name not in panel.layers
-            ):
+            band = panel.layers.get(view.name) if plots else None
+            if panel in plots and panel is not view and not (band and band.enabled):
                 start, end = (t - loaded.center for t in picked)
                 panel.glow.show(start, end, view.primary.ink(view.picked))
             else:

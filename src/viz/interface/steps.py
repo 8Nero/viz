@@ -11,7 +11,7 @@ class Steps:
     def __init__(self, viewer):
         self.viewer = viewer
         self.free = False  # whether the arrows move through time until the next click or Tab
-        self._rows = {}  # the unit that was left last in each group
+        self._rows = {}  # what was selected last in each view
 
     @property
     def target(self):
@@ -62,17 +62,19 @@ class Steps:
         timed = track.kind in ("events", "intervals") and track.has_visible_intervals
         return timed and viewer._in_sight(view)
 
+    def leave(self, view):
+        """Keep what is selected in a view that loses the selection, for `cycle`."""
+        self._rows[view.name] = view.picked
+
     def cycle(self, forward):
         """Give the arrows the next of these views, or the time after the last one.
 
         A group starts with the unit that was selected there before, else with the top one.
         """
-        viewer, last = self.viewer, self.viewer.selected
+        viewer = self.viewer
         stops = [None, *self.stops]
         here = stops.index(self.target) if self.target in stops else 0
         view = stops[(here + (1 if forward else -1)) % len(stops)]
-        if last in viewer.panels and last.track.is_group:
-            self._rows[last.name] = last.picked
         if view is None:
             self.release()
             return

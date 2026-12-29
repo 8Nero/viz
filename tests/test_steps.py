@@ -103,6 +103,23 @@ def test_tab_gives_the_arrows_each_view_in_turn_and_esc_gives_them_back_to_the_t
     assert v.range is None and steps.label.startswith("frame")
 
 
+@pytest.mark.parametrize("way", ["Escape", "a click elsewhere", "a measured time"])
+def test_tab_comes_back_to_the_unit_that_was_selected_last(session, way):
+    v, steps = session, session.controls.steps
+    click(v, (place(v, "units", 2, 3 / 6),) * 2)
+    assert steps.label == "unit 5"
+    if way == "Escape":
+        step(v, "Escape")
+    elif way == "a click elsewhere":
+        click(v, (place(v, "licks", 7),) * 2)
+    else:
+        v.range = 1, 2
+    assert v.views["units"].picked is None
+    while not steps.label.startswith("unit"):
+        step(v, "Tab")
+    assert steps.label == "unit 5"
+
+
 def test_tab_skips_what_has_nothing_to_step_through_and_stays_in_a_field(session, widgets):
     v, steps = session, session.controls.steps
     v.pin("licks")

@@ -183,7 +183,8 @@ class ValueColors:
     """Values through one map. Limits that nobody chose fit the first finite values.
 
     Those of an image grow with later values. Those of a line stay, except that a cyclic map on
-    values without a unit takes a guess, which later ones can prove wrong.
+    values without a unit takes a guess, which later ones can prove wrong. The first ones also
+    choose the map, so that it never changes on the way.
     """
 
     color = field = swatches = None  # as for a paint that has none of them
@@ -193,7 +194,8 @@ class ValueColors:
         self.by = by
         self.kind = kind  # "angle" or "density", else the sign of the values decides
         self.turn = turn
-        self.span = None  # the lowest and highest value that the limits fit
+        self.first = None  # the lowest and highest value that chose the automatic map
+        self.span = None  # the same that the limits fit
         self.seen = None  # the same of every window that a cyclic map or an image has colored
         self.limits = None
         self.fitted = None  # the limits that viz takes for this span
@@ -209,7 +211,7 @@ class ValueColors:
         After the first one the limits only `grow`, or the guess of a cyclic map changes.
         """
         if self.span is None:
-            self.span = self.seen = span
+            self.first = self.span = self.seen = span
         elif self.turn or not grow and self.map.kind != "cyclic":
             return
         else:
@@ -235,7 +237,7 @@ class ValueColors:
 
     def _resolve(self):
         palette, chosen, limits, clear = self._choice
-        low, high = limits or self.span or (0.0, 1.0)
+        low, high = limits or self.first or (0.0, 1.0)
         self.suits = self.kind or ("signed" if low < 0 < high else "number")
         self.automatic = automatic(self.suits, palette)
         cmap = self.automatic if chosen is None else colormap(chosen, palette)
