@@ -14,7 +14,6 @@ from tests._offscreen import (
     drag,
     draw,
     flick,
-    inspect,
     middle,
     open_viewer,
     overlaid,
@@ -254,9 +253,9 @@ def test_the_timeline_zooms_around_the_pointer_and_leaves_the_window_alone(sessi
         scroll(v, at, sideways=60, held=(held,))
         assert timeline.length == pytest.approx(before[1] - before[0])
         assert part(v)[0] != before[0] and v._window == window
-        for _ in range(12):
+        for _ in range(6):  # far into the window
             scroll(v, at, 400, held=(held,))
-        assert timeline.length == 2 * v.span
+        assert timeline.length < v.span / 10 and v._window == window
         for _ in range(12):
             scroll(v, at, -400, held=(held,))
         assert part(v) == (v.start, v.start + timeline.whole) and not timeline.zoomed
@@ -297,9 +296,9 @@ def test_the_timeline_follows_a_window_that_leaves_it_but_lets_one_look_elsewher
     assert part(v)[0] <= 85 and part(v)[1] >= 95
     assert timeline.length == pytest.approx(stop - start)
     v.seek(50)
-    v.span = 80  # longer than the part on show
+    v.span = 80  # a longer window leaves the part on show as long as it was
     draw(v)
-    assert part(v)[0] <= 10 and part(v)[1] >= 90
+    assert timeline.length == pytest.approx(stop - start)
 
     v.seek(50, span=5)
     timeline.show_all()
@@ -320,6 +319,28 @@ def test_the_timeline_follows_a_window_that_leaves_it_but_lets_one_look_elsewher
     assert part(v)[0] <= 77.5 and part(v)[1] >= 82.5
 
 
+def test_a_part_shorter_than_the_window_tells_events_apart_and_follows_the_cursor():
+    spikes = nap.Ts(50 + np.arange(-500, 500) / 200)  # 5 ms apart
+    with open_viewer({"spikes": spikes, "all": nap.IntervalSet(0, 100)}, center=50) as v:
+        v.span = 60
+        draw(v)
+        timeline = v.controls.timeline
+        assert len(timeline._drawn("spikes", 12)) < 100  # they crowd
+        for _ in range(8):
+            scroll(v, on_session(v, None, 50), 400)
+        shown = part(v)
+        assert shown[1] - shown[0] < 1
+        marks = timeline._drawn("spikes", 12)
+        inside = (spikes.t >= shown[0]) & (spikes.t <= shown[1])
+        assert len(marks) == inside.sum() > 10 and all(m[1] - m[0] == 2 for m in marks)
+        v._scrub(shown[1] - 0.001)
+        draw(v)
+        assert part(v) == shown
+        v._scrub(51.5)  # in the window, but not on show
+        draw(v)
+        assert sum(part(v)) / 2 == pytest.approx(51.5)
+
+
 def test_a_drag_in_a_zoomed_timeline_is_finer_and_follows_only_after_it(session):
     v = session
     timeline = v.controls.timeline
@@ -336,7 +357,7 @@ def test_a_drag_in_a_zoomed_timeline_is_finer_and_follows_only_after_it(session)
     release(v, end, y)
     draw(v)
     draw(v)
-    assert part(v)[0] > shown[0] and timeline._has_window
+    assert part(v)[0] > shown[0] and timeline._has(v._window.bounds)
     x, _ = on_session(v, None, v.center)
     before = v.center
     drag(v, y, x, x + 10)
@@ -357,43 +378,25 @@ def test_the_frame_in_the_bar_ends_where_the_window_does(session):
         assert bar._window_edges() == (round(low), round(high))
 
 
-def test_pins_choose_what_the_bar_shows_and_a_fourth_takes_the_oldest_place(session, widgets):
-    v = session
-    assert v.controls.timeline.pins == ("laps",)
-    v.pin("rest", "licks")
-    assert v.controls.timeline.pins == ("licks", "rest")  # in the order of the rows
+def test_the_bar_shows_the_input_that_was_chosen_last(session):
+    v, timeline = session, session.controls.timeline
+    assert timeline.bar == "laps"
     show_rows(v)
-    for name in ("units", "speed"):
-        i = list(v.views).index(name)
-        point(v, *on_session(v, name, 50))
-        refresh(v, widgets)
-        click(v, widgets[f"pin{i}"])
-    assert v.controls.timeline.pins == ("speed", "units", "licks")
-    v.pin()
-    assert v.controls.timeline.pins == ()
+    v.hide("rest")
+    for name in "licks", "rest", "speed", "units":  # also a hidden one
+        press(v, on_session(v, name, 45))
+        assert timeline.bar == name
+    strike(v, "d", "d")
+    strike(v, "Escape")
     draw(v)
-    with pytest.raises(ValueError, match="room for 3"):
-        v.pin("speed", "units", "licks", "laps")
-    with pytest.raises((KeyError, ValueError), match="nobody"):
-        v.pin("nobody")
-    for first, rest in ("licks", ["speed", "units", "licks"]), ("speed", ["speed"]):
-        with open_viewer({name: objects()[name] for name in rest}) as other:
-            assert other.controls.timeline.pins == (
-                ("units",) if first == "licks" else ("speed",)
-            )
+    assert timeline.bar == "units"  # it stays
+    for names, name in (["speed", "licks"], "licks"), (["speed"], "speed"):
+        with open_viewer({name: objects()[name] for name in names}) as other:
+            draw(other)
+            assert other.controls.timeline.bar == name
 
 
-def test_the_inspector_of_a_set_keeps_it_on_the_timeline(session, widgets):
-    v = session
-    inspect(v, widgets, "rest")
-    for pins in (("laps", "rest"), ("laps",)):
-        click(v, widgets["keep"])
-        assert v.controls.timeline.pins == pins
-    inspect(v, widgets, "speed")
-    assert "keep" not in widgets
-
-
-def test_l_loops_the_pinned_interval_before_one_of_another_set(session):
+def test_l_loops_the_interval_in_the_bar_before_one_of_another_set(session):
     v = session  # laps and rest both have an interval at 45 s
     v.time = 45
     strike(v, "l", "l")
@@ -402,7 +405,7 @@ def test_l_loops_the_pinned_interval_before_one_of_another_set(session):
     strike(v, "Escape")  # and of the selected interval
     assert v._picked_interval is None
     v.hide("rest")
-    v.pin("rest")
+    v.controls.focus(v.views["rest"])
     strike(v, "l", "l")
     assert v.loop == (30, 50)
 
@@ -426,13 +429,14 @@ def test_a_click_in_a_row_goes_to_what_is_next_to_it_and_selects_it(session):
     assert v.time == v.center == pytest.approx(33, abs=0.1)
 
 
-def test_rows_that_share_the_bar_answer_each_for_itself(session):
-    v = session  # laps and rest both have an interval at 45 s
-    v.pin("laps", "rest")
-    x, y = on_session(v, None, 45)
-    for above, bounds in (5, (40, 60)), (-5, (30, 50)):
-        press(v, (x, y - above))
-        assert v._picked_interval == bounds and v.time == pytest.approx(45, abs=0.1)
+def test_a_click_in_the_bar_answers_for_the_input_it_shows(session):
+    v = session
+    press(v, on_session(v, None, 45))
+    assert v._picked_interval == (40, 60) and v.time == pytest.approx(45, abs=0.1)
+    v.controls.focus(v.views["licks"])
+    draw(v)
+    press(v, on_session(v, None, 60))
+    assert v.selected is v.views["licks"] and v.selected.picked == 2 and v.time == 60
 
 
 def test_a_row_shows_hides_and_places_its_view(session, widgets):

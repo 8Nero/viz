@@ -154,7 +154,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 
 **Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, where a click goes to the next view like **Tab**, the [session](#the-session), the playback speed, an arrow for the session rows and [Find](#find).
 
-- **Session.** The box is the window. Drag it to move the window together with the cursor. A click goes to that time, or to the event or interval of a pinned row under the pointer. Cmd or Ctrl with scroll [zooms](#the-session) the session.
+- **Session.** The box is the window. Drag it to move the window together with the cursor. A click goes to that time, or to the event or interval under the pointer. Cmd or Ctrl with scroll [zooms](#the-session) the session.
 - **Speed.** Each click takes the next one of 0.25×, 0.5×, 1×, 2× and 4×.
 - **Loop.** While a loop is on, its icon turns it off.
 
@@ -185,7 +185,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 
 Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever its layout. Hold an arrow, `+` or `-` to repeat it. In an open menu or list the arrows and Enter move and choose.
 
-**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in a pinned row. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright, and its timestamps have a row in the bar until **Esc**, also without a pin. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
+**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in the bar. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright until **Esc**, and its timestamps take the bar. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
 
 **Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
 
@@ -203,13 +203,13 @@ Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever
 
 Press **D** or click the arrow in the bar. Each input has a row with its own timestamps from start to end: samples, frames and events one by one, and intervals in their colors. Where events crowd, height is how many. Where samples or frames crowd, height is their rate on a log scale from 1 Hz to 10 kHz, so a slow signal has a thinner bar than a fast one. The time between epochs stays empty, and a thin line joins the single marks of one. A [probe](#shared-probes) has no times, so its row stays empty. The rows take at most half of the window, and the rest scrolls.
 
-![The session open below the plots, with one row for each of six inputs. The pointer reads an interval, and two rows are pinned.](images/session.png)
+![The session open below the plots, with one row for each of six inputs. The pointer reads an interval.](images/session.png)
 
 - **Point** at a row to read the nearest event or interval, the firing rate of a group or the sampling rate of a signal. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. A drag moves the cursor.
-- **Zoom.** Hold Cmd or Ctrl and scroll over the rows or the bar to see a part of the session around the pointer, and scroll sideways to move along. The window of the plots stays as it is. A thin line at the upper edge tells which part of the session is on show. Its shortest length is twice the window. When the window leaves it, the timeline brings the window back into its middle, except while you drag or if you look elsewhere during playback. Double-click or press **R** for the whole session.
+- **Zoom.** Hold Cmd or Ctrl and scroll over the rows or the bar to see a part of the session around the pointer, and scroll sideways to move along. The window of the plots stays as it is. A thin line at the upper edge tells which part of the session is on show. You can zoom in until single timestamps stand apart, also far into the window. When the window leaves that part, the timeline brings it back into the middle. A part shorter than two windows follows the cursor instead. It holds still while you drag or if you look elsewhere during playback. Double-click or press **R** for the whole session.
 - **Eye.** Hide a view or bring it back. A click on the name of a hidden one shows it, too.
 - **Drag a name** to give the view a [place](#arrange-the-views).
-- **Pin.** Up to three rows stay in the bar when the session is folded, beside that of the view that Tab or a click chose last. A fourth takes the place of the oldest. At first this is the first `IntervalSet`, else the first events, else the first samples. `viewer.pin("laps", "licks")` does the same, and `viewer.pin()` empties the bar. **L** prefers an interval of a pinned set to one of the others.
+- **Folded.** The bar shows the timestamps of one input: that of the view that Tab or a click chose last, also a click in the open rows. At first this is the first `IntervalSet`, else the first events, else the first samples. **L** prefers an interval of the set in the bar to one of the others.
 
 The spike times of a group in a file are read once in the background, after the first window. If that fails, the row tells why. Click it to try again.
 
@@ -223,7 +223,7 @@ The ruler icon at the top keeps the [guides](#guides) of the view on screen. Bel
 
 1. **What is shown:** the way to draw it, the range of traces, order, labels and filters.
 2. **How it looks:** colors, the range of an image, sizes and names.
-3. **Other views:** what lies on top, the probe, the shades and the timeline.
+3. **Other views:** what lies on top, the probe and the shades.
 4. **Rows:** a table of all rows, then the fields of the selected one.
 
 Rest the pointer on the line below the name for the time that the data covers. Every setting starts automatic. Sizes then say **auto**, and most others show what viz chose. Sizes and the range of traces go on fitting the plot until you change them.
@@ -259,7 +259,7 @@ viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the
 - **A name** finds a view, also a hidden one, and opens it with its inspector.
 - **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. The list has 40 rows at most and tells how many more there are.
 - **A number** goes to that time in seconds. It also finds rows by their name, but no label such as `CA1`. After a word it finds a label with both, such as `layer 5`.
-- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, the kept contacts of a probe, and the resets of the layout and of sizes, ranges and colors. The pins of the inputs appear once you type `pin`.
+- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, the kept contacts of a probe, and the resets of the layout and of sizes, ranges and colors.
 
 ### Copy as Python
 

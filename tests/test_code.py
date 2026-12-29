@@ -81,7 +81,6 @@ def styled(v, given):
     v.set_traces("state")
     v.set_color("state", {"left": "pink"})
     v.set_color("laps", {"L": "gold"})
-    v.pin("units", "licks")
     rows = ["laps:60 + sleep", 2, "speed + 3"], 1.5, ["units + laps", "twins", "state"]
     v.set_layout([("position", ODD), rows])
     v.set_layer_visible("units", "laps", False)
@@ -101,7 +100,6 @@ def arranged(v, given):
     v.set_color("units", cmap="tab10")
     v.set_scale("speed", locked=True)
     v.set_marks("speed", shape="steps", width=2)
-    v.pin()
     v.maximize("units")
 
 

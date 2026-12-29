@@ -371,9 +371,7 @@ def test_a_probe_has_a_row_without_times_among_the_inputs(sources, probe, widget
         draw(v)
         refresh(v, widgets)
         assert {"view2", "shown2", "times1"} <= widgets.keys()
-        assert not {"pin2", "times2"} & widgets.keys()
-        with pytest.raises(ValueError, match="no times"):
-            v.pin(probe.name)
+        assert "times2" not in widgets
         # The unit on a selected contact stands out in the row of its group.
         plain = timeline._drawn("Units", 14)
         click(v, (on(v, probe, 20)[0],) * 2)
@@ -523,8 +521,7 @@ def test_contacts_and_their_rows_find_each_other(sources, probe, widgets, monkey
         v.hide("Units")
         draw(v)
         assert contacts.row_name(contacts.picked) == "40"  # its row on the timeline tells it
-        v.pin()
-        draw(v)
+        strike(v, "Escape")
         assert contacts.picked is None and frame.picked is None
         v.show("Units")
         v.select_contacts(probe, [10, 20])

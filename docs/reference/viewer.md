@@ -53,8 +53,6 @@ The guide shows how to [arrange the views](../viewer.md#arrange-the-views).
 
 ::: viz.Viewer.reset_layout
 
-::: viz.Viewer.pin
-
 ::: viz.Viewer.theme
 
 ::: viz.Viewer.guides

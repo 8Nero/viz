@@ -166,13 +166,6 @@ class Find(Lines):
                 if state.looks_along(axis):
                     text = f"Turn {view.name} back"
                 yield text, "", partial(self._look_along, view, axis)
-        timeline = self.ui.timeline
-        for name in timeline.stamps:
-            pinned = name in timeline.pins
-            text = (
-                f"Unpin {name} from the timeline" if pinned else f"Pin {name} to the timeline"
-            )
-            yield text, "", partial(timeline.toggle_pin, name)
 
     def _keys_and_gestures(self):
         yield from (Item(text, action, hint=key) for text, key, action in self._actions())
@@ -195,7 +188,7 @@ class Find(Lines):
     def _select(self, view, i, start):
         """Select a row where it can be seen, and go to the start of an interval."""
         viewer = self.viewer
-        if not viewer._in_sight(view):
+        if not viewer._is_drawn(view):
             viewer.show(view.name)
         if view.columns is not None and not view.shows(i):
             rows = list(view.columns)

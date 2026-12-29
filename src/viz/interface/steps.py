@@ -49,7 +49,7 @@ class Steps:
     def stops(self):
         """All views in the order of the layout, then hidden ones with something to step to.
 
-        Those are events and intervals on top of another view, behind it or in a pinned row.
+        Those are events and intervals on top of another view, behind it or in the bar.
         """
         viewer, views = self.viewer, self.viewer.views
         shown = [views[name] for name in viewer.layout.shown]
@@ -173,13 +173,13 @@ class Steps:
     def _interval_here(self):
         """Select the interval at the cursor and return its ends, or None without one.
 
-        The focused view comes first, then the pinned sets and then the others.
+        The focused view comes first, then the set in the bar and then the others.
         """
         viewer, view = self.viewer, self.viewer.focused
         own = view.interval if view in viewer.time_panels else None
-        pins = viewer.controls.timeline.pins
-        pinned = [track for track in viewer.intervals if track.name in pins]
-        for track in (own, *pinned, *viewer.intervals):
+        bar = viewer.controls.timeline.bar
+        near = [track for track in viewer.intervals if track.name == bar]
+        for track in (own, *near, *viewer.intervals):
             bounds = None if track is None else track.interval_at(viewer.time)
             if bounds is not None and bounds[0] < bounds[1]:
                 view = viewer.views[track.name]

@@ -17,11 +17,9 @@ from ..style.widgets import FONT_SIZE, NAME, dragged, fit, text_width, typeset
 logger = logging.getLogger(__name__)
 
 BAR, ROW = 30, 24  # pixels of the bar, and of one row of the session
-# Height and gap of the rows in the bar: up to three pins and the view that the keys act on.
-LANES = {1: (12, 0), 2: (7, 3), 3: (5, 2), 4: (4, 2)}
-PINS = 3
 SPEEDS = [0.25, 0.5, 1.0, 2.0, 4.0]
-CLOSEST = 2  # windows that the timeline shows at least
+SHORTEST = 0.001  # seconds of the session that zooming leaves on show
+ROOM = 2  # windows in a part of the session that keeps all of the window on show
 LIGHT = 0.13  # share of the bright color in what lies in the window
 
 
@@ -62,7 +60,7 @@ def _steps(values):
 
 
 class Timeline:
-    """One row for each input. Folded, the bar keeps only the pinned ones."""
+    """One row for each input. Folded, the bar keeps one of them."""
 
     def __init__(self, controls):
         self.ui = controls
@@ -71,8 +69,8 @@ class Timeline:
         # The part of the session on show, at first all of it.
         self.start = viewer.start
         self.length = self.whole = (viewer.stop - viewer.start) or 1.0
-        self._window = None  # the last one that this part was checked for
-        self._away = False  # whether a zoom or a swipe here left the window behind
+        self._kept = None  # the times that this part was last checked for
+        self._away = False  # whether a zoom or a swipe here left them behind
         # A probe has no times.
         sources = {name: camera.video for name, camera in viewer.cameras.items()}
         sources |= {panel.name: panel.track for panel in viewer.panels}
@@ -81,8 +79,8 @@ class Timeline:
             name: Timestamps(sources[name], *ends) for name in viewer.views if name in sources
         }
         rank = {"intervals": 0, "events": 1, "samples": 2}
-        self._pins = sorted(self.stamps, key=lambda name: rank[self.stamps[name].kind])[:1]
-        self.usual_pins = self.pins
+        # The name of the input in the folded bar: the one that Tab or a click chose last.
+        self.bar = min(self.stamps, key=lambda name: rank[self.stamps[name].kind], default=None)
         self._reads = {}  # futures of what became of the timestamps in files
         self._marks = {}  # what the row of an input shows, and what that depends on
         self._spot = None
@@ -90,50 +88,21 @@ class Timeline:
 
     # Its state.
 
-    @property
-    def pins(self):
-        """The names of the pinned inputs in the order of the rows."""
-        return tuple(name for name in self.stamps if name in self._pins)
-
-    def pin(self, names):
-        for name in names:
-            if name not in self.stamps:
-                raise ValueError(f"{name} has no times to keep on the timeline")
-        if len(names) > PINS:
-            raise ValueError(f"The timeline has room for {PINS} inputs, not {len(names)}")
-        self._pins = list(names)
-
-    def toggle_pin(self, name):
-        """Pin an input, in the place of the oldest one if there is no room, or take it off."""
-        if name in self._pins:
-            self._pins = [pin for pin in self._pins if pin != name]
-        else:
-            self._pins = [*self._pins, name][-PINS:]
-
-    @property
-    def guest(self):
-        """The name of the view that Tab or a click chose, while the bar has it without a pin."""
-        viewer = self.viewer
-        view = viewer._focused
-        if self.open or view is None or self.ui.steps.free or view.name in self._pins:
-            return None
-        timed = view.name in self.stamps and view is viewer.focused
-        return view.name if timed else None
+    def take(self, view):
+        """Give the folded bar to an input. A probe has no times to show there."""
+        if view.name in self.stamps:
+            self.bar = view.name
 
     def shows(self, name):
         """Whether the timestamps of an input are on screen."""
-        return self.open or name in self._pins or name == self.guest
+        return self.open or name == self.bar
 
     def shows_picked(self, name):
         """Whether what is selected of an input stands out here, however it was selected.
 
-        A row of samples has no marks, and a guest is there only while its view is.
+        A row of samples has no marks.
         """
-        return (
-            (self.open or name in self._pins)
-            and name in self.stamps
-            and self.stamps[name].kind != "samples"
-        )
+        return self.shows(name) and name in self.stamps and self.stamps[name].kind != "samples"
 
     def toggle(self):
         self.open = not self.open
@@ -161,13 +130,13 @@ class Timeline:
     def zoom(self, factor):
         """Show more or less of the session around the pointer."""
         t = self._time_at(imgui.get_io().mouse_pos.x)
-        length = min(self.whole, max(self.length * factor, self._shortest))
+        length = min(self.whole, max(self.length * factor, SHORTEST))
         self._show(t - (t - self.start) / self.length * length, length)
-        self._away = not self._has_window
+        self._leave()
 
     def pan(self, pixels):
         self._show(self.start + pixels / self.width * self.length, self.length)
-        self._away = not self._has_window
+        self._leave()
 
     def _show(self, start, length):
         first = self.viewer.start
@@ -176,33 +145,37 @@ class Timeline:
             stamps.look(self.start, self.start + length)
 
     @property
-    def _shortest(self):
-        return min(self.whole, CLOSEST * self.viewer.span)
+    def _target(self):
+        """The times to keep on show: the window if there is room around it, else the cursor."""
+        viewer = self.viewer
+        if self.length < ROOM * viewer.span:
+            return viewer.time, viewer.time
+        low, high = viewer._window.bounds
+        return max(low, viewer.start), min(high, viewer.start + self.whole)
 
-    @property
-    def _has_window(self):
-        """Whether all of the window that lies in the session is on show."""
-        viewer, (low, high) = self.viewer, self.viewer._window.bounds
-        low, high = max(low, viewer.start), min(high, viewer.start + self.whole)
+    def _has(self, times):
         slack = 1e-9 * self.whole  # the last digits of a sum
-        return self.start - slack <= low and high <= self.start + self.length + slack
+        return self.start - slack <= times[0] and times[1] <= self.start + self.length + slack
+
+    def _leave(self):
+        """Stay at the part that a gesture chose until the window or the cursor moves."""
+        self._kept = self._target
+        self._away = not self._has(self._kept)
 
     def _follow(self):
-        """Bring the window back once it leaves the part on show, into the middle.
+        """Bring the window or the cursor back into the middle once it leaves the part on show.
 
         That part holds still while the pointer drags in it, because the time under the pointer
         would run away. During playback one can look elsewhere.
         """
-        viewer = self.viewer
-        if viewer._window == self._window or self._grip is not None:
+        target = self._target
+        if target == self._kept or self._grip is not None:
             return
-        self._window = viewer._window
-        if self.length < self._shortest:
-            self._show(self.start, self._shortest)
-        if self._has_window:
+        self._kept = target
+        if self._has(target):
             self._away = False
-        elif not (self._away and viewer.playing):
-            self._show(viewer.center - self.length / 2, self.length)
+        elif not (self._away and self.viewer.playing):
+            self._show((sum(target) - self.length) / 2, self.length)
             self._away = False
 
     # Timestamps in files.
@@ -262,8 +235,11 @@ class Timeline:
         self._follow()
         ui.widgets.rect(0, self.top, size.x, 1, colors.divider, 0)
         if self.width >= 40:
-            lanes = list(self._rows() if self.open else self._lanes())
-            self._strip(lanes)
+            if self.open:
+                lanes = list(self._rows())
+            else:
+                lanes = [Lane(self.bar, self.bottom - BAR / 2, 12)] if self.bar else []
+            self._strip()
             # In front of the list of rows, which is a window of its own.
             imgui.set_cursor_screen_pos((0, self.top))
             imgui.begin_child("##marks", (size.x, ui.size), 0, flags.no_inputs)
@@ -277,21 +253,8 @@ class Timeline:
         if not imgui.is_mouse_down(0):
             self._grip = None  # only now, because the draw that lets go still needs it
 
-    def _lanes(self):
-        """The pinned rows and the guest share the height of the bar, around its middle."""
-        guest = self.guest
-        pins = [name for name in self.stamps if name in self._pins or name == guest]
-        if not pins:
-            return
-        height, gap = LANES[len(pins)]
-        step = height + gap
-        y = self.bottom - (BAR + (len(pins) - 1) * step) / 2
-        for name in pins:
-            yield Lane(name, y, height)
-            y += step
-
     def _rows(self):
-        """The name, the count, the pin and the eye of each input. Yield where its times go."""
+        """The name, the count and the eye of each input. Yield where its times go."""
         viewer, colors, w = self.viewer, self.ui.colors, self.ui.widgets
         views, mouse = list(viewer.views.values()), imgui.get_io().mouse_pos
         height = self.bottom - BAR - self.top - 8
@@ -319,7 +282,6 @@ class Timeline:
             self._name(i, view, y, shown, here, self.left - 38 - text_width(about))
             if timed:
                 w.text(self.right - 62, y, self.counts.get(name, ""), colors.hint, right=True)
-                self._pin(i, name, y, here)
             glyph = icons.ICON_FA_EYE if shown else icons.ICON_FA_EYE_SLASH
             tip = "Hide its view" if shown else "Show its view"
             ink = colors.text if shown else colors.muted
@@ -343,24 +305,6 @@ class Timeline:
             if not view.visible:
                 self.viewer.show(view.name)
             self.ui.focus(view)
-
-    def _pin(self, i, name, y, here):
-        w, colors, x = self.ui.widgets, self.ui.colors, self.right - 45
-        pinned = name in self._pins
-        clicked, hot = w.target("", f"pin{i}", x - 11, y, 22, ROW)
-        off, on = "Take it off the folded timeline", "Keep it on the folded timeline"
-        imgui.set_item_tooltip(off if pinned else on)
-        if pinned:
-            w.glyph(x, y, icons.ICON_FA_THUMBTACK, colors.bright if hot else colors.text, 12)
-        elif here:
-            # Font Awesome's free set has no outline of it.
-            ink, draw = u32(colors.bright if hot else colors.hint), imgui.get_window_draw_list()
-            head = [(-2.5, -5), (-2.5, -1), (-4.5, 1.5), (4.5, 1.5), (2.5, -1), (2.5, -5)]
-            draw.add_polyline([(x + a, y + b) for a, b in head], ink, 1.3, 0)
-            draw.add_line((x - 3.5, y - 5), (x + 3.5, y - 5), ink, 1.3)
-            draw.add_line((x, y + 1.5), (x, y + 6), ink, 1.3)
-        if clicked:
-            self.toggle_pin(name)
 
     # The pointer.
 
@@ -422,17 +366,15 @@ class Timeline:
         if spot.name is not None:
             self.ui.focus(viewer.views[spot.name])
 
-    def _strip(self, lanes):
-        """The bar's part of the session. Drag the window here, or click a pinned row."""
+    def _strip(self):
+        """The bar's part of the session. Drag the window here, or click its row."""
         viewer, x = self.viewer, imgui.get_io().mouse_pos.x
         clicked, _ = self.ui.widgets.target(
             "", "strip", self.left - 4, self.bottom - BAR / 2, self.width + 8, BAR
         )
         spot = None
         if imgui.is_item_hovered():
-            y = imgui.get_io().mouse_pos.y
-            below = (lane.name for lane in lanes if y < lane.y + lane.height / 2 + 1.5)
-            name = None if self.open or not lanes else next(below, lanes[-1].name)
+            name = None if self.open else self.bar
             self.ui.scroll(None, viewer._anchor_time)
             spot = self._spot = self._aim(name, x)
             imgui.set_mouse_cursor(imgui.MouseCursor_.hand)

@@ -752,9 +752,16 @@ class Viewer:
 
     def _in_sight(self, view):
         """Whether a plot shows this input, if only as a tint, or the timeline what is selected."""
-        if view.visible or self.controls.timeline.shows_picked(view.name):
-            return True
-        return any(q.enabled and q.panel.visible for q in self._layers(view))
+        return self._is_drawn(view) or self.controls.timeline.shows_picked(view.name)
+
+    def _is_drawn(self, view):
+        """Whether a plot shows this input, if only as a tint."""
+        return view.visible or any(q.enabled and q.panel.visible for q in self._layers(view))
+
+    def _focus(self, view):
+        """Let the keys act on a view, which also takes the folded bar."""
+        self._focused = view
+        self.controls.timeline.take(view)
 
     def _layers(self, view):
         """Every layer that draws this input, in its own plot, over others and behind them."""
@@ -813,14 +820,6 @@ class Viewer:
         if not self._in_sight(view) or view.told is None:
             return None
         return tuple(map(float, view.track.support[view.picked]))
-
-    def pin(self, *names):
-        """Keep up to three inputs in the bar while the session is folded. Without a name, none.
-
-        By default it has the first IntervalSet, else the first events or samples. The key L
-        prefers an interval of a pinned set to one of the others.
-        """
-        self.controls.timeline.pin(dict.fromkeys(self._view(name).name for name in names))
 
     def select_interval(self, name, source):
         """Choose the intervals `source` on the view `name` as those that a loop there takes."""

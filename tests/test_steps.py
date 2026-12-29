@@ -117,26 +117,17 @@ def test_tab_takes_the_inspector_and_a_view_that_fills_the_window_along(session)
     assert v.maximized is None
 
 
-def test_the_bar_has_a_row_of_the_view_that_the_keys_act_on(session):
+def test_the_bar_shows_the_view_that_the_keys_act_on(session):
     v, timeline = session, session.controls.timeline
-
-    def rows():
-        return [lane.name for lane in timeline._lanes()]
-
-    assert timeline.pins == ("laps",) and rows() == ["laps"]
-    step(v, "Tab")
-    assert rows() == ["units", "laps"] and timeline.pins == ("laps",)
-    step(v, "Tab", "Tab")
-    assert v.focused.name == "laps" and rows() == ["laps"]
-    v.pin("units", "licks", "laps")
-    click(v, (place(v, "signals", 7),) * 2)
-    assert rows() == ["signals", "units", "licks", "laps"]  # with all pins there is room
+    assert timeline.bar == "laps"
+    for name in "licks", "signals":
+        click(v, (place(v, name, 7),) * 2)
+        assert timeline.bar == name
     step(v, "Escape")
-    assert len(rows()) == 3
-    click(v, (place(v, "signals", 7),) * 2)
-    v.hide("signals")
-    draw(v)
-    assert len(rows()) == 3  # it goes with its view
+    assert timeline.bar == "signals"
+    while v.focused.name != "units":
+        step(v, "Tab")
+    assert timeline.bar == "units"
 
 
 @pytest.mark.parametrize("way", ["Escape", "a click elsewhere", "a measured time"])
@@ -158,13 +149,13 @@ def test_tab_comes_back_to_the_unit_that_was_selected_last(session, way):
 
 def test_tab_skips_hidden_views_without_steps_and_stays_in_a_field(session, widgets):
     v, steps = session, session.controls.steps
-    v.pin("licks")
+    v.controls.focus(v.views["licks"])
     v.show_lengths("laps", shortest=60)
     for name in "units", "licks", "camera", "laps":
         v.hide(name)
     draw(v)
     assert [view.name for view in steps.stops] == ["signals", "licks"]  # its row is in the bar
-    v.pin()
+    v.controls.focus(v.views["signals"])
     draw(v)
     assert [view.name for view in steps.stops] == ["signals"]
     step(v, "Tab")

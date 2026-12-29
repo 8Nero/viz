@@ -429,7 +429,7 @@ class Controls(ImguiWindow):
             viewer.maximize()
         elif self.inspector.view is not None:
             self.inspector.close()
-        elif self.steps.target is not None or self.timeline.guest is not None:
+        elif self.steps.target is not None:
             self.steps.release()
         elif self.timeline.open:
             self.timeline.toggle()
@@ -867,7 +867,7 @@ class Controls(ImguiWindow):
             end = tuple(imgui.get_io().mouse_pos)
             probe.trial = probe.inside(start, end)
             probe.box(start, end)
-            self.viewer._focused = probe
+            self.viewer._focus(probe)
         if not imgui.is_mouse_down(0):
             kept, probe.trial, self._box = probe.trial, None, None
             if kept is not None:
@@ -913,7 +913,7 @@ class Controls(ImguiWindow):
         )
         start, stop = sorted(ends)
         viewer.range = (start, stop) if start < stop else None
-        viewer._focused = panel
+        viewer._focus(panel)
 
     def _fit(self, view, hover):
         """Frame the interval under a double-click, or reset any other view."""
@@ -958,7 +958,7 @@ class Controls(ImguiWindow):
 
     def focus(self, view):
         """Let the keys act on a view, and an open inspector tell about it if it can."""
-        self.viewer._focused = view
+        self.viewer._focus(view)
         self.steps.free = False
         if self.inspector.view is not None and self.viewer._has_plot(view):
             self.inspector.open(view)

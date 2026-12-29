@@ -171,9 +171,6 @@ def look(viewer):
             lines.append(_call("set_marks", view.name, **sizes))
         if view.chosen_fields is not None and view.shown_fields:
             lines.append(_call("show_fields", view.name, *view.shown_fields))
-    timeline = viewer.controls.timeline
-    if timeline.pins != timeline.usual_pins:
-        lines.append(_call("pin", *timeline.pins))
     return "\n".join(lines)
 
 

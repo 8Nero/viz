@@ -117,7 +117,8 @@ class Inspector(ImguiWindow):
     def open(self, view):
         if view is not self.viewer._focused:
             self.ui.steps.free = False
-        self.view = self.viewer._focused = view
+        self.view = view
+        self.viewer._focus(view)
         self.fit_size()
 
     def close(self):
@@ -877,13 +878,11 @@ class Inspector(ImguiWindow):
 
     def _elsewhere(self, view):
         """Where else in the window these intervals are."""
-        viewer, timeline = self.viewer, self.ui.timeline
+        viewer = self.viewer
         others = [p for p in viewer.time_panels if p is not view]
         can = others and viewer._shown(view)
         if can and self._switch("Shade the other views", "shade", view.shades):
             viewer.shade(view.name, not view.shades)
-        if self._switch("Keep on the timeline", "keep", view.name in timeline.pins):
-            timeline.toggle_pin(view.name)
 
     def _label(self, view, groups, k):
         w, colors, y, name = self.w, self.ui.colors, self.at, groups.names[k]

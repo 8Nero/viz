@@ -312,13 +312,15 @@ def test_a_selected_interval_has_edges_only_while_it_is_in_sight(widgets):
     objects = {
         "raw": nap.Tsd(t=np.arange(9), d=np.arange(9) % 4),
         "laps": nap.IntervalSet([1, 5], [3, 7]),
+        "rest": nap.IntervalSet([0], [1]),
     }
     with open_viewer(objects, center=4, span=8) as v:
-        v.pin()  # or the timeline would show it
         inspect(v, widgets, "laps")
         menu(v, widgets, "row1")
         for shown in False, True:
             (v.show if shown else v.hide)("laps")
+            # The bar would show it, too, unless it has another set.
+            v.controls.focus(v.views["laps" if shown else "rest"])
             assert (v._picked_interval is not None) == shown
             edge = u32(v.views["laps"].primary.ink(1)[0], 0.8)
             assert any(edge in args for _, args in overlaid(v)) == shown

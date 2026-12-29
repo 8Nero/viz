@@ -485,7 +485,7 @@ def test_the_selected_interval_has_its_own_faint_color_in_every_other_time_plot(
         assert abs(ground(8, "laps") - ground(8)).max() <= 1  # also between other intervals
 
         shaded = ground(8)
-        v.pin("side")
+        v.controls.focus(side)  # its row in the bar still tells what is selected
         v.hide("side")
         assert ground(8).tolist() == shaded.tolist()
         v.show("side")
