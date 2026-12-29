@@ -380,6 +380,22 @@ def test_rows_share_one_range_that_a_lock_or_a_number_holds(widgets):
         assert v.views["lfp"].scale.spacing == fitted and not v.views["lfp"].scale.locked
 
 
+def test_a_number_holds_the_range_of_rows_far_from_zero_around_each_of_them(widgets):
+    t = np.arange(0, 10, 0.01)
+    data = nap.TsdFrame(t=t, d=np.sin(9 * t)[:, None] + [1000, 2000, 3000])
+    with inspected(widgets, {"raw": data}, "raw") as v, nothing_read(v):
+        view = v.views["raw"]
+        fitted = view.scale.spacing
+        assert fitted == pytest.approx(2.2, rel=0.01)
+        type_in(v, widgets, "range", "5")
+        assert view.scale.locked and view.scale.spacing == pytest.approx(10)
+        centers = [view.scale.row(i).center for i in range(3)]
+        assert centers == pytest.approx([1000, 2000, 3000], abs=0.01)
+        assert 'viewer.set_scale("raw", locked=True, gain=0.22)' in v.code()
+        twice(v, widgets, "range")
+        assert view.scale.spacing == fitted and not view.scale.locked
+
+
 def test_gain_lock_and_fit_follow_the_scale_in_use(widgets):
     data = nap.TsdFrame(t=[0, 1, 2], d=[[1, 100], [2, 102], [3, 101]])
     with inspected(widgets, {"place": data}, "place", center=1, span=2) as v:
@@ -832,7 +848,7 @@ def test_a_view_without_values_opens_in_every_look_and_makes_up_no_range(widgets
     with open_viewer(objects, center=8, span=4) as v:
         for name in objects:
             inspect(v, widgets, name)
-            made_up |= {name} if {"-0.50", "0.50", "±0.50 a.u."} & widgets.keys() else set()
+            made_up |= {name} if {"-0.50", "0.50", "±0.50"} & widgets.keys() else set()
             for look in ("Image", "Path", "Traces", "Per row"):
                 if look in widgets:
                     menu(v, widgets, look)

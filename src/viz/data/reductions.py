@@ -486,16 +486,11 @@ class HeatmapData(Ranges):
     values: np.ndarray
     valid: np.ndarray
     extent: tuple  # the lowest and the highest value of each row, infinite ones for none
+    limits: tuple | None  # the ends of a map for all cells, or None if there is no value
     origin: float  # center of texture column zero relative to the window center
     times: np.ndarray | None = None  # native sample times, absent for aggregates
     pixels: np.ndarray | None = None  # texture column to native cell, -1 in gaps
     edges: np.ndarray | None = None  # native values at both ends of the window, NaN if unknown
-
-    @property
-    def limits(self):
-        """The lowest and the highest value of all cells, or None if there is none."""
-        low, high = self.low, self.high
-        return (low, high) if low <= high else None
 
     def index_at(self, t):
         """The cell that covers a session time, or None."""
@@ -623,6 +618,27 @@ def _between(times, values, t):
         return values[0] + share * (values[1] - values[0])
 
 
+def usual_limits(values, valid, low, high):
+    """The lowest and the highest value, or None without any.
+
+    An end that lies far beyond 99% of all values is that of an artifact, which would leave one
+    color for the rest. It then goes to where the rarest half percent begins.
+    """
+    if low > high:
+        return None
+    step = max(1, values.size // 100_000)  # a part tells as much
+    while math.gcd(step, values.shape[1]) > 1:  # or some channels would never have a turn
+        step += 1
+    values = values.ravel()[::step][valid.ravel()[::step]]
+    if not len(values):
+        return low, high
+    first, last = map(float, np.percentile(values, (0.5, 99.5)))
+    far = 2 * (last - first)
+    if not far:
+        return low, high  # most are the same, and only the rare ones tell anything
+    return first if first - low > far else low, last if high - last > far else high
+
+
 def read_heatmap(frame, window, indices, statistic, turn=None):
     """A cell for each sample where they are regular and resolved, else one for each pixel."""
     lo, hi = window.bounds
@@ -661,7 +677,11 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
         values.min(axis=0, where=valid, initial=np.inf),
         values.max(axis=0, where=valid, initial=-np.inf),
     )
-    return HeatmapData(window, bounds, values, valid, extent, origin, times, pixels, edges)
+    low, high = extent[0].min(initial=np.inf), extent[1].max(initial=-np.inf)
+    limits = usual_limits(values, valid, float(low), float(high))
+    return HeatmapData(
+        window, bounds, values, valid, extent, limits, origin, times, pixels, edges
+    )
 
 
 @dataclass(frozen=True)

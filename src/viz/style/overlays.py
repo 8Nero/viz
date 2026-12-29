@@ -76,9 +76,9 @@ def _tick_label(draw, colors, text, x, y, align=0, ink=None, opacity=1.0):
 
 
 def _row_label(draw, panel, row, y, ink=None):
-    """The name of a display row. Over the colors of an image it needs a full plate."""
+    """The name of a display row. A selected one, or one over an image, needs a full plate."""
     left, name = panel.subplot.viewport.rect[0], panel.track.row_names[panel.order[row]]
-    opacity = 1.0 if panel.heatmap else THIN
+    opacity = 1.0 if panel.heatmap or row == panel.picked_row else THIN
     _tick_label(draw, panel.colors, name, left + 10, y, ink=ink, opacity=opacity)
 
 
@@ -162,7 +162,7 @@ def _side_marks(panel):
         marks = ticks((low + high) / 2, high - low, height, 40)
         return [(bottom - dy, label + panel.state.suffix) for dy, label in marks]
     if panel.axis is not None or panel.has_trace and len(panel.labels) == 1:
-        return _axis_marks(panel, f" {panel.value_unit}")
+        return _axis_marks(panel, f" {panel.value_unit}".rstrip())
     if panel.areas:
         return [(bottom - dy, label) for dy, label in ticks(0.5, 1.0, height, 40)]
     if (
@@ -314,7 +314,7 @@ def amplitude_bar(draw, panel, row=None):
     if limit < 12 or not scale.known:
         return
     distance, length = scale.bar(row_height, limit)
-    text = f"{distance:g} {panel.value_unit}"
+    text = f"{tick_label(distance, distance)} {panel.value_unit}".rstrip()
     size = imgui.calc_text_size(text)
     if size.x + 42 > width:
         return
@@ -348,12 +348,12 @@ def selected_row(draw, panel):
         low, high = (left, y - half - 1), (left + 4, y + half + 1)
         draw.add_rect_filled(low, high, u32(colors.surface))
         draw.add_rect_filled((left, y - half), (left + 3, y + half), u32(colors.bright))
-    if (y := _picked_label(panel)) is not None:
-        _row_label(draw, panel, row, y)
+    if (y := picked_label(panel)) is not None:
+        _row_label(draw, panel, row, y, colors.bright)
     draw.pop_clip_rect()
 
 
-def _picked_label(panel):
+def picked_label(panel):
     """The middle of the label of the selected row, or None if only the name line can tell it."""
     _, top, _, height = panel.subplot.viewport.rect
     y = panel.row_center(panel.picked_row) * height
@@ -374,7 +374,7 @@ def row_names(draw, panel, pointed):
     if pointed is not None:
         rows.insert(0, pointed)
     # The selected row has a label of its own.
-    own = None if panel.picked_row is None else _picked_label(panel)
+    own = None if panel.picked_row is None else picked_label(panel)
     taken = [] if own is None else [own]
     draw.push_clip_rect((left, top), (left + width, top + height))
     for row in rows:

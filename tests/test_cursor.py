@@ -204,14 +204,13 @@ def test_steps_tell_the_value_that_they_hold():
     chance = nap.Tsd([2, 6, 8, 24], [0.5, 0.8, np.nan, 0.2], time_support=support)
     with open_viewer({"chance": chance}, center=15, span=30) as v:
         v.set_marks("chance", shape="steps")
+        draw(v)
         for time, value in (2, 0.5), (5.9, 0.5), (6, 0.8), (7.9, 0.8), (29, 0.2):
-            v.time = time
-            draw(v)
-            assert told(v, "chance") == f"chance  {value:.3f} a.u."
+            assert v.views["chance"].live("now", time) == value
+            # The middle of a pixel can lie a little before the step.
+            assert told(v, "chance", time + 0.05) == f"chance  {value:.3f}"
         for time in 1, 9, 15, 23:  # before a step, without a value, in a gap and before a step
-            v.time = time
-            draw(v)
-            assert told(v, "chance") == "chance"
+            assert told(v, "chance", time) == "chance"
         v.seek(5.5, span=0.2)
         draw(v)
         panel = v.views["chance"]

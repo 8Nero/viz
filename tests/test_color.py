@@ -783,24 +783,31 @@ def written(viewer):
     return [args[-1] for name, args in overlaid(viewer) if name == "add_text"]
 
 
-def test_the_corner_reads_the_shares_at_the_cursor_or_under_the_pointer(states):
+def test_the_corner_reads_the_shares_under_the_pointer(states):
     with open_viewer({"states": states}, center=1, span=14) as v:
         draw(v)
         assert v.views["states"].view_type == "Areas"
+        assert written(v) == ["states", "rest", "run", "groom"]
+
+        def names():
+            words = [args for name, args in overlaid(v) if name == "add_text"]
+            return {a[2]: a[0] for a in words if a[2] in ("rest", "run", "groom")}
+
+        usual = names()
+        point(v, *place(v, "states", 1, 0.5))
+        assert names() == usual  # they are there to be clicked
         assert written(v) == ["states", "rest", "0.50", "run", "0.30", "groom", "0.20"]
         point(v, *place(v, "states", 7, 0.5))
         assert written(v) == ["states", "rest", "0.10", "run", "0.20", "groom", "0.70"]
-        point(v, 640, 796)  # on the bar
-        v.seek(2)
-        draw(v)
+        point(v, *place(v, "states", 2, 0.5))
         assert written(v) == ["states", "rest", "run", "groom"]  # nothing is known here
-        v.seek(1)
         v.set_columns("states", ["groom", "rest"])
-        draw(v)
+        point(v, *place(v, "states", 1, 0.5))
         assert written(v) == ["states", "groom", "0.20", "rest", "0.50"]
         v.set_columns("states")
         v.figure.canvas.set_logical_size(190, 280)
         draw(v)
+        point(v, *place(v, "states", 1, 0.5))
         words = written(v)  # a reading never stands without the name of its state
         assert words[:2] == ["states", "rest"] and "groom" not in words and len(words) < 5
 
@@ -895,11 +902,12 @@ def test_a_decoded_angle_lies_on_its_scale_with_the_highest_value_on_top(decoded
         np.testing.assert_array_equal(other.graphic.data.value, view.graphic.data.value)
         row = view.row_at(5, 1 - 105 / 360)  # the heading at 5 s, in the middle of a bin
         assert told(v, "decoded", 5, row).startswith("decoded  105 deg")
-        point(v, 640, 796)
+        point(v, *place(v, "speed", 5))
         values = view.primary.values_at(5)
         assert values.argmax() == row
         best = ["most likely", "105", "deg", f"{values.max():.2f}"]
-        assert written(v)[1:5] == best
+        words = written(v)
+        assert words[(first := words.index(best[0])) : first + 4] == best
         point(v, *place(v, "decoded", 5, 1 - 75 / 360))
         words = written(v)
         assert words[words.index("75") + 2] == f"{values[row + 1]:.2f}"

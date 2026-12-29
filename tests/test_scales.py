@@ -9,6 +9,7 @@ import pytest
 from viz.style.scales import (
     Axis,
     TraceScale,
+    between,
     column_axis,
     nice_distance,
     number,
@@ -149,6 +150,63 @@ def test_stack_bar_uses_row_height_and_current_gain():
         distance, pixels = scale.bar(height, 56)
         assert 0 < pixels <= 56
         assert distance == pytest.approx(pixels / height * 88 / gain)
+
+
+def fitted(*extents, scale=None):
+    """A stack that was fitted to the (low, high) of its rows."""
+    scale = scale or TraceScale()
+    low, high = np.array(extents, dtype=float).T
+    scale.fit([(low, high)], True)
+    return scale
+
+
+def test_rows_far_from_zero_lie_on_their_own_middle_with_one_range():
+    scale = fitted((999, 1001), (1999, 2003), (math.inf, -math.inf))
+    assert scale.centered and scale.span == pytest.approx(4.4)
+    assert [scale.row(i).center for i in range(2)] == [1000, 2001]
+    assert scale.row(0).spacing == scale.row(1).spacing == scale.spacing
+    xy = scale.project(np.array([[[0, 1001]], [[0, 2003]]]), [1, 0])  # the second row on top
+    np.testing.assert_allclose(xy[:, 0, 1], [2 / 4.4, -1 + 1 / 4.4], rtol=1e-6)
+    fitted((990, 1001), (1999, 2003), (5, 6), scale=scale)  # they grow like a single trace
+    assert scale.span == pytest.approx(12.1) and scale.row(2).center == 5.5
+
+
+@pytest.mark.parametrize("rows", [[(-1, 1), (-3, 2)], [(0, 1), (0, 10)], [(8, 16), (1, 2)]])
+def test_other_stacks_share_a_zero_baseline(rows):
+    scale = fitted(*rows)
+    assert not scale.centered and scale.center == 0
+
+
+def test_rows_that_stand_still_show_where_they_are_until_one_moves():
+    scale = fitted((5, 5), (3, 3))
+    assert not scale.centered and scale.span == 11
+    fitted((5, 5.2), (3, 3), scale=scale)
+    assert scale.centered and scale.span == pytest.approx(0.22)
+
+
+def test_a_lock_holds_the_range_of_centered_rows_and_places_new_ones():
+    scale = fitted((999, 1001), (1999, 2001))
+    scale.locked = True
+    other = fitted((1990, 2010), (299, 301), scale=scale.select((0, 1), (1, 2)))
+    assert other.span == scale.span
+    assert [other.row(i).center for i in range(2)] == [2000, 300]
+    scale.locked = False
+    low, high = np.array([(-1.0, 1.0), (-2.0, 2.0)]).T
+    scale.fit([(low, high)], True, refit=True)
+    assert not scale.centered and scale.span == pytest.approx(4.4)
+
+
+@pytest.mark.parametrize(
+    "limits, text",
+    [
+        ((-53936, 53936), "-53936 to 53936"),
+        ((0, 0.5), "0.000 to 0.500"),
+        ((-4, 4), "-4.00 to 4.00"),
+        ((0, 1e6), "0 to 1000000"),
+    ],
+)
+def test_the_ends_of_a_range_are_written_one_way(limits, text):
+    assert between(limits) == text
 
 
 @pytest.mark.parametrize(

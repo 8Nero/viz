@@ -20,7 +20,7 @@ from fastplotlib.ui import ImguiWindow
 from .. import code
 from ..style.coloring import VALUE, full_turn
 from ..style.overlays import PLATE, sample_dots, time_marks, wrapped_text
-from ..style.scales import bounded
+from ..style.scales import between, bounded
 from ..style.theme import u32
 from ..style.widgets import FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
 from ..views.legends import Legends
@@ -924,7 +924,7 @@ class Controls(ImguiWindow):
             share = bounded(now / factor, now, 1e-4 * usual, 1e4 * usual) / now
             limits = tuple(fixed + (end - fixed) * share for end in (low, high))
             viewer._set_rule(panel, panel.chosen.with_limits(VALUE, limits))
-            text = f"{limits[0]:.3g} to {limits[1]:.3g} {panel.value_unit}".rstrip()
+            text = f"{between(limits)} {panel.value_unit}".rstrip()
         else:
             name = "width" if shift else "height"
             if name not in panel.sizes:

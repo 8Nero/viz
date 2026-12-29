@@ -8,8 +8,8 @@ import numpy as np
 from imgui_bundle import imgui
 
 from ..style.coloring import TIME
-from ..style.overlays import PLATE, corner
-from ..style.scales import grouped, lasting, within
+from ..style.overlays import PLATE, corner, picked_label
+from ..style.scales import between, grouped, lasting, within
 from ..style.theme import pack, u32
 from ..style.widgets import FONT_SIZE, ICON, NAME, SHORT_LIST, text_width, typeset
 from .panel import LOW
@@ -141,6 +141,8 @@ class Legends:
         for layer in sorted(others, key=lambda layer: layer.track.kind == "intervals"):
             runs[-1] = runs[-1]._replace(gap=14)
             runs += self._layer(view, layer)
+        while not runs[-1].text and runs[-1].mark[1] is None:
+            runs.pop()  # nothing comes after the room of this value
         return runs
 
     def _layer(self, panel, layer):
@@ -150,13 +152,11 @@ class Legends:
             colors = ()
             if layer.color is None:  # only a line that follows its values has several
                 colors = layer.paint.map.strip(3) if layer.by_value else layer.paint.table
-            values = self._values(layer)
-            told = ()
-            if values is not None and np.isfinite(values[0]):
-                told = self._number(panel, layer, values[0])
+            told = self._number(panel, layer, self._values(layer))
             ink = c.text if layer.color is None else layer.color
         else:
-            i, ink = layer.active(self._time), c.text
+            t = self.ui.pointer
+            i, ink = None if t is None else layer.active(t), c.text
             colors, groups = layer.key(i), layer.track.groups
             told = [Run(groups.names[layer.data.codes[i]])] if i is not None and groups else ()
         mark = self._bands(colors) if len(colors) else (0, None)
@@ -172,22 +172,19 @@ class Legends:
         by_label = panel.state is None and paint.swatches is not None
         if not (layer.visible or panel.state) or panel.areas and not by_label:
             return ()
-        runs = []
-        if panel.heatmap and not panel.track.shares:
-            runs.append(Run(layer.label.lower(), gap=8, target=target))
-        elif panel.has_rows and not layer.fills and panel.state is None:
+        if panel.has_rows and not layer.fills and panel.state is None:
             low = panel.subplot.viewport.rect[3] < LOW  # where pointing at the key hits a row
             if low or self._row(panel, hover) is not None:
                 return ()
         if not paint.keyed:
-            return runs
+            return ()
         if by_label:
-            return [*runs, Run(paint.by, target=target)]
+            return [Run(paint.by, target=target)]
         strip = self._gradient(paint.map, self._mark(panel, hover))
-        return [*runs, Run("", mark=strip, target=target)]
+        return [Run("", mark=strip, target=target)]
 
     def readings(self, view, hover):
-        """What the name line tells: a note, the value under the pointer or at the cursor."""
+        """What the name line tells: a note, a value under the pointer or what is selected."""
         if note := self.ui.note(view):
             return [Run(note, self.colors.bright, bold=True)]
         if view.late:
@@ -210,19 +207,26 @@ class Legends:
             told = self._item(view, hover)
         return list(told)
 
-    @property
-    def _time(self):
-        """The time that all lines tell about: the pointer's, wherever it is, or the cursor's."""
-        t = self.ui.pointer
-        return self.viewer.time if t is None else t
-
     def _values(self, layer):
-        """All rows of a trace or an image at this time."""
-        return layer.values_at(self._time)
+        """All rows of a trace or an image at the time under the pointer, wherever that is.
+
+        None without one, so that no number changes in a plot that nobody asks.
+        """
+        t = self.ui.pointer
+        return None if t is None else layer.values_at(t)
 
     def _row(self, panel, hover):
-        """The row that the line tells about: the pointed or the selected one, or None."""
-        return panel.picked_row if hover is None or hover.row is None else hover.row
+        """The row that the line tells about: the pointed or the selected one, or None.
+
+        Without a value to tell, the label at the row itself is enough for a selected channel.
+        """
+        if hover is not None and hover.row is not None:
+            return hover.row
+        row = panel.picked_row
+        if row is None or self.ui.pointer is not None or panel.areas:
+            return row
+        labeled = panel.track.kind == "trace" and picked_label(panel) is not None
+        return None if labeled else row
 
     def _value(self, panel, hover):
         """A trace, or the pointed or selected column of a frame."""
@@ -232,23 +236,32 @@ class Legends:
             if row is None:
                 return
             yield Run(panel.track.row_names[panel.order[row]], c.bright, 10, True)
-        values = self._values(panel.primary)
-        if values is not None and np.isfinite(values[row]):
-            yield from self._number(panel, panel.primary, values[row], row)
+        yield from self._number(panel, panel.primary, self._values(panel.primary), row)
 
-    def _number(self, panel, layer, value, row=0):
-        """A value with its unit, and room for the longest one of its row in view."""
+    def _number(self, panel, layer, values, row=0):
+        """The value of a row with its unit, and room for the longest one of its row in view.
+
+        Without a value only the room is left, so that the names after it stay in place.
+        """
         data, own = layer.data, layer is panel.primary
+        if data is None:
+            return []
+        known = values is not None and np.isfinite(values[row])
         low, high = (end[panel.rows.loaded[row] if own else 0] for end in data.extent)
         unit = panel.value_unit
         if not own:  # on an image the line lies on the scale of the rows, not of their values
-            unit = layer.owner.unit or (panel.axis if panel.heatmap else panel).unit or "a.u."
+            unit = layer.owner.unit or (panel.axis if panel.heatmap else panel).unit
         texts = [
             panel.write_live(x, panel.order[row]) if own else within(x, high - low)
-            for x in (value, low, high)
+            for x in (*([values[row]] if known else ()), low, high)
+            if np.isfinite(x)
         ]
-        size, *others = map(text_width, texts)
-        return _quantity(texts[0], unit, self.colors.text, spare=max(size, *others) - size)
+        sizes = [*map(text_width, texts)]
+        if known:
+            spare = max(sizes) - sizes[0]
+            return _quantity(texts[0], unit, self.colors.text, spare=spare)
+        room = max(sizes, default=0) + (5 + text_width(unit) if unit else 0)
+        return [Run("", spare=room)] if sizes else []
 
     def _item(self, view, hover):
         """The unit, the event or the interval under the pointer, or the selected one."""
@@ -335,7 +348,7 @@ class Legends:
         return at, u32(cmap.table[row])
 
     def _states(self, panel, hover):
-        """Each stacked share with its color and its value."""
+        """Each stacked share with its color and its value, or the room of one."""
         c, values, lit = self.colors, self._values(panel.primary), self._row(panel, hover)
         paint = panel.primary.paint
         target = None if paint.map is None else panel.primary  # one color has nothing to offer
@@ -344,13 +357,15 @@ class Legends:
             shown = values is not None and np.isfinite(values[row])
             words = {"bold": row == lit, "target": target}
             ink, mark = c.bright if row == lit else c.text, self._chip(chip)
-            yield Run(name, ink, 5 if shown else 14, tied=shown, mark=mark, **words)
+            yield Run(name, ink, 5, tied=shown, mark=mark, **words)
             if shown:
                 ink = c.bright if row == lit else c.hint
                 yield Run(panel.write_live(values[row], i), ink, **words)
+            else:
+                yield Run("", spare=text_width(panel.write_live(0.0, i)))
 
     def _place(self, panel, hover):
-        """The value under the pointer, or the most likely place on the scale at the cursor."""
+        """The value under the pointer, or the most likely place on the scale at its time."""
         c, axis = self.colors, panel.axis
         row = hover and hover.row
         values = self._values(panel.primary)
@@ -365,8 +380,7 @@ class Legends:
         digits = max(0, math.ceil(1 - math.log10(step)))
         yield Run(f"{float(panel.labels[row]):.{digits}f}", c.bright, 5, True, tied=True)
         yield Run(axis.unit, gap=10)
-        if np.isfinite(values[row]):
-            yield from self._number(panel, panel.primary, values[row], row)
+        yield from self._number(panel, panel.primary, values, row)
 
     def _fitting(self, runs, room):
         """The first runs that fit. No word stands without the value that it is for."""
@@ -392,12 +406,9 @@ class Legends:
             name, unit = paint.by, paint.field.unit
         else:
             name, unit = layer.name, panel.value_unit
-            if layer is panel.heatmap and not panel.track.shares:
-                name = f"{name}  ·  {layer.label}"
         parts = [name, paint.map.name]
         if paint.limits is not None:
-            low, high = paint.limits
-            parts.append(f"{low:.6g} – {high:.6g} {unit}".rstrip())
+            parts.append(f"{between(paint.limits)} {unit}".rstrip())
         return "  ·  ".join(parts)
 
     def _chip(self, color):
@@ -451,8 +462,7 @@ class Legends:
         if not paint.keyed:
             return []
         if paint.swatches is None:
-            low, high = (within(value, np.ptp(paint.limits)) for value in paint.limits)
-            ends = _quantity(f"{low} – {high}", paint.field.unit, "", 8)
+            ends = _quantity(between(paint.limits), paint.field.unit, "", 8)
             strip = Run("", mark=self._gradient(paint.map))
             runs = [Run(paint.by, gap=8), *ends, strip]
             return [run._replace(target=panel) for run in runs]

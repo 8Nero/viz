@@ -1780,13 +1780,13 @@ def test_a_body_part_is_selected_in_the_picture_or_in_the_table(tracked, widgets
     x, y = dots(v, camera)[0]["nose"]
     drag(v, y, x)
     assert v.selected is camera and camera.picked == 1
-    assert {"x 8 px", "y 3 px"} <= set(written(v))
+    assert "nose 8 3" in written(v)
     refresh(v, widgets)
     menu(v, widgets, "row0")
-    assert camera.picked == 0 and {"x 2 px", "y 5 px"} <= set(written(v))
+    assert camera.picked == 0 and "paw 2 5" in written(v)
     v.seek(1.5)
     draw(v)
-    assert camera.picked == 0 and {"x", "y"} <= set(written(v))  # lost in this frame
+    assert camera.picked == 0 and "paw 2 5" not in written(v)  # lost in this frame
     menu(v, widgets, "row0")
     assert v.selected is None and camera.picked is None
 

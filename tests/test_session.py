@@ -83,7 +83,7 @@ def test_every_gesture_keeps_to_the_plot_where_a_moved_view_lies(session):
 def test_a_trace_on_a_raster_has_its_value_and_its_dots(session):
     v = session
     carry(v, v.views["speed"], *place(v, "units", 20))
-    assert told(v, "units", 22, row=1).endswith("speed  22.0 a.u.")
+    assert told(v, "units", 22, row=1).endswith("speed  22.0")
     units = v.views["units"]
     line = units.layers["speed"]
     top, height = units.lane

@@ -498,6 +498,8 @@ def test_contacts_and_their_rows_find_each_other(sources, probe, widgets, monkey
         point(v, 600, 799)
         assert not in_frame  # the rows are selected now, the first one of each view
         assert frame.row_name(frame.picked) == "d" and units.row_name(units.picked) == "8"
+        assert told(v, "LFP") == "LFP" and "d" in words(v)  # beside its line
+        point(v, *place(v, "Units", v.time))
         assert told(v, "LFP").startswith("LFP  d  8")
         v.set_columns("Units", [4, 21, 35])
         draw(v)

@@ -22,6 +22,7 @@ from tests._offscreen import (
     open_viewer,
     overlaid,
     pending_read,
+    place,
     point,
     refresh,
     rgb,
@@ -211,6 +212,8 @@ def test_the_only_column_keeps_a_color_of_its_own_in_another_plot(widgets):
         layer = v.views["raw"].layers["filtered"]
         usual, color = layer.color, v.palette.labels[1]
         inspect(v, widgets, "filtered")
+        assert "swatch0" not in widgets  # until the pointer is on its row
+        hover(v, widgets["row0"])
         menu(v, widgets, "swatch0")
         hover(v, widgets[color])
         assert layer.color == color
@@ -218,6 +221,7 @@ def test_the_only_column_keeps_a_color_of_its_own_in_another_plot(widgets):
         draw(v)
         assert layer.color == usual and not v.views["filtered"].rules
         refresh(v, widgets)
+        hover(v, widgets["row0"])
         menu(v, widgets, "swatch0", color)
         assert layer.color == color and "filtered" in told(v, "raw")
 
@@ -470,8 +474,9 @@ def test_legend_shows_the_colors_of_the_bands_as_painted(monkeypatch, theme):
         np.testing.assert_allclose(frame()[0], [b, b], atol=3)
         v.show_categories("found")
         v.seek(2)
-        legend = frame()[0]
-        np.testing.assert_allclose(legend, [a, a], atol=3)
+        np.testing.assert_allclose(frame()[0], [a, b], atol=3)  # the cursor tells nothing
+        point(v, *place(v, "signal", 2))
+        np.testing.assert_allclose(frame()[0], [a, a], atol=3)
 
 
 def test_legend_leaves_out_the_color_of_bands_that_are_hidden_by_length():
@@ -764,7 +769,7 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         assert panel.scale.independent and panel.primary.paint.by == "group"
         assert v.loader.loaded is loaded and panel.graphic is graphic
         assert list(panel.labels) == ["x", "y", "z"]
-        assert told(v, "pose", 1).endswith("x  30.00 a.u.")
+        assert told(v, "pose", 1).endswith("x  30.00")
         xy = graphic.data.value[:12, :2].reshape(3, 4, 2)
         np.testing.assert_allclose(xy[:, 0, 1], -np.arange(3) - 1 / 2.2)
         colors = graphic.colors.value
@@ -848,7 +853,7 @@ def test_the_pointer_finds_marks_that_are_drawn_wider_than_they_last():
         beside, far = 3.1234 + 5 * pixel, 3.1234 + 9 * pixel
         assert event.hover_at(beside, 0.5)[3:] == (0, 3.1234)
         assert event.hover_at(far, 0.5)[3:] == (None, None)
-        assert told(v, "sample", beside) == "sample  7 a.u."
+        assert told(v, "sample", beside) == "sample  7"
         assert told(v, "sample", far) == "sample"
 
 

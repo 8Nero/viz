@@ -69,11 +69,8 @@ class Panel(View):
 
     @property
     def value_unit(self):
-        """The unit to write after a value, "a.u." while it is unknown.
-
-        `unit` stays empty then, so that a line on top can bring one.
-        """
-        return "" if self.track.shares else self.unit or "a.u."
+        """The unit to write after a value, or nothing while it is unknown."""
+        return "" if self.track.shares else self.unit or ""
 
     @property
     def value_kind(self):
@@ -461,7 +458,7 @@ class Panel(View):
         if changed:
             self._original.reader = reader
             self.primary.clear()
-            if self.scale.independent or not self.scale.locked:
+            if self.scale.independent or self.scale.centered or not self.scale.locked:
                 self.scale = self.scale.select(before, columns)
         return changed
 

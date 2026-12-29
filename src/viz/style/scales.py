@@ -1,7 +1,7 @@
 """Ticks, scale bars and the axes of rows, and how numbers and times are written."""
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from numbers import Real
 
 import numpy as np
@@ -172,6 +172,12 @@ def within(value, span):
     return f"{value:z.{min(12, 3 + max(0, _order(value) - _order(span)))}g}"
 
 
+def between(limits):
+    """The two ends of a range, as finely as `within` tells values between them apart."""
+    low, high = limits
+    return f"{within(low, high - low)} to {within(high, high - low)}"
+
+
 def short_names(labels):
     """Labels as text. Long decimals keep only the digits that tell neighbors apart."""
     names = [str(label) for label in labels]
@@ -224,9 +230,26 @@ def increasing(limits):
     return low, high
 
 
+def _far_from_zero(low, high):
+    """Whether rows with these ends would move by less than a quarter of a range around zero.
+
+    None as long as they all stand still, which tells nothing but where they are.
+    """
+    seen = low <= high
+    if not seen.any():
+        return None
+    low, high = low[seen].astype(float), high[seen].astype(float)
+    peak, reach = max(abs(low).max(), abs(high).max()), (high - low).max() / 2
+    return bool(reach < peak / 4) if reach > 1e-6 * peak else None  # less is only rounding
+
+
 @dataclass
 class TraceScale:
-    """The raw value at a row's midpoint and the range one row represents."""
+    """The raw value at a row's midpoint and the range one row represents.
+
+    The rows of a stack share a zero baseline. Where that would leave nothing but flat lines, as
+    for channels at 1000 ± 1, they are `centered`: each on its own middle, still with one range.
+    """
 
     center: float = 0.0
     span: float = 0.0
@@ -236,7 +259,8 @@ class TraceScale:
     axis: Axis | None = None  # of the image below a line, whose rows it crosses
     known: bool = False  # whether a value or the user has given the range
     given: bool = False  # whether it holds, also against a fit that waits for its samples
-    _rows: list = field(default_factory=list)  # one scale per loaded column if independent
+    centered: bool | None = None  # whether rows with one range have a middle of their own
+    _rows: list = field(default_factory=list)  # one scale per loaded column if they differ
 
     @property
     def spacing(self):
@@ -281,17 +305,24 @@ class TraceScale:
     def select(self, before, after):
         """A new scale for other columns. A locked stack keeps the rows that stay."""
         rows = dict(zip(sorted(before), self._rows)) if self.locked else {}
+        held = bool(self.locked and self.centered)
         return TraceScale(
+            span=self.span if held else 0.0,
             gain=self.gain,
             independent=self.independent,
             locked=self.locked,
+            known=held and self.known,
             given=self.given,
+            centered=held or None,
             _rows=[rows.get(i) or TraceScale() for i in sorted(after)] if rows else [],
         )
 
     def row(self, loaded):
         """The scale of a column of the loaded data, wherever its row is on show."""
-        return self._rows[loaded] if self._rows else self
+        if not self._rows:
+            return self
+        row = self._rows[loaded]
+        return replace(row, span=self.span, known=self.known) if self.centered else row
 
     def screen_y(self, value, midpoint, row_height):
         """Position a stored value using the same transform as the line vertices."""
@@ -306,10 +337,13 @@ class TraceScale:
         if refit and not self.locked:
             self.center = self.span = 0.0
             self._rows.clear()
-            self.known = False
+            self.known, self.centered = False, None
         if not extents:
             return
-        if self.independent:
+        holds = self.locked and self.known
+        if stacked and self.centered is None and not self.independent and not holds:
+            self.centered = _far_from_zero(*extents[0])
+        if self.independent or self.centered:
             # Only a stack can request per-channel ranges. It has one source.
             rows = list(zip(*extents[0]))
             if not self._rows:
@@ -318,6 +352,9 @@ class TraceScale:
                 row.gain = self.gain
                 row.locked = self.locked
                 row.include(float(low), float(high), stacked=False)
+            if self.centered and not holds:
+                self.span = max(row.span for row in self._rows)
+                self.known = True
         else:
             low = min(float(low.min()) for low, _ in extents)
             self.include(low, max(float(high.max()) for _, high in extents), stacked)
@@ -333,9 +370,11 @@ class TraceScale:
         # A midpoint can fall between adjacent float32 values. Center in
         # float64 on the copy made by indexing, then pack the result for the GPU.
         y = data[loaded, :, 1].astype(np.float64, copy=False)
-        if self.independent:
-            y -= np.array([self.row(i).center for i in loaded])[:, None]
-            y /= np.array([self.row(i).spacing for i in loaded])[:, None]
+        if self._rows:
+            rows = [self._rows[i] for i in loaded]
+            y -= np.array([row.center for row in rows])[:, None]
+            own = np.array([row.spacing for row in rows])[:, None]
+            y /= self.spacing if self.centered else own
         else:
             y -= self.center
             y /= self.spacing

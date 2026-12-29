@@ -57,6 +57,12 @@ def place(viewer, name, t, y=0.5):
     return left + width * (0.5 + (t - viewer.center) / viewer.span), top + y * height
 
 
+def on_ruler(viewer, name, t):
+    """The place of a time on the ruler below a view, where the pointer is on no plot."""
+    height = viewer.figure.canvas.get_logical_size()[1]
+    return place(viewer, name, t)[0], height - viewer.controls.size - 11
+
+
 def overlaid(viewer):
     """The name and the arguments of each call that paints over the plots in one draw."""
     original, lists = imgui.get_background_draw_list, []

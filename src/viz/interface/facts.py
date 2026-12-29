@@ -1,4 +1,4 @@
-"""What the inspector tells about the rows of a view: a table, then the fields of one row."""
+"""What the inspector tells about the rows of a view: a table, then what it has no room for."""
 
 from functools import partial
 
@@ -52,15 +52,30 @@ class Facts:
             if name not in view.fields
         }
         if not view.tabled:
-            return self._fields(self._title(y - 8, view.picked, chooser=True) + 9)
+            y = self._title(y - 8, view.picked, chooser=True) + 9
+            return self._fields(y, view.shown_fields)
         y = self._title(y - 8, None, chooser=True)
-        # The fields of a picked row come below the table, so that the row stays under the pointer.
-        picked = view.picked is not None
-        below = TITLE + LINE * len(view.shown_fields) + 8 if picked else 0
-        y = self._table(y, max(bottom - y - below, HEAD + FEWEST * ROW), fill=not picked)
-        if picked and view.picked is not None:  # a click in the table can let go of it
-            y = self._fields(self._title(y, view.picked) + 9)
+        # What is missing of a picked row comes below the table, so that the row stays under the
+        # pointer.
+        columns = self._columns()
+        missing = self._missing(columns)
+        below = TITLE + LINE * len(missing) + 8 if missing else 0
+        height = max(bottom - y - below, HEAD + FEWEST * ROW)
+        y = self._table(y, height, columns, fill=not missing)
+        if missing and (missing := self._missing(columns)):  # a click can pick another row
+            y = self._fields(self._title(y, view.picked) + 9, missing)
         return y
+
+    def _missing(self, columns):
+        """The chosen fields of the picked row that the table leaves out or cuts."""
+        i, rooms = self.view.picked, {name: room for name, _, room in columns}
+        if i is None:
+            return []
+        return [
+            name
+            for name in self.view.shown_fields
+            if name not in rooms or self._cut(name, i, rooms[name]) != self._value(name, i)
+        ]
 
     # The chosen fields, one below the other.
 
@@ -138,9 +153,9 @@ class Facts:
             self._show_all()
         return y + 14
 
-    def _fields(self, y):
-        """The values of the selected row, one below the other."""
-        for name in self.view.shown_fields:
+    def _fields(self, y, names):
+        """These values of the selected row, one below the other."""
+        for name in names:
             self._field(name, y, self.view.picked)
             y += LINE
         return y + 2
@@ -299,7 +314,7 @@ class Facts:
 
     # Every row with the first fields that fit.
 
-    def _table(self, y, height, fill):
+    def _table(self, y, height, columns, fill):
         """Fill the height, or take only as much of it as there are rows."""
         w, view, mouse = self.ui.widgets, self.view, imgui.get_io().mouse_pos
         # The table reaches down to the bar. A drag can also end outside the window.
@@ -315,7 +330,6 @@ class Facts:
             if self._typed[view.name] != typed:
                 reveal = 0
             y, height = y + 28, max(height - 28, HEAD + FEWEST * ROW)
-        columns = self._columns()
         self._header(columns, y + 12)
         w.line(self.x + 1, y + 26, self.width - 1)
         # Follow a selection that was made elsewhere, once.
@@ -323,6 +337,9 @@ class Facts:
             self._seen[view.name] = view.picked
             places = np.flatnonzero(order == view.picked)
             reveal = int(places[0]) if len(places) else reveal
+        squares = self._squares()
+        # Squares that are all the same tell nothing. One still opens the colors of its row.
+        alike = squares is not None and len(squares) > 0 and (squares == squares[0]).all()
         top, room = y + HEAD, height - HEAD
         if not fill:
             room = min(room, max(1, len(order)) * ROW)
@@ -337,7 +354,7 @@ class Facts:
             reveal,
             still=self.ui.pickers.open,
         ):
-            self._row(int(order[k]), middle, columns)
+            self._row(int(order[k]), middle, columns, squares, alike)
         return top + room
 
     def _search(self, order, y):
@@ -472,13 +489,19 @@ class Facts:
                 at = x - 9 if right else x + extent + 10
                 w.glyph(at, y, self.arrow(down), colors.bright, 9)
 
-    def _row(self, i, y, columns):
+    def _cut(self, name, i, room):
+        """The text of a cell. A live value takes the room that it needs."""
+        text = self._value(name, i)
+        if name in self.live:
+            return text
+        return fit(text, room - (16 if self._leans_left(name) else 10))
+
+    def _row(self, i, y, columns, squares, alike):
         """One row. A click selects it, and goes to the time of an interval or event."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
         x, width = self.x + 6, self.width - 6
         shown, picked = view.shows(i), view.picked == i
         left, right = columns[0][1], self.right
-        squares = self._squares()
         pressed = imgui.HoveredFlags_.allow_when_blocked_by_active_item  # such as its own eye
         over = imgui.is_window_hovered(pressed)
         over &= abs(imgui.get_io().mouse_pos.y - y) <= ROW / 2
@@ -501,11 +524,14 @@ class Facts:
             ink = colors.text if shown else colors.muted
             if w.icon(glyph, tip, f"eye{i}", right - 7, y, ink=ink, size=11):
                 self._toggle(i)
-        if squares is not None and (place := self._place(i)) is not None:
-            self._swatch(i, y, place, 1.0 if shown else 0.35)
-        elif squares is not None:
+        place = None if squares is None else self._place(i)
+        if place is not None:
+            if not alike or over or self.ui.pickers.opened("color", view.name, place):
+                self._swatch(i, y, place, 1.0 if shown else 0.35)
+        elif squares is not None and not alike:
             w.square(left, y, squares[i])
-        clicked, _ = w.target(view.row_name(i), f"row{i}", x, y, right - 20 - x, ROW)
+        clicked, hot = w.target(view.row_name(i), f"row{i}", x, y, right - 20 - x, ROW)
+        pointer = imgui.get_io().mouse_pos.x
         for k, (name, start, room) in enumerate(columns):
             ink = colors.bright if picked or not k else colors.text
             if not shown:
@@ -514,16 +540,19 @@ class Facts:
                 indent = 18 if squares is not None else 0
                 with w.font(bold=True):
                     w.text(start + indent, y, fit(view.row_name(i), room - indent - 6), ink)
-            elif self._leans_left(name):
-                w.text(start + 10, y, fit(self._value(name, i), room - 16), ink)
+                continue
+            text = self._cut(name, i, room)
+            if self._leans_left(name):
+                w.text(start + 10, y, text, ink)
             else:
-                text = self._value(name, i)
                 if name in self.live:  # small values can need more room than the highest one
                     key = view.name, name
                     self._widths[key] = max(self._widths[key], text_width(text))
-                else:
-                    text = fit(text, room - 10)
                 w.text(start + room - 6, y, text, ink, right=True)
+            if hot and name not in self.live and start <= pointer < start + room:
+                whole = view.fields[name].full(i)
+                if whole != text:
+                    w.tip(f"{whole} {self._unit(name)}".rstrip())
         if clicked:
             self._pick(i)
 

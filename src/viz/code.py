@@ -351,7 +351,8 @@ def _range(panel):
     scale, args, options = panel.scale, [], {}
     if scale.independent:
         args.append("independent")
-    if scale.locked and not scale.independent and scale.span:
+    apart = scale.independent or scale.centered
+    if scale.locked and not apart and scale.span:
         half = scale.span / 2
         options["limits"] = _ends(scale.center - half, scale.center + half)
     elif scale.locked:
@@ -368,7 +369,7 @@ def _scale(viewer, panel):
         return
     if (line := _range(panel)) != viewer.opened[name].scale:
         yield line
-    if scale.locked and scale.independent:
+    if scale.locked and (scale.independent or scale.centered):
         yield f"# The rows of {_write(name)} hold what is in view when this runs"
 
 

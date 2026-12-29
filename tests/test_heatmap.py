@@ -17,6 +17,7 @@ from tests._offscreen import (
     inspect,
     menu,
     middle,
+    on_ruler,
     open_viewer,
     overlaid,
     pending_read,
@@ -32,6 +33,7 @@ from tests._offscreen import (
     write,
 )
 from viz.data.adapters import FrameReader
+from viz.data.reductions import usual_limits
 from viz.style.coloring import ValueColors
 from viz.style.theme import palette
 
@@ -148,7 +150,7 @@ def test_column_selection_sort_inspection_and_switches(frame):
         assert "a  1" in told(v, "signal", 1)
         v.center = 6
         draw(v)
-        assert heat.paint.limits == (-4, 4)
+        assert heat.paint.limits == (-9, 9)  # it takes in the 9 and keeps the -2
         v.refit("signal")
         assert heat.paint.limits == (0, 9)
         v.set_state_space("signal", "a", "b")
@@ -181,7 +183,7 @@ def test_the_corner_opens_the_inspector_or_the_maps_and_the_plot_still_pans(fram
         drag(v, 14, 23)  # the name closes the inspector
         refresh(v, widgets)
         assert "spread" not in widgets and not v.controls.pickers.open
-        drag(v, 14, 120)  # the gradient
+        drag(v, 14, 70)  # the gradient
         write(v, "inferno")
         refresh(v, widgets)
         assert "spread" not in widgets
@@ -310,8 +312,8 @@ def test_the_line_over_an_image_is_read_together_with_the_cell():
         v.add_layer("decoded", source="heading")
         line = told(v, "decoded", 7, 12)
         assert "235 deg" in line and line.endswith("heading  126.0 deg")
+        assert told(v, "decoded", 6, 12).endswith("heading  108.0 deg")
         point(v, 640, 796)
-        assert told(v, "decoded").endswith("heading  108.0 deg")
         x, y = place(v, "decoded", 6, 1 - 108 / 360)
         pixel = np.asarray(v.figure.canvas.draw())[round(y), round(x) + 2, :3]
         assert pixel.tolist() == rgb(v.palette.accent)  # the dot, beside the cursor
@@ -330,8 +332,8 @@ def test_a_line_over_an_image_has_the_unit_of_the_rows_and_not_of_their_values()
         for name in units:
             v.add_layer(name, source="line")
         draw(v)
-        assert told(v, "decoded").endswith("line  108.0 deg")
-        assert told(v, "power").endswith("line  108.0 a.u.")
+        assert told(v, "decoded", 6).endswith("line  108.0 deg")
+        assert told(v, "power").endswith("line  108.0")
 
 
 def test_image_edits_leave_unrelated_plots_alone(frame):
@@ -412,7 +414,7 @@ def test_single_column_first_finite_fit_and_invalid_configuration():
         assert panel.graphic.visible and panel.heatmap.paint.limits == (0, 1)
         v.seek(3)
         draw(v)
-        assert panel.heatmap.paint.limits == (0, 1)
+        assert panel.heatmap.paint.limits == (0, 9)
         with pytest.raises(TypeError, match="TsdFrame"):
             v.set_heatmap("line")
         for settings in (
@@ -433,7 +435,7 @@ def test_single_column_first_finite_fit_and_invalid_configuration():
         ):
             with pytest.raises(ValueError):
                 v.set_color("value", **settings)
-        assert panel.heatmap.paint.limits == (0, 1)
+        assert panel.heatmap.paint.limits == (0, 9)
         v.set_traces("value")
         draw(v)
         assert panel.layers["line"].graphic.visible
@@ -454,6 +456,64 @@ def test_automatic_colors_center_on_zero_only_when_values_cross_it(values, limit
     colors.choose(palette("dark"))
     colors.fit(values)
     assert colors.limits == limits and colors.map.name == name
+
+
+def test_the_colors_of_an_image_take_in_louder_values_later_on():
+    t = np.arange(0, 40, 0.01)
+    loud = np.where(t < 20, 0.02, 1.0)[:, None] * np.sin(9 * t[:, None] + np.arange(4))
+    with open_viewer({"lfp": nap.TsdFrame(t=t, d=loud)}, center=10, span=10) as v:
+        v.set_heatmap("lfp")
+        draw(v)
+        paint = v.panels[0].paint
+        assert paint.limits == pytest.approx((-0.02, 0.02), rel=0.02)
+        v.seek(30)
+        draw(v)
+        assert paint.limits == pytest.approx((-1, 1), rel=0.02)
+        v.seek(10)
+        draw(v)
+        assert paint.limits == pytest.approx((-1, 1), rel=0.02)
+        v.set_color("lfp", limits=(-3, 3))
+        v.seek(30)
+        draw(v)
+        assert paint.limits == (-3, 3)
+
+
+@pytest.mark.parametrize("place, sign", [(500, 1), (500, -1)])
+def test_one_artifact_does_not_wash_out_an_image(place, sign):
+    values = np.random.default_rng(0).normal(size=(1000, 8))
+    calm = nap.TsdFrame(t=np.arange(1000) / 100, d=values.copy())
+    values[place] = 500 * sign  # in all channels at once
+    noisy = nap.TsdFrame(t=calm.t, d=values)
+    with open_viewer({"calm": calm, "noisy": noisy}, center=5, span=10) as v:
+        for name in "calm", "noisy":
+            v.set_heatmap(name)
+        draw(v)
+        calm, noisy = v.panels
+        assert calm.paint.limits[1] == abs(calm.primary.data.values).max()  # nothing is cut
+        assert 2 < noisy.paint.limits[1] < 5
+
+
+def test_loud_channels_are_no_artifacts_however_many_there_are():
+    values = np.random.default_rng(0).normal(size=(1100, 384))
+    values[:, 1::4] *= 30  # one column of contacts on a probe
+    valid = np.ones_like(values, dtype=bool)
+    ends = values.min(), values.max()
+    assert usual_limits(values, valid, *ends) == ends
+
+
+def test_rare_values_that_are_the_signal_keep_their_colors():
+    t = np.arange(1000) / 100
+    rare = np.zeros((1000, 8))
+    rare[500, 3] = 7
+    peak = np.full((1000, 400), 0.1 / 399)
+    peak[:, 200] = 0.9  # one bin in 400 of a decoder
+    data = {"rare": nap.TsdFrame(t=t, d=rare), "decoded": nap.TsdFrame(t=t, d=peak)}
+    with open_viewer(data, center=5, span=10) as v:
+        for name in data:
+            v.set_heatmap(name)
+        draw(v)
+        assert v.views["rare"].paint.limits == (0, 7)
+        assert v.views["decoded"].paint.limits == pytest.approx((0, 0.9))
 
 
 def test_a_cyclic_map_follows_the_values_until_they_fill_half_a_turn():
@@ -716,15 +776,18 @@ def test_bins_of_an_angle_open_on_a_scale_whatever_their_order(
         assert heights[quarter] == pytest.approx(brightest.mean(), abs=2)
 
 
-def test_the_corner_reads_the_most_likely_bin_or_the_one_under_the_pointer():
+def test_the_corner_reads_the_bin_under_the_pointer_or_else_the_most_likely_one():
     support = nap.IntervalSet([0, 12], [10, 20])
     frame = decoder(np.arange(5, 360, 10.0), time_support=support)
     with open_viewer({"decoded": frame}, center=5.3, span=4, units={"decoded": "deg"}) as v:
         draw(v)
+        assert corner(v) == "decoded"
+        point(v, *on_ruler(v, "decoded", 5.3))
         likely, pointed = (f"{frame.d[i, k]:.2f}" for i, k in ((106, 9), (86, 6)))
         assert corner(v) == f"decoded most likely 95 deg {likely}"
         v.seek(11)  # nothing was decoded here
         draw(v)
+        point(v, *on_ruler(v, "decoded", 11))
         assert corner(v) == "decoded"
         v.seek(5.3)
         panel = v.panels[0]
@@ -741,6 +804,7 @@ def test_a_narrow_corner_names_the_most_likely_bin_or_says_nothing_about_it():
         for width in range(160, 361, 20):
             v.figure.canvas.set_logical_size(width, 300)
             draw(v)
+            point(v, *on_ruler(v, "decoded", 5.3))
             texts.append(corner(v))
         assert texts[0] == "decoded" and "most likely 95 deg" in texts[-1]
         assert all("95 deg" in text for text in texts if "most likely" in text)

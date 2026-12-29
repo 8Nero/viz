@@ -13,7 +13,7 @@ from fastplotlib.ui import ImguiWindow
 
 from ..style.coloring import ONE, ROWS, VALUE, full_turn
 from ..style.colormaps import color_name
-from ..style.scales import bounded, counted, grouped, number, visible_time, within
+from ..style.scales import between, bounded, counted, grouped, number, visible_time, within
 from ..style.theme import u32
 from ..style.widgets import HEIGHT, NAME, fit, text_width
 from ..views.layers import SHAPES, HeatmapLayer
@@ -438,6 +438,9 @@ class Inspector(ImguiWindow):
             )
             if changed and new is None:
                 view.free_range()
+            elif changed and new > 0 and scale.centered:
+                # No two limits suit all rows. A gain on the range they have now does the same.
+                viewer.set_scale(view.name, locked=True, gain=scale.span / 2 / new)
             elif changed and new > 0:
                 viewer.set_scale(view.name, limits=(scale.center - new, scale.center + new))
         else:
@@ -500,9 +503,8 @@ class Inspector(ImguiWindow):
         )
         if new != limits:
             self.viewer._set_rule(view, rule.with_limits(VALUE, new))
-        texts = [within(value, ends[1] - ends[0]) for value in limits]
         ink = self.ui.colors.bright if VALUE in rule.limits else self.ui.colors.text
-        w.middle(x, y + 27, width, f"{' to '.join(texts)} {view.value_unit}".rstrip(), ink)
+        w.middle(x, y + 27, width, f"{between(limits)} {view.value_unit}".rstrip(), ink)
 
     def _counts(self, data, ends, dense, turns):
         """Counts of the loaded values between two ends, from a part if there are many."""

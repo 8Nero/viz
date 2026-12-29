@@ -9,6 +9,7 @@ from tests._offscreen import (
     drag,
     draw,
     log_reads,
+    on_ruler,
     open_viewer,
     overlaid,
     place,
@@ -117,11 +118,12 @@ def test_units_are_display_labels_only():
         {"a": trace, "b": trace, "c": frame}, center=1, span=2, units={"b": "px"}
     ) as v:
         draw(v)
-        assert told(v, "a") == "a  2.00 a.u." and told(v, "b") == "b  2.00 px"
+        point(v, *place(v, "c", 1))
+        assert told(v, "a") == "a  2.00" and told(v, "b") == "b  2.00 px"
         v.add_layer("a", source="b")
         assert told(v, "a") == "a  2.00 px  b  2.00 px"
         v.remove_layer("a", "b")
-        assert told(v, "a") == "a  2.00 a.u."
+        assert told(v, "a") == "a  2.00"
         assert "3.00 V" in told(v, "c", 1)
         v.set_heatmap("c")
         draw(v)
@@ -146,8 +148,8 @@ def test_the_pointed_row_has_its_name_value_scale_and_dot(labels):
         v.figure.canvas.draw()
         assert told(v, "raw") == "raw" and not labels
         for row, column, line in (
-            (0, "c", "raw  c  105.00 a.u."),
-            (1, "a", "raw  a  2.00 a.u."),
+            (0, "c", "raw  c  105.00"),
+            (1, "a", "raw  a  2.00"),
         ):
             labels.clear()
             assert told(v, "raw", 1, row) == line
@@ -155,7 +157,7 @@ def test_the_pointed_row_has_its_name_value_scale_and_dot(labels):
             y = 28 + (rect[3] - 32) * (row + 0.5) / 2  # the rows begin below the name
             assert (column, y) in names
             texts = [args[2] for name, args in overlaid(v) if name == "add_text"]
-            assert sum(text.endswith("a.u.") for text in texts) == 2  # the value and a bar
+            assert not any("a.u." in text for text in texts)  # an unknown unit is left out
             x, y = place(v, "raw", 1, y / rect[3])  # each lies in the middle of its row
             dot = np.asarray(v.figure.canvas.draw())[round(y), round(x) + 2, :3]
             assert dot.tolist() == rgb(v.palette.bright)
@@ -175,9 +177,7 @@ def test_a_column_of_small_values_beside_large_ones_keeps_its_decimals():
             else:
                 v.set_scale("pose", look)
             draw(v)
-            for row, text in enumerate(
-                ("x  500 a.u.", "y  450 a.u.", "likelihood  0.500 a.u.")
-            ):
+            for row, text in enumerate(("x  500", "y  450", "likelihood  0.500")):
                 assert told(v, "pose", 5, row).endswith(text)
 
 
@@ -217,9 +217,7 @@ def test_isolating_one_channel_switches_to_numeric_y_ticks(labels):
         labels.clear()
         v.set_columns("coords", ["y"])
         draw(v)
-        assert any(
-            s == "100 a.u." and y == pytest.approx(rect[3] / 2 + 12) for s, _, y in labels
-        )
+        assert any(s == "100" and y == pytest.approx(rect[3] / 2 + 12) for s, _, y in labels)
         labels.clear()
         v.set_columns("coords")
         draw(v)
@@ -252,9 +250,9 @@ def test_no_value_is_told_in_a_gap_or_where_one_is_missing():
         v.add_layer("slope", source="flat")
         v.hide("flat")
         draw(v)
-        assert told(v, "slope", 0.1) == "slope  0.0 a.u.  flat  6 a.u."
+        assert told(v, "slope", 0.1) == "slope  0.0  flat  6"
         assert told(v, "slope", 2) == "slope  flat"
-        assert told(v, "slope", 3.95) == "slope  2.0 a.u.  flat"
+        assert told(v, "slope", 3.95) == "slope  2.0  flat"
 
 
 def test_the_pointer_finds_the_cell_of_an_image_and_the_spike_of_a_sparse_unit(labels):
@@ -383,19 +381,19 @@ def test_one_plate_holds_the_whole_name_line_in_its_colors(labels):
 
         ((x0, y0), (x1, y1)), words, keys = line()
         assert (x0 - view.subplot.viewport.rect[0], y1 - y0) == (4, 20) and keys == 10
-        assert list(words)[:2] == ["units", "speed"] and list(words)[-1] == "cm/s"
+        assert list(words) == ["units", "speed"]  # no value without a pointer
         assert words["speed"][1] == u32(view.layers["speed"].color)
-        assert words["cm/s"][0][0] < x1
+        assert words["speed"][0][0] < x1
         # The colors of the rows say nothing more about the one row that is told.
         point(v, *place(v, "units", 3, view.row_center(1)))
         _, words, keys = line()
         assert {"7", "rate", "d", "speed"} <= set(words) and not keys
         # A longer number moves neither the plate nor what follows it.
-        point(v, 640, 796)
         widths = set()
         for t in 0.5, 2.6, 4.9:
-            v.seek(t)
+            point(v, *on_ruler(v, "units", t))
             (low, high), words, _ = line()
+            assert "cm/s" in words
             widths.add(round(high[0] - low[0], 3))
         assert len(widths) == 1
 
@@ -420,7 +418,7 @@ def test_a_negative_number_has_a_true_minus_only_where_it_is_drawn():
     with open_viewer({"signal": signal}, center=1, span=2) as v:
         for row, name in enumerate(("A-1", "\u22127")):
             v._select(v.views["signal"], row)
-            draw(v)
+            point(v, *place(v, "signal", 1, v.views["signal"].row_center(row)))
             texts = [args[-1] for call, args in overlaid(v) if call == "add_text"]
             assert name in texts and "\u22123.5" in texts
         assert "'-7'" in v.code(selection=True).replace('"', "'")

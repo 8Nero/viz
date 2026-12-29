@@ -696,6 +696,7 @@ def test_a_unit_keeps_its_own_color_whatever_else_changes(widgets):
         panel = v.panels[0]
         base = rgba([v.palette.event])[0]
         inspect(v, widgets, "units")
+        hover(v, widgets["row2"])  # equal colors show only here
         menu(v, widgets, "swatch2")
         write(v, "tomato")
         strike(v, "Enter")
@@ -986,6 +987,7 @@ def test_a_low_field_opens_upward_and_a_small_window_holds_every_list(widgets):
     parts = re.compile(r"item\d+|limit\d|auto|reverse|shades|##name|##search")
     with open_viewer({"units": raster(24, **fields)}, center=1, span=2) as v:
         inspect(v, widgets, "units")
+        hover(v, widgets["row20"])
         x, y = map(int, middle(widgets["swatch20"]))
         before = np.asarray(v.figure.canvas.draw())[y, x].copy()
         menu(v, widgets, "swatch20")

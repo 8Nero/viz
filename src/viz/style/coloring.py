@@ -180,9 +180,10 @@ def check_paint(paint, rule, limits):
 
 
 class ValueColors:
-    """Values through one map. Limits that nobody chose fit the first finite values once.
+    """Values through one map. Limits that nobody chose fit the first finite values.
 
-    A cyclic map on values without a unit takes a guess, which later ones can prove wrong.
+    Those of an image grow with later values. Those of a line stay, except that a cyclic map on
+    values without a unit takes a guess, which later ones can prove wrong.
     """
 
     color = field = swatches = None  # as for a paint that has none of them
@@ -192,8 +193,8 @@ class ValueColors:
         self.by = by
         self.kind = kind  # "angle" or "density", else the sign of the values decides
         self.turn = turn
-        self.span = None  # the lowest and highest value of the first finite window
-        self.seen = None  # the same of every window that a cyclic map has colored
+        self.span = None  # the lowest and highest value that the limits fit
+        self.seen = None  # the same of every window that a cyclic map or an image has colored
         self.limits = None
         self.fitted = None  # the limits that viz takes for this span
 
@@ -202,20 +203,22 @@ class ValueColors:
         self._choice = palette, cmap, limits, clear
         self._resolve()
 
-    def fit(self, span):
+    def fit(self, span, *, grow=False):
         """Take in the lowest and the highest value of a window.
 
-        After the first one, only the guess of a cyclic map can still change.
+        After the first one the limits only `grow`, or the guess of a cyclic map changes.
         """
         if self.span is None:
             self.span = self.seen = span
-        elif self.turn or self.map.kind != "cyclic":
+        elif self.turn or not grow and self.map.kind != "cyclic":
             return
         else:
             known, turn = self.seen, _turn(*self.seen)
             self.seen = min(span[0], known[0]), max(span[1], known[1])
-            if self.seen == known or turn and turn == _turn(*self.seen):
+            if self.seen == known or not grow and turn and turn == _turn(*self.seen):
                 return
+            if grow:
+                self.span = self.seen
         self._resolve()
 
     def refit(self):

@@ -23,7 +23,7 @@ if __name__ == "__main__":
 - **Inputs.** Any subset works, including a single `IntervalSet` or several cameras. An NWB file works directly with `viz.show(nap.load_file(path))` if viz can draw every object in it. Samples must be real numbers. Pass `np.abs(...)` of a complex wavelet or Hilbert transform to see its magnitude.
 - **Window.** `center` is the middle of the window, where the cursor opens, and `span` is its length. The default window covers the first 10 s, or the whole recording if that is shorter.
 - **Videos.** Pair each local movie with one finite timestamp per frame, sorted in presentation order. An array works, and so does a `Ts` or `Tsd` with these timestamps. Keep the original recording clock for both video and Pynapple data.
-- **Units of measure.** `units` names the units of the stored values and converts nothing. Without it, the metadata field `unit` or `units` of a frame counts if all columns have the same one. Unknown units are `a.u.`
+- **Units of measure.** `units` names the units of the stored values and converts nothing. Without it, the metadata field `unit` or `units` of a frame counts if all columns have the same one. Without a known unit, only the number is shown.
 - **Theme.** The default is `"dark"`. Pass `theme="light"`, or assign `viewer.theme` to change it live.
 - **Scripts and notebooks.** In a script, use a main guard, because videos start worker processes, and call `viz.run()` once. In a notebook, end the cell with the viewer and omit `viz.run()`. Click a plot before scrolling or pressing keys.
 
@@ -134,7 +134,7 @@ Each input has a view with its name at the top left. The strong line through the
 
 | Gesture | Effect |
 |---|---|
-| Point | Read a value. The line beside the name tells the row under the pointer, its value and its unit, and the ruler tells the time and how far it is from the cursor. Without the pointer, the line tells the value at the cursor. Gaps and missing values leave it blank. |
+| Point | Read a value. The line beside the name tells the row under the pointer, its value and its unit, and the ruler tells the time and how far it is from the cursor. The other time plots tell their values at the same time, also while you point at the ruler. Without the pointer no value is shown. Gaps and missing values leave it blank. |
 | Click | Move the cursor there and select what is under the pointer: a channel, unit, area, event, interval, contact or body part. The other rows step back. A click on nothing lets go. |
 | Drag | Move the window. The cursor stays at its time, even out of view. Over a video or a path this moves the picture, and a [path in 3D](#a-path-in-3d) turns. |
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
@@ -173,7 +173,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | I | Open or close the [inspector](#the-inspector) |
 | D | Show or fold the rows of the [session](#the-session) |
 | F | Fill the window with the view clicked last, and back |
-| Backspace | Go back to the view before the last jump |
+| Backspace | Go back to the view before the last jump. |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
 | / or Cmd K | [Find](#find) anything, or see all keys. **?** works too |
 | Esc | Close or let go, one thing at a time: a list or menu, a drag, the selection or the measured time, a view that fills the window, the inspector and the session rows |
@@ -227,12 +227,12 @@ Rest the pointer on the line below the name for the time that the data covers. E
 | A field with an arrow | Opens a list. Rest the pointer on a color or map to see it in the plots, and click to keep it. Lists of more than 12 entries have a search field. **Auto** below a list goes back to what viz chooses. |
 | A number | Drag it sideways, Cmd-click (Ctrl-click elsewhere) to type it, or double-click for automatic. |
 | Two handles | The ends of a color map under **Range**, or the shortest and longest interval under **Length**. Double-click for automatic. |
-| A small square | The color of a row, label, layer or body part. Click to change it. The square of an interval changes its whole label. |
+| A small square | The color of a row, label, layer or body part. Click to change it. The square of an interval changes its whole label. If all rows have the same color, point at a row to see its square. |
 | An eye | Hides a row, label or layer. Alt-click shows only this row or label, and a second Alt-click brings all back. |
 
 **On top** lists the [layers](#layers) over a plot, and **Add** offers the other inputs that fit there.
 
-**Rows and fields.** The table has every row with as many metadata fields as there is room for. Rest the pointer on a column head for the range of all rows. Click a row to see all of its chosen fields below the table.
+**Rows and fields.** The table has every row with as many metadata fields as there is room for. Rest the pointer on a column head for the range of all rows. Click a row to see what the table has no room for below it. Rest the pointer on a value for its whole text or all of its digits.
 
 - Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the count, such as **6 of 41**, to search and tick others. Fields that hold an array, such as a waveform, are drawn for the selected row.
 - **now** is the value at the cursor. For intervals and events viz adds their times and lengths.
@@ -412,7 +412,7 @@ viewer.set_color("units")                                  # viz decides again
 
 - Without `cmap`, the values decide: separate colors for labels, coolwarm for values around zero, inferno for probabilities, viridis for other numbers and a cyclic map for angles. An input with the unit `rad` or `deg` is an angle. So is a metadata field whose name says so, such as `preferred_direction` or `phase_deg`. The colors of an angle span one turn unless you pass `limits`.
 - `cmap` takes a name such as `"viridis"`, `"viridis_r"` or `"colorbrewer:set2"`, a list of colors or a `cmap.Colormap`. `"viz"` holds the label colors of the theme, and `"probe1"` to `"probe4"` the shades for the shanks of a [probe](#shared-probes).
-- `limits` are the values at the ends of the map. Values beyond them take the color at the end, and a cyclic map starts over there. Without limits a field spans all of its values, or for lengths all but the longest 3%. An image or a line colored by its values spans the first window that has any.
+- `limits` are the values at the ends of the map. Values beyond them take the color at the end, and a cyclic map starts over there. Without limits a field spans all of its values, or for lengths all but the longest 3%. An image spans what was [in view](#images) so far. A line colored by its values spans the first window that has any.
 - Fields with the same labels give them the same colors in every input, until you choose others for one of them. A field whose labels are all [states](#probabilities) has the colors of these states.
 - A dict colors only what it names, whatever the others follow. Its keys are columns, units, body parts or the labels of intervals. With `by="region"` they are the labels of that field. `None` takes a color back.
 - Missing values are grey. Lines, ticks and bands leave out the part of a map that would vanish against the background.
@@ -435,7 +435,7 @@ viewer.set_marks("camera", brightness=1.4)
 ### Scale and row order
 
 - **Range** fits the traces and expands with them. Drag or type a fixed one, or close the **lock** to keep the present one, so that a larger peak elsewhere does not rescale the plot. Open the lock, double-click the range or the plot to follow the data again.
-- **Shared** compares amplitudes across the channels of a stack. **Per row** fits each channel separately and offers a common **Gain**. With a lock, a column you add later fits once and then holds too.
+- **Shared** compares amplitudes across the channels of a stack. The middle of each row is zero. Channels that lie far from zero for how much they change, such as 1000 ± 1, would be flat lines, so each one has its own middle. They still share one range. **Per row** fits each channel separately and offers a common **Gain**. With a lock, a column you add later fits once and then holds too.
 - **Alt + scroll** over the plot changes the amplitude of either kind and of a single trace. At a high gain a peak can extend into a neighboring row.
 - **Sort** keeps equal keys in source order and puts missing entries last. Each row keeps its color when it moves.
 - **On a scale.** Once a number sorts the units of a raster, such as a depth or a preferred direction, a ruler icon appears beside **Sort**. Click it to place each unit at its value. The arrow turns the scale around. Units without a value stay below the scale. An image with numbers as columns has **Rows** instead, **In order** or **On a scale**.
@@ -470,7 +470,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 - **A regular clock** has more than half of its steps in and around the window within half a step of their median. Repeated timestamps do not count.
 - **Missing values.** An empty bin shows the background, and so does a channel without a finite value in it. Zero has a color.
 - **Mean** averages finite samples per channel in each bin. Choose **RMS** or pass `statistic="rms"` for the root mean square when opposite signs would cancel. A single sample then shows its magnitude.
-- **Range.** The first window with finite values sets one range for all rows. It holds during playback, seeks and changes of the map. **Fit to the data** in the menu of the name, `viewer.refit(name)` and a reset fit the visible values again. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
+- **Range.** One range for all rows spans the values in view and expands with later ones. Rare values far beyond all others, such as an artifact, are left out: the range then ends where the outer 0.5% begin. Probabilities always keep their highest value. A change of the map keeps the range. **Fit to the data** in the menu of the name, `viewer.refit(name)` and a reset fit the visible values again. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
 
 ### Probabilities
 
@@ -478,8 +478,8 @@ A `TsdFrame` whose columns add up to one at every time, such as the output of a 
 
 ![The probability of a heading as an image with the true heading over it, above the stacked probabilities of three states](images/probabilities.png)
 
-- **Few states** (up to 12 columns) are stacked areas. The name line tells the probability of each state at the cursor or under the pointer.
-- **Steps along a scale**, such as the position bins of `nap.decode_bayes`, are an image with the highest value on top and ticks in the unit of the columns. The name line tells the most likely value at the cursor.
+- **Few states** (up to 12 columns) are stacked areas. The name line names the states in their colors, with the probability of each at the time under the pointer.
+- **Steps along a scale**, such as the position bins of `nap.decode_bayes`, are an image with the highest value on top and ticks in the unit of the columns. The name line tells the value under the pointer. While you point at another time plot, it tells the most likely one at that time.
 - **More states** are an image with one row each.
 
 ```python

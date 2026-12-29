@@ -412,10 +412,6 @@ class CellLayer(Layer):
     def statistic(self):
         return self.reader.statistic
 
-    @property
-    def label(self):
-        return "RMS" if self.statistic == "rms" else "Mean"
-
     def refit(self):
         """Fit the colors to the next values, if they follow any."""
 
@@ -463,7 +459,7 @@ class HeatmapLayer(CellLayer):
         paint.choose(self.panel.colors, rule.maps.get(VALUE), rule.limits.get(VALUE))
 
     def repaint(self):
-        # Limits that fit the first window stay while only the map changes.
+        # Limits that fit what was in view so far stay while only the map changes.
         self._choose(self.paint)
         self.recolor()
 
@@ -476,7 +472,9 @@ class HeatmapLayer(CellLayer):
             if self.graphic is not None:
                 self.graphic.visible = False
             return
-        self.paint.fit(data.limits)
+        # The narrow peak of a decoder is as rare as an artifact, but it is what matters.
+        limits = (data.low, data.high) if self.track.shares else data.limits
+        self.paint.fit(limits, grow=True)
         image = self.paint.image(data, self.panel.rows.loaded)
         if self.graphic is None:
             from fastplotlib.graphics import ImageGraphic

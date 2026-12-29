@@ -52,10 +52,10 @@ def beside(viewer, name, t, pixels):
     return x + pixels, y
 
 
-def test_the_name_lines_tell_the_values_at_the_pointer_and_else_at_the_cursor(maze):
+def test_the_name_lines_tell_the_values_at_the_pointer_and_none_without_it(maze):
     v = maze
     point(v, *BAR)
-    assert told(v, "speed") == "speed  5.0 cm/s" and told(v, "licks") == "licks"
+    assert told(v, "speed") == "speed" and told(v, "licks") == "licks"
     assert told(v, "path") == "path"
     assert told(v, "laps", 7).endswith("laps  1  2.00 s")
     assert told(v, "speed").startswith("speed  7.0 cm/s")  # the pointer is over the laps
@@ -69,20 +69,39 @@ def test_the_name_lines_tell_the_values_at_the_pointer_and_else_at_the_cursor(ma
     assert v.time == 5
 
 
-def test_a_band_tells_its_label_at_the_pointer_and_else_at_the_cursor():
+def test_a_band_tells_its_label_at_the_pointer():
     t = np.arange(0, 10, 0.1)
     trials = nap.IntervalSet([1, 5], [3, 8], metadata={"choice": ["left", "right"]})
     with open_viewer({"raw": nap.Tsd(t=t, d=t), "trials": trials}, center=5, span=10) as v:
         v.add_layer("raw", source="trials")
         v.time = 2
         draw(v)
-        assert told(v, "raw") == "raw  2.00 a.u.  trials  left"
-        assert told(v, "raw", 6) == "raw  6.00 a.u.  trials  right"
-        assert told(v, "raw", 4) == "raw  4.00 a.u.  trials"  # between two of them
-        point(v, *BAR)
-        v._pan(8)
+        assert told(v, "raw") == "raw  trials"
+        assert told(v, "raw", 2) == "raw  2.00  trials  left"
+        assert told(v, "raw", 6) == "raw  6.00  trials  right"
+        assert told(v, "raw", 4) == "raw  4.00  trials"  # between two of them
+
+
+def test_the_names_of_a_line_stay_in_place_when_values_come_and_go():
+    t = np.arange(0, 10, 0.1)
+    support = nap.IntervalSet([0, 6], [5, 10])
+    raw = nap.Tsd(t=t, d=100 * np.sin(t), time_support=support)
+    trials = nap.IntervalSet([1, 5], [3, 8], metadata={"choice": ["left", "right"]})
+    objects = {"raw": raw, "slow": nap.Tsd(t=t, d=t), "trials": trials}
+    with open_viewer(objects, center=5, span=10, units={"raw": "mV"}) as v:
+        for source in ("slow", "trials"):
+            v.add_layer("raw", source=source)
+
+        def places():
+            found = {a[2]: a[0] for name, a in overlaid(v) if name == "add_text"}
+            return [found["slow"], found["trials"]]
+
         draw(v)
-        assert told(v, "raw") == "raw  trials"  # the cursor is out of view
+        point(v, *BAR)
+        usual = places()
+        for time in (2, 4.7, 5.5, 7):  # with a value, with a negative one and in a gap
+            point(v, *place(v, "raw", time))
+            assert places() == usual
 
 
 def test_numbers_that_change_leave_everything_after_them_in_place():
