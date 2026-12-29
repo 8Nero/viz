@@ -140,7 +140,7 @@ Each input has a view with its name at the top left. The strong line through the
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
 | Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
 | Alt + scroll | Change the amplitude of traces, the range of image colors or the height of ticks. With Shift it is the width of lines or ticks. |
-| Double-click | Frame an interval in its own row, or fit a trace, a video or a path. |
+| Double-click | Frame an interval in its own row, or reset any other view: the range of traces or colors, the height of ticks, or the zoom of a video or a path. A probe brings all contacts back. Limits, a lock and a gain that you set go as well. The time stays, as all plots share it. |
 | Click a name | Open or close the [inspector](#the-inspector), which has every setting of that view. |
 | Click the name of an axis | Look along it in a [path in 3D](#a-path-in-3d). Click it again to turn back. |
 | Drag a name | [Move the view](#arrange-the-views), or put a trace on top of another view. |
@@ -173,7 +173,8 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | I | Open or close the [inspector](#the-inspector) |
 | D | Show or fold the rows of the [session](#the-session) |
 | F | Fill the window with the view clicked last, and back |
-| Backspace | Go back to the view before the last jump. |
+| R | Reset time and all views: the window that the figure opened with, without a loop, and what a double-click does in each view. The contacts of a probe stay. The same as `viewer.reset()` |
+| Backspace | Go back to the view before the last jump. After **R** this brings back the time, but not the ranges |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
 | / or Cmd K | [Find](#find) anything, or see all keys. **?** works too |
 | Esc | Close or let go, one thing at a time: a list or menu, a drag, the selection or the measured time, a view that fills the window, the inspector and the session rows |
@@ -253,7 +254,7 @@ viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the
 - **A name** finds a view, also a hidden one, and opens it with its inspector.
 - **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. The list has 40 rows at most and tells how many more there are.
 - **A number** goes to that time in seconds. It also finds rows by their name, but no label such as `CA1`. After a word it finds a label with both, such as `layer 5`.
-- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, [guides](#guides), the kept contacts of a probe, and the resets of time, of the layout, and of sizes, ranges and colors. The pins of the inputs appear once you type `pin`.
+- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, [guides](#guides), the kept contacts of a probe, and the resets of the layout and of sizes, ranges and colors. The pins of the inputs appear once you type `pin`.
 
 ### Copy as Python
 
@@ -470,7 +471,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 - **A regular clock** has more than half of its steps in and around the window within half a step of their median. Repeated timestamps do not count.
 - **Missing values.** An empty bin shows the background, and so does a channel without a finite value in it. Zero has a color.
 - **Mean** averages finite samples per channel in each bin. Choose **RMS** or pass `statistic="rms"` for the root mean square when opposite signs would cancel. A single sample then shows its magnitude.
-- **Range.** One range for all rows spans the values in view and expands with later ones. Rare values far beyond all others, such as an artifact, are left out: the range then ends where the outer 0.5% begin. Probabilities always keep their highest value. A change of the map keeps the range. **Fit to the data** in the menu of the name, `viewer.refit(name)` and a reset fit the visible values again. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
+- **Range.** One range for all rows spans the values in view and expands with later ones. Rare values far beyond all others, such as an artifact, are left out: the range then ends where the outer 0.5% begin. Probabilities always keep their highest value. A change of the map keeps the range. A double-click, **Fit to the data** in the menu of the name, `viewer.refit(name)` and a reset fit the visible values again. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
 
 ### Probabilities
 

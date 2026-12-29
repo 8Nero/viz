@@ -201,7 +201,7 @@ def test_a_double_click_frames_an_interval_or_fits_a_trace_or_a_picture(maze):
     assert (camera.local.x, camera.width) == pytest.approx(before) and v.span == 10
 
 
-def test_a_double_click_on_an_image_keeps_the_limits_of_its_colors():
+def test_a_double_click_on_an_image_fits_its_colors_again():
     frame = nap.TsdFrame(t=np.arange(20.0), d=np.eye(20)[:, :3])
     with open_viewer({"image": frame}, center=10, span=10) as v:
         v.set_heatmap("image")
@@ -209,7 +209,43 @@ def test_a_double_click_on_an_image_keeps_the_limits_of_its_colors():
         draw(v)
         double_click(v, (place(v, "image", 8),) * 2)
         draw(v)
-        assert v.views["image"].paint.limits == (-9, 9)
+        assert v.views["image"].paint.limits == (0, 1) and v.span == 10
+
+
+def test_r_resets_time_and_every_view_and_a_double_click_only_its_own(maze):
+    v = maze
+    speed, licks = v.views["speed"], v.views["licks"]
+    camera = v.views["path"].subplot.camera
+    opened, fitted, width = v._window, speed.scale.span, camera.width
+
+    def change():
+        v.seek(3, 4)
+        v.range = 2, 4
+        strike(v, "l", "l")
+        speed.set_gain(3)
+        v._set_marks(licks, height=2)
+        x, y, w, h = v.views["path"].subplot.viewport.rect
+        point(v, x + w / 2, y + h / 2)
+        send(v, "wheel", x=x + w / 2, y=y + h / 2, dx=0, dy=-300)
+        draw(v)
+        assert camera.width != pytest.approx(width)
+
+    change()
+    window = v._window
+    double_click(v, (place(v, "licks", 3, 0.5),) * 2)
+    draw(v)
+    assert licks.marks.height == 1 and speed.scale.gain == 3
+    assert v.span == window.span and v.center == window.center and v.loop is not None
+
+    v._set_marks(licks, height=2)
+    strike(v, "r", "r")
+    draw(v)
+    assert (v.center, v.span, v.loop) == (opened.center, opened.span, None)
+    assert licks.marks.height == speed.scale.gain == 1
+    assert speed.scale.span == pytest.approx(fitted)
+    assert camera.width == pytest.approx(width)
+    strike(v, "Backspace")
+    assert (v.center, v.span) == (window.center, window.span)
 
 
 def test_scrolling_sideways_moves_the_window_and_a_small_drift_does_not(maze, monkeypatch):

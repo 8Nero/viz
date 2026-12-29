@@ -109,6 +109,7 @@ KEYS = [
     Shortcut("I", "inspect", "Open or close the inspector", ["i"]),
     Shortcut("D", "session", "Show or fold the rows of the session", ["d"]),
     Shortcut("F", "fill", "Fill the window with the view clicked last, and back", ["f"]),
+    Shortcut("R", "reset", "Reset time and all views", ["r"]),
     Shortcut("Backspace", "back", "Go back to the view before the last jump", ["Backspace"]),
     Shortcut(f"{COMMAND} C", "copy", "Copy the selection as Python", ["Control+c"]),
     Shortcut(f"/  or  {COMMAND} K", "find", "Find anything, or see all keys", ["?"]),
@@ -307,6 +308,9 @@ class Controls(ImguiWindow):
 
     def _zoom(self, sign):
         self.viewer._zoom(2.0**-sign)
+
+    def _reset(self):
+        self.viewer.reset()
 
     def _back(self):
         self.viewer.back()
@@ -859,7 +863,7 @@ class Controls(ImguiWindow):
         viewer._focused = panel
 
     def _fit(self, view, hover):
-        """Frame the interval under a double-click, or fit the picture or the traces."""
+        """Frame the interval under a double-click, or reset any other view."""
         viewer = self.viewer
         if view in viewer.time_panels and view.track.kind == "intervals":
             start, stop = (0, 0) if hover.item is None else view.track.support[hover.item]
@@ -867,8 +871,8 @@ class Controls(ImguiWindow):
                 viewer.frame(start, stop)
         elif view in viewer.probe_views:
             self.keep_all(view)
-        elif view in viewer.tiles or view.fits and not view.primary.fills:
-            viewer.refit(view.name)
+        else:
+            viewer._reset_view(view)
 
     def _clicked(self, view):
         """Whether a press just ended where it began on this view, and is not a second click."""

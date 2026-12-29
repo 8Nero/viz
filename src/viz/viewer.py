@@ -1415,14 +1415,21 @@ class Viewer:
         self.loader.cancel()
 
     def reset(self):
-        """Pause, clear the loop, restore the opening window and refit all views."""
+        """Pause, clear the loop, restore the opening window and refit all views.
+
+        Ticks get back their automatic height. `back` returns to the window from before.
+        """
         self._clock.reset()
         self._after_seek()
-        for panel in self.panels:
-            if panel.fits:
-                self.refit(panel.name)
-        for camera in self.cameras.values():
-            camera.reset()
+        for view in (*self.panels, *self.cameras.values()):
+            self._reset_view(view)
+
+    def _reset_view(self, view):
+        """Take back what scrolling and dragging changed in one view. Time belongs to all."""
+        if view.marks.height != 1:
+            self._set_marks(view, height=1.0)
+        if view.fits:
+            self.refit(view.name)
 
     def _poll(self):
         loader = self.loader

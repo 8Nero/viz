@@ -158,7 +158,6 @@ class Find(Lines):
         yield "Copy the layout and look as Python", "", ui.copy_look
         other = "Light" if viewer.theme == "dark" else "Dark"
         yield f"{other} theme", "", ui.switch_theme
-        yield "Reset time and fit all views", "", viewer.reset
         yield "Reset the layout", "", viewer.reset_layout
         yield "Reset sizes, ranges and colors to automatic", "", viewer.reset_style
 
@@ -332,7 +331,7 @@ def gestures(viewer):
             yield "Drag on a probe", "Keep the contacts in the box in every view"
             yield "Shank number", "Click to keep that shank. Shift adds or drops it"
     if count:
-        yield "Double-click", "Fit an interval, a trace or a picture"
+        yield "Double-click", "Frame an interval, or reset any other view"
         yield "Click a name", "Open the inspector. Right-click for more"
         if any(p.jump_targets for p in panels):
             yield "Right-click", "Fit or copy the interval under the pointer"
