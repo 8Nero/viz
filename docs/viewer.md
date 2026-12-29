@@ -152,7 +152,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 
 **Ruler.** Drag it to move the cursor in a window that holds still. Click the yellow time to type an exact one, then press Enter. If the cursor is out of view, its time waits at that edge with an arrow, and a click goes there.
 
-**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, which a click changes like **Tab**, the [session](#the-session), the playback speed, an arrow for the session rows and [Find](#find).
+**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, where a click goes to the next view like **Tab**, the [session](#the-session), the playback speed, an arrow for the session rows and [Find](#find).
 
 - **Session.** The box is the window. Drag it to move the window together with the cursor. A click goes to that time, or to the event or interval of a pinned row under the pointer.
 - **Speed.** Each click takes the next one of 0.25×, 0.5×, 1×, 2× and 4×.
@@ -165,13 +165,14 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | Space | Play or pause |
 | ← → | Previous or next spike, event, interval or frame |
 | Shift ← → | Step a whole window |
-| Tab, Shift Tab | Let **←** and **→** step through the next view or the one before, or through time |
+| Cmd ← → | Previous or next start or end in the view that Tab or a click chose last: of its intervals, or of the epochs in its `time_support` |
+| Tab, Shift Tab | Go to the next view or the one before. The keys, an open inspector and a view that fills the window follow, and the bar shows its row |
 | ↑ ↓ | Select another row of the view clicked last |
 | − + | Zoom time out or in |
 | [ ] | Slower or faster playback, from 0.25× to 4× |
 | Home End | Start or end of the data |
 | L | Loop the measured time or the selected interval, else the interval at the cursor, else the window. Again to stop |
-| I | Open or close the [inspector](#the-inspector) |
+| I | Open or close the [inspector](#the-inspector) of the view that Tab or a click chose last |
 | D | Show or fold the rows of the [session](#the-session) |
 | F | Fill the window with the view clicked last, and back |
 | G | Keep the [guides](#guides) of the view clicked last on screen, or leave them to the pointer |
@@ -184,9 +185,9 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 
 Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever its layout. Hold an arrow, `+` or `-` to repeat it. In an open menu or list the arrows and Enter move and choose.
 
-**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all that they can step through, in the order of the [session rows](#the-session), and then to time. A group begins with the unit that was selected there last, else with its top one. **Esc** goes straight back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
+**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in a pinned row. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright, and its timestamps have a row in the bar until **Esc**, also without a pin. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
 
-**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, a reset, a typed time, a framed interval, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
+**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
 
 ### Playback
 
@@ -200,14 +201,14 @@ Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever
 
 ### The session
 
-Press **D** or click the arrow in the bar. Each input has a row with its own timestamps from start to end: samples and frames as bars with their gaps, intervals in their colors and events one by one. Where events crowd, height is how many. A [probe](#shared-probes) has no times, so its row stays empty. The rows take at most half of the window, and the rest scrolls.
+Press **D** or click the arrow in the bar. Each input has a row with its own timestamps from start to end: samples, frames and events one by one, and intervals in their colors. Where events crowd, height is how many. Where samples or frames crowd, height is their rate on a log scale from 1 Hz to 10 kHz, so a slow signal has a thinner bar than a fast one. The time between epochs stays empty, and a thin line joins the single marks of one. A [probe](#shared-probes) has no times, so its row stays empty. The rows take at most half of the window, and the rest scrolls.
 
 ![The session open below the plots, with one row for each of six inputs. The pointer reads an interval, and two rows are pinned.](images/session.png)
 
-- **Point** at a row to read the nearest event or interval, or the rate of a group. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. A drag moves the cursor.
+- **Point** at a row to read the nearest event or interval, the firing rate of a group or the sampling rate of a signal. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. A drag moves the cursor.
 - **Eye.** Hide a view or bring it back. A click on the name of a hidden one shows it, too.
 - **Drag a name** to give the view a [place](#arrange-the-views).
-- **Pin.** Up to three rows stay in the bar when the session is folded. A fourth takes the place of the oldest. At first this is the first `IntervalSet`, else the first events, else the first samples. `viewer.pin("laps", "licks")` does the same, and `viewer.pin()` empties the bar. **L** prefers an interval of a pinned set to one of the others.
+- **Pin.** Up to three rows stay in the bar when the session is folded, beside that of the view that Tab or a click chose last. A fourth takes the place of the oldest. At first this is the first `IntervalSet`, else the first events, else the first samples. `viewer.pin("laps", "licks")` does the same, and `viewer.pin()` empties the bar. **L** prefers an interval of a pinned set to one of the others.
 
 The spike times of a group in a file are read once in the background, after the first window. If that fails, the row tells why. Click it to try again.
 

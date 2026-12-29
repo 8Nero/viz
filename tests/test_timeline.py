@@ -557,6 +557,24 @@ def test_pointing_at_a_row_of_the_session_does_not_shorten_its_name(monkeypatch)
         assert names[0] in said[-6:], said
 
 
+def test_a_row_of_samples_is_as_high_as_its_rate_and_has_marks_while_there_is_room():
+    def signal(rate):
+        t = np.arange(0, 100, 1 / rate)
+        return nap.Tsd(t, np.zeros(len(t)))
+
+    rates = {"slow": 1, "video": 25, "probe": 2500}
+    with open_viewer({name: signal(rate) for name, rate in rates.items()}, center=50) as v:
+        show_rows(v)
+        bar, half = v.controls.timeline, {}
+        for name, rate in rates.items():
+            marks = bar._drawn(name, 14)
+            half[name] = max(mark[2] for mark in marks)
+            assert (len(marks) > 90) == (name == "slow")
+            told = bar._words(bar._aim(name, bar.left + bar.width / 2))
+            assert told == f"{rate if rate < 1000 else '2\u2009500'} Hz"
+        assert half["video"] < half["probe"] <= 7
+
+
 def test_every_pixel_of_a_slow_unit_tells_the_rate_of_the_mark_that_is_there():
     start = 1.7e9  # where times have the fewest digits
     support = nap.IntervalSet(start, start + 1800)

@@ -4,9 +4,11 @@ import numpy as np
 from scipy.sparse import csr_array
 from scipy.sparse.csgraph import maximum_bipartite_matching
 
+from .adapters import neighbor, runs
 from .video import Video
 
 PAUSE = 10  # frame intervals without a frame that count as a gap in a movie
+TOUCHING = 1.5e-6  # seconds between two intervals that meet
 CACHED = 512  # widths and units to remember
 
 
@@ -92,10 +94,63 @@ class Timestamps:
         counts = crowd(self.times(row), self.start, self.stop, n)
         return counts, max(1, int(counts.max()))
 
-    def few(self, n, row=None):
-        """Whether n columns leave room to draw every event by itself."""
+    def few(self, n, row=None, room=3):
+        """Whether n columns, `room` for each, are enough to draw every timestamp by itself."""
         counts, top = self.columns(n, row)
-        return top <= 2 and counts.sum() < n / 3
+        return top <= 2 and counts.sum() * room < n
+
+    def rates(self, n):
+        """Samples per second in n columns, and 0 in those that no epoch touches."""
+        return self._cached(("rates", n), self._rates, n)
+
+    def _rates(self, n):
+        times, spans, rates = self._times, self.spans, np.zeros(n)
+        if not len(times) or not len(spans):
+            return rates
+        edges = np.linspace(self.start, self.stop, n + 1)
+        for first, stop in runs(spans, self.start, self.stop, n):
+            rates[first:stop] = 1.0
+        # The steps between the samples around a column tell its rate. Their number in it would
+        # go up and down where it holds only a few. Those of another epoch are left out.
+        epoch = np.maximum(spans[:, 0].searchsorted(edges[1:]) - 1, 0)
+        start, end = spans[epoch].T
+        first = np.maximum(
+            times.searchsorted(edges[:-1], side="right") - 1, times.searchsorted(start)
+        )
+        last = np.minimum(
+            times.searchsorted(edges[1:]), times.searchsorted(end, side="right") - 1
+        )
+        found = last > first
+        steps, taken = (last - first)[found], times[last[found]] - times[first[found]]
+        # Samples that share one time have no rate, nor has one alone in its epoch.
+        slow = np.full(n, 1 / (self.stop - self.start))
+        slow[found] = np.divide(steps, taken, out=slow[found], where=taken > 0)
+        return rates * slow
+
+    def edge(self, t, forward):
+        """The start or end of an epoch or visible interval that comes next, or before t.
+
+        With it comes the position of the interval, or None for an epoch. Where two intervals
+        meet, it is that of the later one.
+        """
+        if self.kind == "intervals":
+            self._shown()  # first, because it notices a change of the filter
+        times, rows = self._cached("edges", self._edges)
+        found = neighbor(times, t, forward)
+        if found is None:
+            return None
+        return found, None if rows is None else int(rows[times.searchsorted(found)])
+
+    def _edges(self):
+        intervals = self.kind == "intervals"
+        rows, bounds = self._shown()[:2] if intervals else (None, self.spans)
+        times = np.clip(bounds.T.ravel(), self.start, self.stop)
+        order = np.argsort(times, kind="stable")  # all starts come before the ends
+        # Pynapple ends an interval 1 µs before one that follows at once. That is one place.
+        start = order < len(bounds)
+        joined = np.diff(times[order], append=np.inf) < TOUCHING
+        order = order[~(joined & ~start & np.append(start[1:], False))]
+        return times[order], np.tile(rows, 2)[order] if intervals else None
 
     def nearest(self, t, reach):
         """Position and time of the event or visible interval next to t, or None.

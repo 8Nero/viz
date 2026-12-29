@@ -161,6 +161,7 @@ def test_a_key_and_the_ruler_keep_the_guides_of_one_view_or_of_all(widgets):
         click(v, middle_of(v.views["stack"]))
         strike(v, "g", "g")
         assert kept() == {"stack"} and not v.guides
+        assert not v.controls._told[0]
         strike(v, "g", "G")  # with Caps Lock, which is not Shift
         assert not kept()
         click(v, middle_of(v.views["laps"]))

@@ -69,19 +69,21 @@ def test_the_arrows_step_through_what_was_clicked_last(session):
     assert v.controls.steps.target is None
 
 
-def test_tab_gives_the_arrows_each_view_in_turn_and_esc_gives_them_back_to_the_time(session):
+def test_tab_goes_through_the_views_as_they_lie_and_esc_gives_the_arrows_to_the_time(session):
     v, steps = session, session.controls.steps
-    names = []
-    for _ in range(5):
+    assert v.focused.name == "signals"  # the first time plot, before any click
+    order = v.layout.shown
+    at, seen = order.index("signals"), []
+    for _ in order:
         step(v, "Tab")
-        names.append(steps.label.split()[0])
-    assert names == ["frame", "unit", "licks", "laps", "2"]
+        seen.append((v.focused.name, steps.label.split()[0]))
+        assert not v.controls._told[0]  # the name of the view and the bar tell it
+    assert [name for name, _ in seen] == [*order[at + 1 :], *order[: at + 1]]
+    labels = {"camera": "frame", "units": "unit", "licks": "licks", "laps": "laps"}
+    assert dict(seen) == {**labels, "signals": "2"}  # a trace has no steps of its own
     assert v.views["units"].picked is None and steps.target is None
 
-    assert (
-        step(v, "Tab", "Tab", "ArrowDown", "ArrowLeft") == [5, 5, 5, 2]
-        and steps.label == "unit 5"
-    )
+    assert step(v, "Tab", "ArrowDown", "ArrowLeft") == [5, 5, 2] and steps.label == "unit 5"
     assert step(v, "Tab", "ArrowRight") == [2, 2.5] and steps.label == "licks 1"
     step(v, "Shift+Tab")
     assert steps.label == "unit 5"  # the one that was left
@@ -100,7 +102,41 @@ def test_tab_gives_the_arrows_each_view_in_turn_and_esc_gives_them_back_to_the_t
 
     v.range = 1, 2
     step(v, "Tab")
-    assert v.range is None and steps.label.startswith("frame")
+    assert v.range is None
+
+
+def test_tab_takes_the_inspector_and_a_view_that_fills_the_window_along(session):
+    v = session
+    step(v, "i", "Tab")
+    assert v.controls.inspector.view is v.views["units"]
+    step(v, "i", "f")
+    assert v.maximized is v.views["units"]
+    step(v, "Tab")
+    assert v.maximized is v.focused is v.views["licks"]
+    step(v, "f")
+    assert v.maximized is None
+
+
+def test_the_bar_has_a_row_of_the_view_that_the_keys_act_on(session):
+    v, timeline = session, session.controls.timeline
+
+    def rows():
+        return [lane.name for lane in timeline._lanes()]
+
+    assert timeline.pins == ("laps",) and rows() == ["laps"]
+    step(v, "Tab")
+    assert rows() == ["units", "laps"] and timeline.pins == ("laps",)
+    step(v, "Tab", "Tab")
+    assert v.focused.name == "laps" and rows() == ["laps"]
+    v.pin("units", "licks", "laps")
+    click(v, (place(v, "signals", 7),) * 2)
+    assert rows() == ["signals", "units", "licks", "laps"]  # with all pins there is room
+    step(v, "Escape")
+    assert len(rows()) == 3
+    click(v, (place(v, "signals", 7),) * 2)
+    v.hide("signals")
+    draw(v)
+    assert len(rows()) == 3  # it goes with its view
 
 
 @pytest.mark.parametrize("way", ["Escape", "a click elsewhere", "a measured time"])
@@ -120,17 +156,17 @@ def test_tab_comes_back_to_the_unit_that_was_selected_last(session, way):
     assert steps.label == "unit 5"
 
 
-def test_tab_skips_what_has_nothing_to_step_through_and_stays_in_a_field(session, widgets):
+def test_tab_skips_hidden_views_without_steps_and_stays_in_a_field(session, widgets):
     v, steps = session, session.controls.steps
     v.pin("licks")
     v.show_lengths("laps", shortest=60)
-    for name in "units", "licks", "camera":
+    for name in "units", "licks", "camera", "laps":
         v.hide(name)
     draw(v)
-    assert [view.name for view in steps.stops] == ["licks"]  # its row is in the bar
+    assert [view.name for view in steps.stops] == ["signals", "licks"]  # its row is in the bar
     v.pin()
     draw(v)
-    assert not steps.stops
+    assert [view.name for view in steps.stops] == ["signals"]
     step(v, "Tab")
     assert steps.label == "2 s"
 
@@ -144,10 +180,26 @@ def test_tab_skips_what_has_nothing_to_step_through_and_stays_in_a_field(session
     assert steps.label == "2 s"
 
 
+def test_ctrl_and_an_arrow_go_to_the_starts_and_ends_in_the_focused_view(session):
+    v, on, back = session, "Control+ArrowRight", "Control+ArrowLeft"
+    click(v, (place(v, "laps", 3.5),) * 2)
+    assert step(v, on, on, on) == [4, 9, 12] and v._picked_interval == (12, 15)
+    assert step(v, back) == [9] and v._picked_interval == (4, 9)
+    step(v, "Backspace")
+    assert v.time == 12  # one jump back
+    # A selected unit stays, and its group has one epoch.
+    v.seek(5, 8)
+    draw(v)
+    click(v, (place(v, "units", 4, 1 / 6),) * 2)
+    assert step(v, on, on, back) == [20, 20, 0] and v.views["units"].picked == 0
+    click(v, (place(v, "signals", 2),) * 2)
+    assert step(v, on) == [20] and v.focused.name == "signals"
+
+
 def test_a_click_on_what_the_arrows_step_through_takes_the_next_one(session, widgets):
     v = session
     draw(v)
-    for label in "frame", "unit 3", "licks":
+    for label in "unit 3", "licks", "laps":
         click(v, widgets["stepped"])
         draw(v)
         assert v.controls.steps.label.startswith(label)

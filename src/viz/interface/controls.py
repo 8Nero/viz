@@ -77,15 +77,20 @@ KEYS = [
         both=("Step back by a whole window", "Step on by a whole window"),
     ),
     Shortcut(
+        f"{COMMAND}  ←  →",
+        "bound",
+        "Start or end before or after, in the view clicked last",
+        ["Control+ArrowLeft", "Control+ArrowRight"],
+        lambda viewer: getattr(viewer.focused, "name", None) in viewer.controls.timeline.stamps,
+        ("Go back to a start or end in the view", "Go on to a start or end in the view"),
+    ),
+    Shortcut(
         "Shift+Tab  Tab",
         "cycle",
-        "Let the arrows step through another view, or through time",
+        "Go to the view before or the next one, which the keys act on",
         ["Shift+Tab", "Tab"],
         lambda viewer: bool(viewer.controls.steps.stops),
-        (
-            "Let the arrows step through the view before",
-            "Let the arrows step through the next view",
-        ),
+        ("Go to the view before", "Go to the next view"),
     ),
     Shortcut(
         "↑  ↓",
@@ -329,6 +334,9 @@ class Controls(ImguiWindow):
     def _page(self, sign):
         self.steps.slide(sign)
 
+    def _bound(self, sign):
+        self.steps.bound(sign > 0)
+
     def _cycle(self, sign):
         self.steps.cycle(sign > 0)
 
@@ -367,28 +375,15 @@ class Controls(ImguiWindow):
 
     def _guide(self):
         view = self.viewer.focused
-        if view is None or not view.visible:
-            self.tell_hidden()
-        elif view.has_guides:
+        if view is not None and view.visible and view.has_guides:
             self.switch_guides(view)
-        else:
-            self.tell(f"{view.name} has no rows or values to name")
 
     def _guides(self):
-        self.viewer.guides = kept = not self.viewer.guides
-        self._tell_guides("all views", kept)
+        self.viewer.guides = not self.viewer.guides
 
     def switch_guides(self, view):
         """Keep the names and values of a view on screen, or leave them to the pointer."""
         self.viewer.show_guides(view.name, not view.guides)
-        self._tell_guides(view.name, view.guides)
-
-    def _tell_guides(self, where, kept):
-        """Say it, as the pointer can still be on the view and show them anyway."""
-        self.tell(
-            f"Guides of {where} "
-            + ("stay on screen" if kept else "show only under the pointer")
-        )
 
     def _find(self):
         self.find.open()
@@ -436,7 +431,7 @@ class Controls(ImguiWindow):
             viewer.maximize()
         elif self.inspector.view is not None:
             self.inspector.close()
-        elif self.steps.target is not None:
+        elif self.steps.target is not None or self.timeline.guest is not None:
             self.steps.release()
         elif self.timeline.open:
             self.timeline.toggle()

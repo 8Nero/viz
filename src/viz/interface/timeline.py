@@ -8,7 +8,6 @@ import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
-from ..data.adapters import runs
 from ..data.loader import describe_error
 from ..data.timestamps import Timestamps
 from ..style.scales import decimals, grouped, lasting, tick_step
@@ -18,7 +17,9 @@ from ..style.widgets import FONT_SIZE, NAME, dragged, fit, text_width, typeset
 logger = logging.getLogger(__name__)
 
 BAR, ROW = 30, 24  # pixels of the bar, and of one row of the session
-LANES = {1: (12, 0), 2: (7, 3), 3: (5, 2)}  # height and gap of the pinned rows in the bar
+# Height and gap of the rows in the bar: up to three pins and the view that the keys act on.
+LANES = {1: (12, 0), 2: (7, 3), 3: (5, 2), 4: (4, 2)}
+PINS = 3
 SPEEDS = [0.25, 0.5, 1.0, 2.0, 4.0]
 LIGHT = 0.13  # share of the bright color in what lies in the window
 
@@ -39,6 +40,24 @@ class Lane(NamedTuple):
     y: float
     height: int
     lit: bool = False  # whether the pointer is on its row
+
+
+def _tall(rates):
+    """The share of its row that a sampling rate fills, from 1 Hz or less up to 10 kHz."""
+    return np.clip(0.25 + 0.75 * np.log10(np.maximum(rates, 1)) / 4, 0.25, 1)
+
+
+def _steps(values):
+    """Runs of equal values as their first column, the one after the last and the value.
+
+    Those of 0 are left out.
+    """
+    first = np.flatnonzero(np.diff(values, prepend=-1))
+    for start, stop, value in zip(
+        first.tolist(), [*first[1:].tolist(), len(values)], values[first].tolist()
+    ):
+        if value:
+            yield start, stop, value
 
 
 class Timeline:
@@ -76,8 +95,8 @@ class Timeline:
         for name in names:
             if name not in self.stamps:
                 raise ValueError(f"{name} has no times to keep on the timeline")
-        if len(names) > len(LANES):
-            raise ValueError(f"The timeline has room for {len(LANES)} inputs, not {len(names)}")
+        if len(names) > PINS:
+            raise ValueError(f"The timeline has room for {PINS} inputs, not {len(names)}")
         self._pins = list(names)
 
     def toggle_pin(self, name):
@@ -85,15 +104,32 @@ class Timeline:
         if name in self._pins:
             self._pins = [pin for pin in self._pins if pin != name]
         else:
-            self._pins = [*self._pins, name][-len(LANES) :]
+            self._pins = [*self._pins, name][-PINS:]
+
+    @property
+    def guest(self):
+        """The name of the view that Tab or a click chose, while the bar has it without a pin."""
+        viewer = self.viewer
+        view = viewer._focused
+        if self.open or view is None or self.ui.steps.free or view.name in self._pins:
+            return None
+        timed = view.name in self.stamps and view is viewer.focused
+        return view.name if timed else None
 
     def shows(self, name):
         """Whether the timestamps of an input are on screen."""
-        return self.open or name in self._pins
+        return self.open or name in self._pins or name == self.guest
 
     def shows_picked(self, name):
-        """Whether what is selected of an input stands out here. A row of samples has no marks."""
-        return self.shows(name) and name in self.stamps and self.stamps[name].kind != "samples"
+        """Whether what is selected of an input stands out here, however it was selected.
+
+        A row of samples has no marks, and a guest is there only while its view is.
+        """
+        return (
+            (self.open or name in self._pins)
+            and name in self.stamps
+            and self.stamps[name].kind != "samples"
+        )
 
     def toggle(self):
         self.open = not self.open
@@ -179,8 +215,9 @@ class Timeline:
         imgui.end()
 
     def _lanes(self):
-        """The pinned rows share the height of the bar, around its middle."""
-        pins = self.pins
+        """The pinned rows and the guest share the height of the bar, around its middle."""
+        guest = self.guest
+        pins = [name for name in self.stamps if name in self._pins or name == guest]
         if not pins:
             return
         height, gap = LANES[len(pins)]
@@ -469,9 +506,17 @@ class Timeline:
     def _make(self, view, stamps, height, row):
         colors, left, width = self.ui.colors, self.left, self.width
         if stamps.kind == "samples":
-            inks, half = self._inks(colors.stack, 0.5), min(5, height) / 2
-            for first, stop in runs(stamps.spans, self.start, self.start + self.length, width):
-                yield left + first, left + max(stop, first + 1.5), half, *inks
+            inks = self._inks(colors.stack, 0.5)
+            rates = stamps.rates(width)
+            few = stamps.few(self._columns, room=2)
+            # A thin line for the epochs and a mark for each sample while there is room. Where
+            # they crowd, height is the sampling rate.
+            halves = np.where(rates > 0, 0.5 if few else np.rint(height * _tall(rates)) / 2, 0)
+            for x0, x1, half in _steps(halves):
+                yield left + x0, left + max(x1, x0 + 1.5), half, *inks
+            for t in stamps.times() if few else ():
+                x = math.floor(self._x(t))
+                yield x, x + 1, min(height, 10) / 2, *inks
         elif stamps.kind == "intervals":
             bounds, positions = stamps.interval_blocks(width)
             table, inks = view.primary.paint.table, {}
@@ -507,11 +552,9 @@ class Timeline:
         counts, top = stamps.columns(count, row)
         # In half pixels, so that columns of about the same height are one rectangle.
         halves = np.where(counts, np.maximum(1, np.rint(counts / top * height) / 2), 0)
-        first = np.flatnonzero(np.diff(halves, prepend=-1))
-        edges = self.left + np.append(first, count) * self.width / count
-        for x0, x1, half in zip(edges.tolist(), edges[1:].tolist(), halves[first].tolist()):
-            if half:
-                yield x0, x1, half, *inks
+        size = self.width / count
+        for first, stop, half in _steps(halves):
+            yield self.left + first * size, self.left + stop * size, half, *inks
 
     def _words(self, spot):
         """What the pointer is on, in a few words, or None if there is nothing to say."""
@@ -543,7 +586,9 @@ class Timeline:
             return f"{unit}{rate} spikes/s"
         if name in self.viewer.cameras:
             return f"frame {grouped(view.video.index_at(t))}"
-        return None
+        rate = stamps.rates(self.width)[min(self.width - 1, int(self._x(t) - self.left + 1e-4))]
+        # A sample that is alone in its epoch has none.
+        return f"{grouped(float(f'{rate:.3g}'))} Hz" if rate * self.length > 1.01 else None
 
     def _written(self, spot):
         digits = decimals(self.length / 2000) + 2 * spot.exact
@@ -609,7 +654,9 @@ class Timeline:
         ink = colors.text
         if ui.steps.stops:
             clicked, hot = w.target("", "stepped", 62, y, size)
-            imgui.set_item_tooltip("What the arrows step through (Tab)")
+            imgui.set_item_tooltip(
+                "What the arrows step through. Click for the next view (Tab)"
+            )
             if clicked:
                 act["cycle"](1)
             ink = colors.bright if hot else ink

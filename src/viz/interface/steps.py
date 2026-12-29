@@ -47,51 +47,47 @@ class Steps:
 
     @property
     def stops(self):
-        """All views that the arrows can step through, in the order of the session rows."""
-        return [view for view in self.viewer.views.values() if self._stops_at(view)]
+        """All views in the order of the layout, then hidden ones with something to step to.
 
-    def _stops_at(self, view):
-        viewer = self.viewer
-        if view in viewer.probe_views:
-            return False
-        if view not in viewer.panels:
-            return view.visible
-        track = view.track
-        if track.is_group:
-            return view.visible and len(view.order) > 0
-        timed = track.kind in ("events", "intervals") and track.has_visible_intervals
-        return timed and viewer._in_sight(view)
+        Those are events and intervals on top of another view, behind it or in a pinned row.
+        """
+        viewer, views = self.viewer, self.viewer.views
+        shown = [views[name] for name in viewer.layout.shown]
+        return shown + [q for q in viewer.panels if q not in shown and self._stops_at(q)]
+
+    def _stops_at(self, panel):
+        track = panel.track
+        timed = track.kind in ("events", "intervals") and not track.is_group
+        return timed and track.has_visible_intervals and self.viewer._in_sight(panel)
 
     def leave(self, view):
         """Keep what is selected in a view that loses the selection, for `cycle`."""
         self._rows[view.name] = view.picked
 
     def cycle(self, forward):
-        """Give the arrows the next of these views, or the time after the last one.
+        """Go to the next of these views, which the keys and an open inspector then act on.
 
-        A group starts with the unit that was selected there before, else with the top one.
+        A view that fills the window makes room for it. A group starts with the unit that was
+        selected there before, else with the top one.
         """
         viewer = self.viewer
-        stops = [None, *self.stops]
-        here = stops.index(self.target) if self.target in stops else 0
-        view = stops[(here + (1 if forward else -1)) % len(stops)]
-        if view is None:
-            self.release()
-            return
+        stops, here = self.stops, viewer.focused
+        step = 1 if forward else -1
+        # Without a view to go on from, begin at the first or at the last one.
+        at = stops.index(here) if here in stops else -1 if forward else 0
+        view = stops[(at + step) % len(stops)]
         viewer._select()
+        if viewer.maximized and viewer._shown(view):
+            viewer.maximize(view.name)
         viewer.controls.focus(view)
-        if view in viewer.panels and view.has_rows:
+        if view in viewer.panels and view.track.is_group and len(view.order):
             row = self._rows.get(view.name)
             viewer._select(view, row if row in view.order else int(view.order[0]))
-        viewer.controls.tell(f"The arrows step through {view.name}")
 
     def release(self):
         """Let go of what is selected and give the arrows back to the time."""
-        held = self.target is not None
         self.viewer._select()
         self.free = True
-        if held:
-            self.viewer.controls.tell("The arrows step through time")
 
     def step(self, forward):
         """Go to the next or the previous one. The selection and a loop around it go along."""
@@ -106,14 +102,33 @@ class Steps:
             viewer._step_unit(view, forward)
         else:
             t = view.track.neighbor(viewer.time, forward)
-            if t is None:
-                return
-            picked = viewer._picked_interval
-            looped = picked is not None and picked == viewer.loop
-            viewer.seek(t)
-            viewer._select(view, view.track.position_at(t))
-            if looped:
-                viewer.loop = viewer._picked_interval
+            if t is not None:
+                self._take(view, view.track.position_at(t), viewer.seek, t)
+
+    def bound(self, forward):
+        """Go to the next start or end in the focused view, or to the one before.
+
+        Those are of its intervals, or of the epochs that its samples or events were recorded in.
+        """
+        viewer, view = self.viewer, self.viewer.focused
+        found = viewer.controls.timeline.stamps[view.name].edge(viewer.time, forward)
+        if found is None:
+            return
+        t, position = found
+        if position is None:
+            viewer.jump(t)
+        else:
+            self._take(view, position, viewer.jump, t)
+
+    def _take(self, view, position, go, t):
+        """Go to a time and select what is there. A loop around the last interval comes along."""
+        viewer = self.viewer
+        picked = viewer._picked_interval
+        looped = picked is not None and picked == viewer.loop
+        go(t)
+        viewer._select(view, position)
+        if looped:
+            viewer.loop = viewer._picked_interval
 
     def slide(self, share):
         """Move the cursor and the window on by a share of the window, wherever the cursor is."""

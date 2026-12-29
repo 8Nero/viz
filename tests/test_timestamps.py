@@ -235,3 +235,42 @@ def test_pointing_at_many_filtered_intervals_does_not_filter_them_again():
     for t in range(100):
         states.nearest(t, 5)
     assert perf_counter() - begin < 0.05  # 0.3 ms here, and 100 ms if it filters each time
+
+
+def test_the_rate_of_samples_holds_still_in_narrow_columns_and_changes_with_theirs():
+    fast, slow = np.arange(0, 40, 1 / 30), np.arange(60, 100.1, 0.2)
+    data = nap.Tsd(np.r_[fast, slow], np.zeros(len(fast) + len(slow)))
+    epochs = nap.IntervalSet([0, 60], [40, 100])
+    samples = stamps(data.restrict(epochs), 0, 100)
+    rates = samples.rates(
+        1000
+    )  # columns of 0.1 s hold 3 samples, or every second one holds one
+    np.testing.assert_allclose(rates[:395], 30, rtol=1e-6)
+    np.testing.assert_allclose(rates[605:995], 5, rtol=1e-6)
+    assert not rates[402:598].any()  # and the gap makes nothing slower at its sides
+    assert rates[395:400].min() > 29 and rates[600:605].min() > 4.9
+
+
+def test_samples_without_a_step_have_a_low_rate_but_still_show():
+    for t in [5.0], [5.0, 5.0], [2.0, 5.0]:
+        rates = stamps(nap.Tsd(t, np.zeros(len(t))), 0, 10).rates(100)
+        assert np.isfinite(rates).all() and 0 < rates.max() < 1
+
+
+def test_the_edges_are_those_of_epochs_or_of_the_intervals_on_show():
+    support = nap.IntervalSet([0, 6], [4, 10])
+    samples = stamps(nap.Tsd(np.arange(11.0), np.zeros(11), time_support=support), 0, 10)
+    assert [samples.edge(t, True) for t in (0, 3.9, 4, 10)] == [
+        (4, None),
+        (4, None),
+        (6, None),
+        None,
+    ]
+    assert [samples.edge(t, False) for t in (10, 6, 0)] == [(6, None), (4, None), None]
+    track = Track("laps", nap.IntervalSet([1, 3, 8], [3, 5, 9], metadata={"side": [*"LRL"]}))
+    laps = Timestamps(track, 0, 10)
+    # Where two laps meet, the later one begins.
+    assert [laps.edge(t, True) for t in (0, 1, 3, 5)] == [(1, 0), (3, 1), (5, 1), (8, 2)]
+    assert [laps.edge(t, False) for t in (8, 5, 3)] == [(5, 1), (3, 1), (1, 0)]
+    track.show_lengths((1.5, np.inf))
+    assert laps.edge(5, True) is None
