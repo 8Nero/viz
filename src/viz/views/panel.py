@@ -11,7 +11,15 @@ from ..style.coloring import AUTOMATIC, EACH, ONE, VALUE, Paint, ValueColors, ch
 from ..style.scales import TURNS, TraceScale, column_axis, field_axis, increasing, within
 from ..style.theme import u32, veil
 from .base import GRACE, Hover, View
-from .layers import AreaLayer, BandLayer, EventLayer, HeatmapLayer, TintLayer, TraceLayer
+from .layers import (
+    AreaLayer,
+    BandLayer,
+    EventLayer,
+    Glow,
+    HeatmapLayer,
+    TintLayer,
+    TraceLayer,
+)
 from .rows import arrange, arrange_units
 from .state_space import StateSpace
 from .state_space_3d import StateSpace3D
@@ -45,6 +53,7 @@ class Panel(View):
         self.shade_kind = None, None  # the `value_kind` of the trace that colors a path
         self.layers = {}
         self.tints = {}  # intervals of other views, behind the data
+        self.glow = Glow(self)  # and the selected one
         self.shades = False  # whether these intervals tint the other time views
         self.state = None  # the path, while the view shows one in place of its layers
         self.path_options = {}  # of the last path
@@ -921,10 +930,10 @@ class Panel(View):
         single = self.has_trace and len(self.labels) == 1
         if self.axis is not None and guided or single and pointed:
             overlays.value_axis(draw, self)
-            if self.track.is_group:
-                overlays.row_names(draw, self, hover and hover.row)
-        elif self.has_rows and not self.areas and guided:
+        elif self.axis is None and self.has_rows and not self.areas and guided:
             overlays.row_names(draw, self, hover and hover.row)
+        if self.axis is not None and self.track.is_group and hover is not None:
+            overlays.row_names(draw, self, hover.row)  # only the pointed unit, by its value
         if self.picked_row is not None and not self.areas:
             overlays.selected_row(draw, self)
         if guides != "axes" and self.has_trace:

@@ -320,7 +320,8 @@ def test_a_selected_interval_has_edges_only_while_it_is_in_sight(widgets):
         for shown in False, True:
             (v.show if shown else v.hide)("laps")
             assert (v._picked_interval is not None) == shown
-            assert any(u32(v.palette.bright, 0.35) in args for _, args in overlaid(v)) == shown
+            edge = u32(v.views["laps"].primary.ink(1)[0], 0.8)
+            assert any(edge in args for _, args in overlaid(v)) == shown
         assert tuple(v._picked_interval) == (5, 7)
 
 

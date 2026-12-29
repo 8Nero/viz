@@ -458,6 +458,53 @@ def test_a_selected_interval_stands_out_in_the_tint_of_every_view():
         assert light()[:2] == [gap, first] and light()[2] > second
 
 
+def test_the_selected_interval_has_its_own_faint_color_in_every_other_time_plot():
+    """Also one of a set that does not shade the others, and one without a view."""
+    t = np.arange(0, 100, 0.1)
+    objects = {
+        "speed": nap.Tsd(t, np.zeros(len(t))),
+        "laps": nap.IntervalSet([1, 60], [4, 90]),
+        "side": nap.IntervalSet([2, 6], [4, 9], metadata={"label": ["left", "right"]}),
+    }
+    with open_viewer(objects, center=5, span=10) as v:
+        v.shade("laps", False)
+        speed, side = v.views["speed"], v.views["side"]
+
+        def ground(time, name="speed"):
+            draw(v)
+            x, y = map(round, place(v, name, time, 0.25))
+            return np.asarray(v.figure.canvas.draw())[y, x, :3].astype(float)
+
+        plain = ground(8)
+        for i, inside, outside in (0, 3, 8), (1, 8, 3):
+            v._select(side, i)
+            ink = 255 * side.primary.ink(i)[0, :3]
+            tone = (ground(inside) - plain) / (ink - plain)
+            assert 0.08 < tone.mean() < 0.22 and np.ptp(tone) < 0.08  # the band has 0.36
+            assert ground(outside).tolist() == plain.tolist()
+        assert abs(ground(8, "laps") - ground(8)).max() <= 1  # also between other intervals
+
+        shaded = ground(8)
+        v.pin("side")
+        v.hide("side")
+        assert ground(8).tolist() == shaded.tolist()
+        v.show("side")
+        v.set_color("side", "#ff0000")
+        red = ground(8) - plain
+        assert red[0] > 5 and abs(red[1:]).max() < red[0] / 2
+        v.center = 9  # the light goes along with the data
+        assert (ground(8) - plain)[0] > 5 and ground(5).tolist() == plain.tolist()
+
+        v.add_layer("speed", source="side")  # its band is there now
+        draw(v)
+        assert not speed.glow.graphic.visible
+        v.remove_layer("speed", "side")
+        draw(v)
+        assert speed.glow.graphic.visible
+        v._select()
+        assert ground(8).tolist() == plain.tolist()
+
+
 def test_the_tint_is_as_light_with_many_labels_as_with_one():
     start = np.arange(0, 3600, 0.5)
     objects = {"speed": nap.Tsd([0, 3600], [0, 0])}

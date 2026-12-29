@@ -77,6 +77,17 @@ KEYS = [
         both=("Step back by a whole window", "Step on by a whole window"),
     ),
     Shortcut(
+        "Shift+Tab  Tab",
+        "cycle",
+        "Let the arrows step through another view, or through time",
+        ["Shift+Tab", "Tab"],
+        lambda viewer: bool(viewer.controls.steps.stops),
+        (
+            "Let the arrows step through the view before",
+            "Let the arrows step through the next view",
+        ),
+    ),
+    Shortcut(
         "↑  ↓",
         "choose",
         "Select another row of the view clicked last",
@@ -303,6 +314,9 @@ class Controls(ImguiWindow):
     def _page(self, sign):
         self.steps.slide(sign)
 
+    def _cycle(self, sign):
+        self.steps.cycle(sign > 0)
+
     def _choose(self, sign):
         self.steps.choose(sign > 0)
 
@@ -377,11 +391,13 @@ class Controls(ImguiWindow):
             return
         selected = viewer.selected is not None and viewer._in_sight(viewer.selected)
         if selected or viewer.range is not None:
-            viewer._select()
+            self.steps.release()
         elif viewer.maximized:
             viewer.maximize()
         elif self.inspector.view is not None:
             self.inspector.close()
+        elif self.steps.target is not None:
+            self.steps.release()
         elif self.timeline.open:
             self.timeline.toggle()
 
@@ -733,10 +749,12 @@ class Controls(ImguiWindow):
                 viewer.guides,
                 here,
             )
+        epoch, chosen = viewer._picked_interval, viewer.selected
         time_marks(
             panels,
             window,
-            viewer._picked_interval,
+            epoch,
+            epoch and chosen.primary.ink(chosen.picked)[0],
             viewer.range,
             self.pointer,
             hovered,
@@ -906,6 +924,7 @@ class Controls(ImguiWindow):
     def focus(self, view):
         """Let the keys act on a view, and an open inspector tell about it if it can."""
         self.viewer._focused = view
+        self.steps.free = False
         if self.inspector.view is not None and self.viewer._has_plot(view):
             self.inspector.open(view)
 

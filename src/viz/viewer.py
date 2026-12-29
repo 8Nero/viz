@@ -1538,6 +1538,22 @@ class Viewer:
             panel.fit_rows()
             if panel.interval_layers:
                 panel.resize_bands()
+        self._light_selection()
+
+    def _light_selection(self):
+        """Shade the selected interval in its color in every time plot that has no band of it."""
+        view, picked, loaded = self.selected, self._picked_interval, self.loader.loaded
+        for panel in self.panels:
+            if (
+                picked
+                and loaded
+                and panel in self.time_panels
+                and view.name not in panel.layers
+            ):
+                start, end = (t - loaded.center for t in picked)
+                panel.glow.show(start, end, view.primary.ink(view.picked))
+            else:
+                panel.glow.hide()
 
     def _link_selection(self):
         """Select the contact of a selected row too, and the first row on it in each other view."""

@@ -664,6 +664,8 @@ def test_shortcuts_wait_while_a_field_or_a_list_has_the_keyboard(widgets):
             is_open = imgui.is_popup_open("", imgui.PopupFlags_.any_popup)
             assert is_open or imgui.get_io().want_text_input
             for event in (event for shortcut in KEYS for event in shortcut.events):
+                if event.endswith("Tab"):
+                    continue  # it leaves a field, see test_steps.py
                 *held, key = [event] if len(event) == 1 else event.split("+")
                 strike(v, key, *(key if len(key) == 1 else ()), modifiers=tuple(held))
                 assert state() == before, event

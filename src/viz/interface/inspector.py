@@ -114,6 +114,8 @@ class Inspector(ImguiWindow):
             self.ui.tell_hidden()
 
     def open(self, view):
+        if view is not self.viewer._focused:
+            self.ui.steps.free = False
         self.view = self.viewer._focused = view
         self.fit_size()
 

@@ -9,7 +9,7 @@ from ..data.reductions import stack
 from ..style.coloring import VALUE, ValueColors
 from ..style.overlays import draw_rule
 from ..style.scales import TURNS, TraceScale
-from ..style.theme import blend, mesh_colors, rgba, u32
+from ..style.theme import blend, light_share, mesh_colors, rgba, u32
 from ..style.widgets import FONT_SIZE, text_width, typeset
 
 COVER = -1, 2  # beyond the rows on both sides, over the whole height of any view
@@ -717,6 +717,11 @@ class BandLayer(Layer):
             table = paint.swatches[: min(3, max(1, len(paint.swatches) - 1))]
         return table if self.strip else blend(table, self.panel.colors, self.panel.colors.fill)
 
+    def ink(self, position):
+        """The color of one interval at full strength, as a table of one row."""
+        color = self.paint.color
+        return self.paint.table[position][None] if color is None else rgba([color])
+
     def edges(self, code):
         """Fractional bounds from the panel top for both drawing and hit testing."""
         lane = self.first_lane
@@ -843,29 +848,53 @@ class BandLayer(Layer):
 class TintLayer(Layer):
     """Intervals that have a view of their own as a faint light behind the data of another."""
 
-    fades = True  # the selected one stands out
-
     def _new_paint(self):
         """Which label an interval has is told in its own view."""
 
     def plot(self):
-        colors, picked = self.panel.colors, self.owner.picked
+        colors = self.panel.colors
         # The light of two labels must not add up where they share a pixel. Starts and ends are
         # sorted on their own, and a stretch is over once as many have ended as have started.
         start, end = np.sort(self.data.painted(self.track.visible)[0], axis=0).T
         first, last = np.ones((2, len(start)), dtype=bool)
         first[1:] = last[:-1] = start[1:] > end[:-1]
         bounds = np.stack((start[first], end[last]), axis=1)
-        opacity = np.full(len(bounds), colors.tint)
-        if picked is not None and self.track.interval_visible(picked):
-            i = picked - self.data.first
-            if 0 <= i < len(self.data.bounds):
-                bounds = np.vstack((bounds, self.data.bounds[i]))
-                opacity = np.append(opacity, 2 * colors.tint)
         corners = _boxes(bounds, max(1, len(self.panel.labels)), COVER)
         table = mesh_colors(np.repeat(rgba([colors.bright]), len(bounds), axis=0))
-        table[:, 3] = opacity
+        table[:, 3] = colors.tint
         self.graphic = _quads(self.panel.subplot, self.graphic, corners, table)
         if self.graphic is not None:
             self.graphic.world_object.render_order = -2
             self.graphic.world_object.material.depth_test = False
+
+
+class Glow:
+    """The selected interval in its color behind the data of another view.
+
+    It needs no read, so it works for every set, also for one without a view.
+    """
+
+    def __init__(self, panel):
+        self.panel = panel
+        self.graphic = None
+        self._drawn = None
+
+    def show(self, start, end, ink):
+        """Lie between two times in seconds from the middle of the loaded window."""
+        panel, colors = self.panel, self.panel.colors
+        rows = max(1, len(panel.labels))
+        drawn = start, end, ink.tobytes(), rows, colors
+        if drawn == self._drawn:
+            return
+        self._drawn = drawn
+        table = mesh_colors(ink)
+        table[:, 3] = light_share(colors, ink[0], colors.glow)
+        corners = _boxes(np.array([[start, end]]), rows, COVER)
+        self.graphic = _quads(panel.subplot, self.graphic, corners, table)
+        self.graphic.world_object.render_order = -1.5  # over the tints and behind bands
+        self.graphic.world_object.material.depth_test = False
+
+    def hide(self):
+        if self._drawn is not None:
+            self._drawn = None
+            self.graphic.visible = False

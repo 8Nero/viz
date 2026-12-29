@@ -152,7 +152,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 
 **Ruler.** Drag it to move the cursor in a window that holds still. Click the yellow time to type an exact one, then press Enter. If the cursor is out of view, its time waits at that edge with an arrow, and a click goes there.
 
-**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, the [session](#the-session), the playback speed, an arrow for the session rows and [Find](#find).
+**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, which a click changes like **Tab**, the [session](#the-session), the playback speed, an arrow for the session rows and [Find](#find).
 
 - **Session.** The box is the window. Drag it to move the window together with the cursor. A click goes to that time, or to the event or interval of a pinned row under the pointer.
 - **Speed.** Each click takes the next one of 0.25×, 0.5×, 1×, 2× and 4×.
@@ -165,6 +165,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | Space | Play or pause |
 | ← → | Previous or next spike, event, interval or frame |
 | Shift ← → | Step a whole window |
+| Tab, Shift Tab | Let **←** and **→** step through the next view or the one before, or through time |
 | ↑ ↓ | Select another row of the view clicked last |
 | − + | Zoom time out or in |
 | [ ] | Slower or faster playback, from 0.25× to 4× |
@@ -177,11 +178,11 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | Backspace | Go back to the view before the last jump. After **R** this brings back the window and the loop, but not the ranges |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
 | / or Cmd K | [Find](#find) anything, or see all keys. **?** works too |
-| Esc | Close or let go, one thing at a time: a list or menu, a drag, the selection or the measured time, a view that fills the window, the inspector and the session rows |
+| Esc | Close or let go, one thing at a time: a list or menu, a drag, the selection or the measured time, a view that fills the window, the inspector, the view that the arrows step through and the session rows. Letting go of a selection also gives the arrows back to time |
 
 Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever its layout. Hold an arrow, `+` or `-` to repeat it. In an open menu or list the arrows and Enter move and choose.
 
-**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. The selection goes along, and so does a loop around a selected interval.
+**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all that they can step through, in the order of the [session rows](#the-session), and then to time. A group begins with the unit that was selected there last, else with its top one. **Esc** goes straight back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
 
 **Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, a reset, a typed time, a framed interval, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
 
@@ -305,7 +306,7 @@ The view under the pointer always shows its row names and scale. Guides keep the
 
 - **None** is the Python default.
 - **Scale bars** give traces with a shared range an amplitude bar, rows on a scale their ticks and a path in 3D the names of its axes. The [examples](examples.md) start in this mode.
-- **Boxed axes** frame each time plot and path. A single trace has numeric ticks, a stack has the ID of each channel, and the ticks of a path follow its zoom. In 3D they stand along the edges of its box, each at a line of a grid on the walls.
+- **Boxed axes** frame each time plot and path. Values, such as those of a single trace or of rows on a scale, have ticks at the right edge, as with scale bars. A stack has the ID of each channel at the left edge. The ticks of a path follow its zoom. In 3D they stand along the edges of its box, each at a line of a grid on the walls.
 
 Type `guides` in [Find](#find) to switch them. In Python, pass `guides="axes"` to `viz.show` or set `viewer.guides` to `"none"`, `"bars"` or `"axes"`.
 
@@ -344,7 +345,7 @@ The two lines keep their own sample times and share one value scale. The gap com
 | `viewer.remove_layer("raw", "filtered")` | Remove this placement. The source stays available. |
 | `viewer.select_interval("raw", "trials")` | Choose the interval set that **L** loops over this view. |
 
-The first interval set also shades the other time plots faintly behind their data, as long as its own view has a place. **Shade the other views** in the inspector of a set, or `viewer.shade(name, False)`, switches this for any set.
+The first interval set also shades the other time plots faintly behind their data, as long as its own view has a place. **Shade the other views** in the inspector of a set, or `viewer.shade(name, False)`, switches this for any set. A selected interval of any set shades every other time plot in its own color, fainter than its band. Over an image only its two edges show.
 
 ## Shared probes
 

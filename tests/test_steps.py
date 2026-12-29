@@ -69,6 +69,73 @@ def test_the_arrows_step_through_what_was_clicked_last(session):
     assert v.controls.steps.target is None
 
 
+def test_tab_gives_the_arrows_each_view_in_turn_and_esc_gives_them_back_to_the_time(session):
+    v, steps = session, session.controls.steps
+    names = []
+    for _ in range(5):
+        step(v, "Tab")
+        names.append(steps.label.split()[0])
+    assert names == ["frame", "unit", "licks", "laps", "2"]
+    assert v.views["units"].picked is None and steps.target is None
+
+    assert (
+        step(v, "Tab", "Tab", "ArrowDown", "ArrowLeft") == [5, 5, 5, 2]
+        and steps.label == "unit 5"
+    )
+    assert step(v, "Tab", "ArrowRight") == [2, 2.5] and steps.label == "licks 1"
+    step(v, "Shift+Tab")
+    assert steps.label == "unit 5"  # the one that was left
+    assert step(v, "Escape", "ArrowRight") == [2.5, 4.5]
+    assert v.selected is None and steps.label == "2 s"
+
+    # Esc also ends the steps of a view without a selection. A click brings them back.
+    v.seek(5, 8)
+    draw(v)
+    click(v, (place(v, "laps", 3.5),) * 2)
+    assert v.selected is None and steps.label == "laps"
+    step(v, "Escape")
+    assert steps.label == "2 s"
+    click(v, (place(v, "laps", 3.5),) * 2)
+    assert steps.label == "laps"
+
+    v.range = 1, 2
+    step(v, "Tab")
+    assert v.range is None and steps.label.startswith("frame")
+
+
+def test_tab_skips_what_has_nothing_to_step_through_and_stays_in_a_field(session, widgets):
+    v, steps = session, session.controls.steps
+    v.pin("licks")
+    v.show_lengths("laps", shortest=60)
+    for name in "units", "licks", "camera":
+        v.hide(name)
+    draw(v)
+    assert [view.name for view in steps.stops] == ["licks"]  # its row is in the bar
+    v.pin()
+    draw(v)
+    assert not steps.stops
+    step(v, "Tab")
+    assert steps.label == "2 s"
+
+    v.show("licks")
+    draw(v)
+    click(v, next(place for name, place in widgets.items() if name.startswith("ruler")))
+    for _ in range(2):
+        draw(v)
+    assert v.controls._typing
+    step(v, "Tab")
+    assert steps.label == "2 s"
+
+
+def test_a_click_on_what_the_arrows_step_through_takes_the_next_one(session, widgets):
+    v = session
+    draw(v)
+    for label in "frame", "unit 3", "licks":
+        click(v, widgets["stepped"])
+        draw(v)
+        assert v.controls.steps.label.startswith(label)
+
+
 def test_a_step_through_time_goes_on_from_a_window_that_has_left_the_cursor(session):
     v = session
     v.span = 2

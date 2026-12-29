@@ -10,6 +10,8 @@ class Steps:
 
     def __init__(self, viewer):
         self.viewer = viewer
+        self.free = False  # whether the arrows move through time until the next click or Tab
+        self._rows = {}  # the unit that was left last in each group
 
     @property
     def target(self):
@@ -21,8 +23,8 @@ class Steps:
         if viewer.range is not None:
             return None
         if view is None or not viewer._in_sight(view):
-            view = viewer.focused
-        if view in viewer.probe_views:
+            view = None if self.free else viewer.focused
+        if view is None or view in viewer.probe_views:
             return None
         if view not in viewer.panels:
             return view
@@ -42,6 +44,52 @@ class Steps:
             return "frame" if index is None else f"frame {grouped(index)}"
         name = "unit" if view.has_rows else view.name
         return name if view.told is None else f"{name} {view.row_name(view.told)}"
+
+    @property
+    def stops(self):
+        """All views that the arrows can step through, in the order of the session rows."""
+        return [view for view in self.viewer.views.values() if self._stops_at(view)]
+
+    def _stops_at(self, view):
+        viewer = self.viewer
+        if view in viewer.probe_views:
+            return False
+        if view not in viewer.panels:
+            return view.visible
+        track = view.track
+        if track.is_group:
+            return view.visible and len(view.order) > 0
+        timed = track.kind in ("events", "intervals") and track.has_visible_intervals
+        return timed and viewer._in_sight(view)
+
+    def cycle(self, forward):
+        """Give the arrows the next of these views, or the time after the last one.
+
+        A group starts with the unit that was selected there before, else with the top one.
+        """
+        viewer, last = self.viewer, self.viewer.selected
+        stops = [None, *self.stops]
+        here = stops.index(self.target) if self.target in stops else 0
+        view = stops[(here + (1 if forward else -1)) % len(stops)]
+        if last in viewer.panels and last.track.is_group:
+            self._rows[last.name] = last.picked
+        if view is None:
+            self.release()
+            return
+        viewer._select()
+        viewer.controls.focus(view)
+        if view in viewer.panels and view.has_rows:
+            row = self._rows.get(view.name)
+            viewer._select(view, row if row in view.order else int(view.order[0]))
+        viewer.controls.tell(f"The arrows step through {view.name}")
+
+    def release(self):
+        """Let go of what is selected and give the arrows back to the time."""
+        held = self.target is not None
+        self.viewer._select()
+        self.free = True
+        if held:
+            self.viewer.controls.tell("The arrows step through time")
 
     def step(self, forward):
         """Go to the next or the previous one. The selection and a loop around it go along."""

@@ -31,6 +31,7 @@ class Palette:
     more: str  # the map for more labels than that
     fill: float  # share of a band's color that is left behind the data
     tint: float  # opacity of intervals behind the data of other views, in linear light
+    glow: float  # share of its color that a selected interval has there
 
 
 PALETTES = {
@@ -64,6 +65,7 @@ PALETTES = {
         more="ibm:ibm_dark",
         fill=0.36,
         tint=0.0034,
+        glow=0.14,
     ),
     "light": Palette(
         surface="#ffffff",
@@ -95,6 +97,7 @@ PALETTES = {
         more="ibm:ibm_light",
         fill=0.26,
         tint=0.072,
+        glow=0.13,
     ),
 }
 
@@ -169,6 +172,13 @@ def veil(palette, share):
 
     ImGui mixes light and not numbers, in which the same share is far stronger on a dark one.
     """
-    colors = palette.surface, palette.bright, mix(palette.surface, palette.bright, share)
-    ground, bright, seen = (linear_rgb(_row(color)[:3]).sum() for color in colors)
-    return u32(palette.bright, float((seen - ground) / (bright - ground)))
+    return u32(palette.bright, light_share(palette, palette.bright, share))
+
+
+def light_share(palette, color, share):
+    """The opacity in linear light at which this share of a color seems to lie on the background."""
+    colors = palette.surface, color, mix(palette.surface, color, share)
+    ground, full, seen = (float(linear_rgb(_row(c)[:3]).sum()) for c in colors)
+    if abs(full - ground) < 1e-6:
+        return share  # as light as the background, so any opacity looks alike
+    return min(1.0, max(0.0, (seen - ground) / (full - ground)))

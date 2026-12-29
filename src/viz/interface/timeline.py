@@ -606,7 +606,14 @@ class Timeline:
         small = {"ink": colors.text, "size": 9, "width": 20}
         if w.icon(icons.ICON_FA_CHEVRON_LEFT, "Previous (←)", "previous", 50, y, **small):
             act["step"](-1)
-        w.text(62, y, label, colors.text)
+        ink = colors.text
+        if ui.steps.stops:
+            clicked, hot = w.target("", "stepped", 62, y, size)
+            imgui.set_item_tooltip("What the arrows step through (Tab)")
+            if clicked:
+                act["cycle"](1)
+            ink = colors.bright if hot else ink
+        w.text(62, y, label, ink)
         if w.icon(icons.ICON_FA_CHEVRON_RIGHT, "Next (→)", "next", 74 + size, y, **small):
             act["step"](1)
         if looping:

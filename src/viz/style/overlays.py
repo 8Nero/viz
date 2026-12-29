@@ -121,7 +121,11 @@ def value_axis(draw, panel):
 
 
 def box(draw, panel):
-    """Frame the existing plot and put inward ticks on its data axes. Time has the ruler."""
+    """Frame the existing plot and put inward ticks on its data axes. Time has the ruler.
+
+    Values over time stand at the right edge, where scale bars and pointing have them too, and
+    the names of rows at the left one.
+    """
     left, top, width, height = panel.subplot.viewport.rect
     if width < 8 or height < 8:
         return
@@ -142,29 +146,32 @@ def box(draw, panel):
             if height >= 48 and last < x - half and x + half < right - 4:
                 _tick_label(draw, colors, text, x, bottom - 15, 0.5)
                 last = x + half + 14
-    for y, label in _side_marks(panel):
+    marks, valued = _side_marks(panel)
+    side = 1 if valued and not path else 0
+    edge, inward = (right, -1) if side else (left, 1)
+    for y, label in marks:
         if not top + 3 <= y <= bottom - 3:
             continue
-        draw.add_line((left, y), (left + 6, y), ink)
+        draw.add_line((edge, y), (edge + 6 * inward, y), ink)
         if top + 33 < y < bottom - (32 if path else 10) and (
             imgui.calc_text_size(label).x < width / 4
         ):
-            _tick_label(draw, colors, label, left + 9, y)
+            _tick_label(draw, colors, label, edge + 9 * inward, y, side)
     draw.pop_clip_rect()
 
 
 def _side_marks(panel):
-    """Place on the canvas and label of the ticks at the left edge: values or names of rows."""
+    """Place on the canvas and label of each tick, and whether they tell values or name rows."""
     _, top, _, height = panel.subplot.viewport.rect
     bottom = top + height
     if panel.state is not None:
         low, high = panel.state.ranges[1]
         marks = ticks((low + high) / 2, high - low, height, 40)
-        return [(bottom - dy, label + panel.state.suffix) for dy, label in marks]
+        return [(bottom - dy, label + panel.state.suffix) for dy, label in marks], True
     if panel.axis is not None or panel.has_trace and len(panel.labels) == 1:
-        return _axis_marks(panel, f" {panel.value_unit}".rstrip())
+        return _axis_marks(panel, f" {panel.value_unit}".rstrip()), True
     if panel.areas:
-        return [(bottom - dy, label) for dy, label in ticks(0.5, 1.0, height, 40)]
+        return [(bottom - dy, label) for dy, label in ticks(0.5, 1.0, height, 40)], True
     if (
         panel.primary.enabled
         and (panel.has_trace or panel.heatmap or panel.track.kind == "events")
@@ -175,8 +182,8 @@ def _side_marks(panel):
         return [
             (top + panel.row_center(i) * height, panel.track.row_names[panel.order[i]])
             for i in range(0, len(panel.labels), every)
-        ]
-    return []
+        ], False
+    return [], False
 
 
 def _half(text):
@@ -419,9 +426,9 @@ def draw_rule(draw, top, bottom, x, color, width=1):
     draw.add_rect_filled((x, top), (x + width, bottom), color)
 
 
-def time_marks(panels, window, epoch, span, pointer, hovered, axes):
+def time_marks(panels, window, epoch, color, span, pointer, hovered, axes):
     """Align what belongs to a time across the visible time plots: the cursor, the pointer, the
-    selected `epoch` and the measured `span`.
+    ends of the selected `epoch` in the `color` of its band and the measured `span`.
 
     A cursor out of view leaves no mark.
     """
@@ -434,7 +441,12 @@ def time_marks(panels, window, epoch, span, pointer, hovered, axes):
         rule = partial(draw_rule, draw, top, top + height)
         # The selected interval has an outline in its own plot.
         edges = [] if epoch is None or panel.track.kind == "intervals" else epoch
-        marks = [(t, u32(colors.bright, 0.35)) for t in edges]
+        marks = [(t, u32(color, 0.8)) for t in edges]
+        if panel.primary.fills:  # no shade shows through, and the colors would hide the edges
+            marks = [(t, u32(color)) for t in edges]
+            for x in (math.floor(panel.x(t, window)) for t in edges):
+                if left <= x <= left + width:
+                    rule(x - 1, u32(colors.surface, 0.6), 3)
         marks += [(t, u32(colors.bright, 0.6)) for t in span or ()]
         if span is not None:
             low, high = (min(max(panel.x(t, window), left), left + width) for t in span)

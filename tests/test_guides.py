@@ -225,6 +225,38 @@ def test_isolating_one_channel_switches_to_numeric_y_ticks(labels):
         assert v.panels[0].subplot.viewport.rect == rect
 
 
+def test_values_stand_at_the_right_edge_and_names_at_the_left_in_every_mode(labels):
+    t = np.arange(0, 10, 0.1)
+    depth = [100, 300, 500, 700, 900]
+    units = nap.TsGroup({i: nap.Ts(t) for i in range(5)}, metadata={"depth": depth})
+    power = nap.TsdFrame(t, np.ones((len(t), 9)), columns=np.arange(10.0, 100, 10))
+    objects = {"speed": nap.Tsd(t, t), "units": units, "power": power}
+    with open_viewer(objects, center=5, span=8) as v:
+        v.sort_by("units", "depth", scale=True)
+        v.set_heatmap("power", scale=True)
+        width = v.views["units"].subplot.viewport.rect[2]
+
+        def ticks():
+            """The labels in the plots of the two scales, by the edge that they stand at."""
+            draw(v)
+            labels.clear()
+            v.figure.canvas.draw()
+            top = v.views["units"].subplot.viewport.rect[1]
+            below = [(text, x) for text, x, y in labels if y > top]
+            assert all(x < 20 or x > width - 20 for _, x in below)
+            return [{text for text, x in below if (x > width / 2) == right} for right in (0, 1)]
+
+        v.guides = "bars"
+        names, values = ticks()
+        assert not names and {"200", "800", "20", "80"} <= values
+        v.guides = "axes"
+        assert ticks() == [names, values]
+        point(v, *place(v, "units", 1, v.views["units"].row_center(1)))
+        assert ticks() == [{"3"}, values]  # the unit under the pointer
+        first = [x for _, x, y in labels if y < v.views["units"].subplot.viewport.rect[1]]
+        assert len(first) > 1 and min(first) > width - 20
+
+
 def test_the_name_of_a_view_fits_a_thin_row_and_appears_once(labels):
     data = {f"row {i}": nap.Ts(t=[0, 1, 2]) for i in range(10)}
     with open_viewer(data, center=1, span=2, guides="axes") as v:
