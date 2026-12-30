@@ -589,11 +589,11 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
         assert panel.order.tolist() == [7, 6, 4, 3, 1, 0]
         hover(v, widgets["placed0"])  # above the table
         refresh(v, widgets)
-        assert rows(widgets) == [7, 6, 4, 3, 1, 0, 2, 5]
+        assert rows(widgets) == [7, 6, 4, 3, 1, 0, 5, 2]  # in the order of the others
         assert {role for role in widgets if role[:3] == "eye"} == {"eye2", "eye5"}
         assert "6 of 8 units | 3 fields" in lines(v)
         eye(v, widgets, 2)
-        assert rows(widgets) == [7, 6, 4, 3, 1, 0, 2, 5]  # until the pointer leaves
+        assert rows(widgets) == [7, 6, 4, 3, 1, 0, 5, 2]  # until the pointer leaves
         _, y = middle(widgets["row2"])
         width, height = v.figure.canvas.get_logical_size()
         point(v, width - 60, height - 10)  # to the bar below
@@ -603,7 +603,7 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
         assert rows(widgets) == [7, 6, 4, 3, 2, 1, 0, 5]
         send(v, "pointer_leave")
         refresh(v, widgets)
-        assert rows(widgets) == [7, 6, 4, 3, 1, 0, 2, 5]
+        assert rows(widgets) == [7, 6, 4, 3, 1, 0, 5, 2]
         eye(v, widgets, 2)
         point(v, 300, y)  # to the plots
         refresh(v, widgets)
@@ -684,7 +684,7 @@ def test_hidden_bins_go_last_when_an_image_lies_on_a_scale(widgets):
         assert rows(widgets) == [1, 2, 3, 4, 5, 0]
 
 
-def test_alt_click_on_an_eye_leaves_one_row_that_cannot_be_hidden(widgets):
+def test_alt_click_on_an_eye_leaves_one_row_that_can_be_hidden_as_well(widgets):
     shares = nap.TsdFrame(t=[0, 1], d=[[0.2, 0.5, 0.3]] * 2, columns=["rest", "run", "groom"])
     objects = {"units": raster(3), "signal": frame("abc"), "image": frame("abc")}
     with open_viewer(objects | {"states": shares}, center=0.5, span=1) as v:
@@ -694,12 +694,68 @@ def test_alt_click_on_an_eye_leaves_one_row_that_cannot_be_hidden(widgets):
             eye(v, widgets, 1, "Alt")
             assert panel.columns == (1,)
             eye(v, widgets, 1)
-            assert panel.columns == (1,) and rows(widgets) == [0, 1, 2]
+            assert panel.columns == () and rows(widgets) == [0, 1, 2]
+            eye(v, widgets, 1)
             eye(v, widgets, 2)
             assert panel.columns == (1, 2)
             for left in (2,), (0, 1, 2):
                 eye(v, widgets, 2, "Alt")
                 assert panel.columns == left
+
+
+@pytest.mark.parametrize("look", ["traces", "image", "areas", "raster"])
+def test_all_rows_can_be_hidden_and_come_back_one_by_one(widgets, look):
+    shares = nap.TsdFrame(t=np.arange(11) / 10, d=[[0.2, 0.5, 0.3]] * 11, columns=list("abc"))
+    data = {"traces": frame("abc"), "image": frame("abc"), "areas": shares, "raster": raster(3)}
+    with open_viewer({"signal": data[look], "other": frame("ab")}, center=0.5, span=1) as v:
+        panel = v.views["signal"]
+        if look == "image":
+            v.set_heatmap("signal")
+        inspect(v, widgets, "signal")
+        assert "none" in widgets and "every" not in widgets
+        menu(v, widgets, "none")
+        assert panel.columns == () and rows(widgets) == [0, 1, 2]
+        assert "none" not in widgets and "every" in widgets and panel.visible
+        count = f"0 of 3 {panel.noun}s"
+        assert any(line.startswith(count) for line in lines(v))
+        v.seek(0.2)
+        draw(v)
+        assert not panel.readers()  # nothing to draw is nothing to read
+        eye(v, widgets, 2)
+        assert panel.columns == (2,) and {"none", "every"} <= set(widgets)
+        v.set_columns("signal", [])
+        assert panel.columns == ()
+        if look in ("traces", "areas"):  # another look finds none as well
+            v.set_heatmap("signal")
+            draw(v)
+            v.set_traces("signal")
+            draw(v)
+            assert panel.columns == ()
+        refresh(v, widgets)
+        menu(v, widgets, "every")
+        assert panel.columns == (0, 1, 2) and "every" not in widgets
+
+
+def test_shift_click_on_an_eye_goes_on_from_the_last_one(widgets):
+    with open_viewer({"units": raster(16)}, center=1, span=2) as v:
+        panel = v.panels[0]
+        inspect(v, widgets, "units")
+        menu(v, widgets, "depth", "none")
+        assert rows(widgets)[:3] == [15, 14, 13]  # still sorted, though none is on show
+        eye(v, widgets, 14, "Shift")  # there is no last one
+        assert panel.columns == (14,)
+        eye(v, widgets, 10, "Shift")
+        assert panel.order.tolist() == [14, 13, 12, 11, 10]
+        eye(v, widgets, 12)
+        eye(v, widgets, 14, "Shift")  # up as well, and they become as this one does
+        assert panel.order.tolist() == [11, 10]
+        click(v, widgets["##rows"])
+        write(v, "1")
+        refresh(v, widgets)
+        found = rows(widgets)
+        eye(v, widgets, found[0])
+        eye(v, widgets, found[-1], "Shift")  # only what the search has found
+        assert set(panel.columns) == {10, 11, *found}
 
 
 @pytest.mark.parametrize("held", [(), ("Alt",)])

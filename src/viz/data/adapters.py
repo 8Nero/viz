@@ -644,14 +644,17 @@ class Track:
             raise ValueError(f"{name} has a time that is NaN or infinite. Leave it out first")
 
     def column_indices(self, labels):
-        """Resolve labels of columns or units before any sorting, selection or reduction."""
+        """Resolve labels of columns or units before any sorting, selection or reduction.
+
+        None stands for all of them, and an empty list for none.
+        """
         if not (self.is_frame or self.is_group):
             raise TypeError(f"{self.name} is not a TsdFrame or TsGroup")
         if labels is None:
             return tuple(range(len(self.labels)))
         indices = tuple(map(self.position, (labels,) if np.isscalar(labels) else labels))
-        if not indices or len(set(indices)) != len(indices):
-            raise ValueError(f"Choose at least one {self._noun}, and each of them once")
+        if len(set(indices)) != len(indices):
+            raise ValueError(f"Choose each {self._noun} once")
         return indices
 
     def position(self, label):

@@ -33,6 +33,8 @@ class Facts:
         self._typed = {}  # what was searched for in a table
         self._words = {}  # what a search looks through, and the fields that it comes from
         self._seen = {}  # the selection that a table has already scrolled to
+        self._last = None  # the view and the row of the last eye that was clicked
+        self._listed = ()  # source positions of the rows in the table, as they lie there
 
     def draw(self, view, x, y, width, bottom):
         """Fill the rest of the inspector and return where the content ends."""
@@ -117,12 +119,13 @@ class Facts:
         return self.view.has_rows and not self.view.heatmap
 
     def _title(self, y, i, chooser=False):
-        """The name of a row or the number of all, and the way to choose their fields."""
+        """The name of a row or the number of all, and the way to choose or hide them."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
         known, shown = self._known(), view.shown_fields
         w.line(self.x + 1, y, self.width - 1)
         y += 20
         some = i is None and view.shown_count < view.count
+        hides = i is None and view.count > 1 and self._hides() and view.shown_count > 0
         indent = 0
         if i is not None and self._tinted():
             indent = 18
@@ -146,12 +149,21 @@ class Facts:
             right = self._chooser(label, y)
         ink = colors.hint if i is None else colors.bright
         with w.font(bold=True, size=NAME):
-            title = fit(title, right - self.left - indent - (30 if some else 8))
+            title = fit(title, right - self.left - indent - 22 * (some + hides) - 8)
             w.text(self.left + indent, y, title, ink)
             at = self.left + text_width(title) + 14
         if some and w.icon(icons.ICON_FA_EYE, "Show all", "every", at, y, size=11, width=22):
             self._show_all()
+        at += 22 * some
+        if hides and w.icon(
+            icons.ICON_FA_EYE_SLASH, "Hide all", "none", at, y, size=11, width=22
+        ):
+            self._keep([])
         return y + 14
+
+    def _hides(self):
+        """Whether the rows of this view can be hidden one by one."""
+        return self.view.has_rows and self.view in self.viewer.panels
 
     def _fields(self, y, names):
         """These values of the selected row, one below the other."""
@@ -291,7 +303,9 @@ class Facts:
         """Source positions from top to bottom, hidden rows last and without hidden intervals."""
         view = self.view
         if self._shared():
-            hidden = [i for i in range(view.count) if not view.shows(i)]
+            hidden = tuple(i for i in range(view.count) if not view.shows(i))
+            if hidden:
+                hidden = view.track.row_order(view.sort_field, view.down, hidden)
             return np.concatenate((view.order, hidden)).astype(np.intp)
         by, down = self._sorting()
         shown = None  # the columns in the plot or a mask of its intervals. None for all
@@ -330,6 +344,7 @@ class Facts:
             if self._typed[view.name] != typed:
                 reveal = 0
             y, height = y + 28, max(height - 28, HEAD + FEWEST * ROW)
+        self._listed = order
         self._header(columns, y + 12)
         w.line(self.x + 1, y + 26, self.width - 1)
         # Follow a selection that was made elsewhere, once.
@@ -516,11 +531,11 @@ class Facts:
                 w.rect(self.x + 1, y - ROW / 2, 3, ROW, colors.bright, 0)
             draw.pop_clip_rect()
         # The parts of a row that do something else come first, so that they get the click.
-        hides = view.has_rows and view in self.viewer.panels
-        if hides and (over or not shown):
+        if self._hides() and (over or not shown):
             glyph = icons.ICON_FA_EYE if shown else icons.ICON_FA_EYE_SLASH
             verb = "Hide" if shown else "Show"
-            tip = f"{verb} {view.row_name(i)}. Alt-click shows only this one"
+            tip = f"{verb} {view.row_name(i)}. Shift-click goes on from the last one"
+            tip += "\nAlt-click shows only this one"
             ink = colors.text if shown else colors.muted
             if w.icon(glyph, tip, f"eye{i}", right - 7, y, ink=ink, size=11):
                 self._toggle(i)
@@ -594,18 +609,32 @@ class Facts:
             viewer.show_categories(view.name)
 
     def _toggle(self, i):
-        """Hide or show a column or unit. With Alt keep only this one, or bring all back."""
+        """Hide or show a column or unit. With Alt keep only this one, or bring all back.
+
+        With Shift all from the last one to this one become as this one does.
+        """
         view = self.view
         now = range(view.count) if view.columns is None else view.columns
         if self._kept is None:  # a second click at the same place takes the first one back
             self._kept = self._table_key(), self._order(), now
+        some, self._last = self._up_to(i), (view.name, i)
         if imgui.get_io().key_alt:
             self._keep(range(view.count) if tuple(now) == (i,) else [i])
         elif i in now:
-            self._keep([k for k in now if k != i])
+            self._keep([k for k in now if k not in some])
         else:
-            rows = dict.fromkeys([*self._kept[2], *now, i])
-            self._keep([k for k in rows if k == i or view.shows(k)])
+            rows = dict.fromkeys([*self._kept[2], *now, *some])
+            self._keep([k for k in rows if k in some or view.shows(k)])
+
+    def _up_to(self, i):
+        """This row, and with Shift also those in the table since the last eye clicked."""
+        ends = [i]
+        if imgui.get_io().key_shift and self._last and self._last[0] == self.view.name:
+            ends.append(self._last[1])
+        places = np.flatnonzero(np.isin(self._listed, ends))
+        if len(places) < 2:  # a search can leave the last one out
+            return {i: None}
+        return dict.fromkeys(self._listed[places[0] : places[-1] + 1].tolist())
 
     def _keep(self, rows):
         """Show these columns or units, in the order that they were given in or the table's."""
@@ -614,7 +643,6 @@ class Facts:
         known = rows if len(rows) == self.view.count else dict.fromkeys([*given, *rows])
         if list(given) == sorted(given):
             rows, known = sorted(rows), sorted(known)
-        if len(rows):  # a plot keeps at least one
-            self.viewer._select_columns(self.view, tuple(rows))
+        self.viewer._select_columns(self.view, tuple(rows))
         if self._kept:
             self._kept = self._table_key(), self._kept[1], tuple(known)

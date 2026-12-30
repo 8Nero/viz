@@ -153,6 +153,10 @@ def look(viewer):
     for panel in viewer.panels:
         if panel.track.kind != "intervals":
             lines.extend(_rows(viewer, panel))
+    # Before the layout as well, because its pixels are for a probe that stands or lies so.
+    for view in viewer.probe_views:
+        if view.orientation != "auto":
+            lines.append(_call("set_orientation", view.name, view.orientation))
     lines.extend(_layout(viewer))
     for view in viewer.views.values():
         if view in viewer.panels:
@@ -281,8 +285,6 @@ def _order(panel):
 
 
 def _columns(panel):
-    if not panel.columns:
-        raise Unwritable(f"No call hides every row of {panel.name}")
     return _call("set_columns", panel.name, [_label(panel.track, i) for i in panel.columns])
 
 

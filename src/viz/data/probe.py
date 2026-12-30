@@ -145,15 +145,6 @@ class ProbeSelection:
         cmap = f"probe{(self.number - 1) % 4 + 1}"
         return Field("shank", values, labels=self.probe.shanks, cmap=cmap)
 
-    @property
-    def lit(self):
-        """The contacts with rows on show: those of a frame that follows, else all selected."""
-        return self.sampled if self.frames & self.targets else self.selected
-
-    def lit_by(self, selected):
-        """The contacts that would have rows on show after such a selection."""
-        return self.sample(selected) if self.frames & self.targets else selected
-
     def site(self, view, row):
         """The contact behind a row of a view, by its name. In the probe's own a row is one."""
         if view == self.probe.name or row is None:

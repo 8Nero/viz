@@ -17,6 +17,7 @@ LEAST, MOST = 20, 400  # pixels a person can give a view of fixed size
 SMALL = 64  # a lower view has no room for more than two places to drop
 SIDES = "left", "right", "top", "bottom"
 LOOKS = "traces", "image", "areas", "path"
+LENGTH = 320  # of a probe that is turned against its place, along the depth
 
 Placed = namedtuple("Placed", "views rulers borders")  # rectangles are x, y, width, height
 Drop = namedtuple("Drop", "target side rect")  # no target is the whole window
@@ -38,12 +39,22 @@ def probe_height(shanks):
     return min(36 * shanks + 58, 320)
 
 
+def probe_shape(shanks, follows=(), orientation="auto"):
+    """The size of a probe beside other views, and above or below them.
+
+    By itself it stands beside them and lies above or below them, and needs little room in both.
+    One that is always the same way up needs more where it would turn.
+    """
+    width = LENGTH if orientation == "sideways" else probe_width(shanks)
+    height = LENGTH if orientation == "upright" else probe_height(shanks)
+    return Shape("probe", width=width, height=height, follows=follows)
+
+
 @dataclass
 class Shape:
     """All that the layout knows about a view. Change it when the view changes.
 
-    A probe has its width beside other views, where it stands, and its height above or below
-    them, where it lies.
+    A probe has its width beside other views and its height above or below them: `probe_shape`.
     """
 
     kind: str  # "time", "picture" or "probe"
@@ -220,7 +231,7 @@ class Tree:
         """Adopt a parsed layout. Views that it does not name are hidden."""
         self.check(plan)
         self.root, self.hidden = plan.root, set()
-        # What a person has chosen, by name. A probe that turns finds its other size again.
+        # What a person has chosen, by name. A probe that moves finds its other size again.
         self.pixels, self.widths = {}, {}
         stands = self._stands(plan.root)
         for name, size in plan.pixels.items():

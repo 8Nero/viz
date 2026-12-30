@@ -129,6 +129,8 @@ The guide tells more about [shared probes](../viewer.md#shared-probes).
 
 ::: viz.Viewer.selected_contacts
 
+::: viz.Viewer.set_orientation
+
 ## What the viewer tells
 
 ::: viz.Viewer.inspect

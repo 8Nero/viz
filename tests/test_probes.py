@@ -15,6 +15,7 @@ from tests._offscreen import (
     draw,
     hover,
     inspect,
+    inspect_all,
     menu,
     open_viewer,
     overlaid,
@@ -29,6 +30,8 @@ from tests._offscreen import (
     told,
 )
 from viz.data.adapters import EventReader
+from viz.layout import LENGTH
+from viz.style.theme import rgba
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -402,7 +405,7 @@ def test_a_box_keeps_its_contacts_once_it_is_let_go(sources, probe):
         (x, y), (end, bottom) = on(v, probe, 30, 50)
         sweep(v, (x - 9, y - 9), (x, y), (end + 9, bottom + 7))
         assert contacts.trial.tolist() == [False, True, True, False, True, True]
-        lit = contacts.link.lit_by(contacts.trial)  # as they will be once the box is let go
+        lit = contacts.lit_by(contacts.trial)  # as they will be once the box is let go
         assert lit.tolist() == [False, True, False, False, True, False]
         assert "4 of 6" in words(v)
         assert v.selected_contacts(probe) == (10, 20, 30, 40, 50, 60)
@@ -612,6 +615,74 @@ def test_contacts_take_the_colors_of_their_rows(sources, probe, widgets):
             v.set_color(probe.name, cmap="viridis")
         v.set_heatmap("LFP")
         assert contacts.host is units  # an image has no color for each row
+
+
+def test_a_probe_shows_the_input_that_was_chosen(sources, probe, widgets):
+    # The channels a to e lie on the contacts 50, 10, 40, 20 and 30, and the units 4, 8, 21 and
+    # 35 on 10, 20, 20 and 40.
+    with linked(sources, probe) as v:
+        contacts, (frame, units) = v.views[probe.name], v.panels
+        grey = rgba([v.palette.contact])[0].tolist()
+        v.set_color("LFP", "#ff0000")
+        v.set_color("Units", {8: "#00ff00", 21: "#0000ff"})
+        red, green, blue = (rgba([c])[0].tolist() for c in ("#ff0000", "#00ff00", "#0000ff"))
+        assert contacts.host is frame and told(v, probe.name) == f"{probe.name}  LFP"
+        v.set_color(probe.name, by="Units")
+        assert contacts.host is units and told(v, probe.name) == f"{probe.name}  Units"
+        table = contacts.paint.table.tolist()
+        assert table[1] == green and [table[i] for i in (2, 4, 5)] == [grey] * 3
+        # A unit that is left out makes room for the color of the next one on its contact.
+        v.set_columns("Units", [21])
+        assert contacts.paint.table[1].tolist() == blue
+        assert np.flatnonzero(contacts.lit_by()).tolist() == [1, 2, 4, 5]  # 10 and 40 are out
+        v.set_columns("Units", [])
+        assert np.flatnonzero(contacts.lit_by()).tolist() == [2, 4, 5]
+        v.select_contacts(probe, [10, 20, 30], step=2)
+        assert np.flatnonzero(contacts.lit_by()).tolist() == [0, 1, 2]  # a step skips no unit
+
+        v.set_color(probe.name, by="LFP")
+        assert np.flatnonzero(contacts.lit_by()).tolist() == [0, 2]
+        v.select_contacts(probe)
+        v.set_columns("LFP", ["a", "b"])  # which no longer follows, but is still on show
+        assert contacts.host is frame and contacts.paint.table[0].tolist() == red
+        assert np.flatnonzero(contacts.lit_by()).tolist() == [0, 4, 5]
+        v.set_heatmap("LFP")
+        assert contacts.paint.table[0].tolist() == red  # as the same rows have as traces
+        with pytest.raises(ValueError, match="their rows in LFP"):
+            v.set_color(probe.name, by="LFP", cmap="viridis")
+        with pytest.raises(ValueError, match="'LFP', 'Units', 'shank'"):
+            v.set_color(probe.name, by="depth")
+        inspect_all(v, widgets)
+
+
+def test_the_input_of_a_probe_is_chosen_beside_its_name(sources, probe, widgets):
+    with linked(sources, probe) as v:
+        contacts = v.views[probe.name]
+        draw(v)
+        click(v, ((contacts.line_end - 12, contacts.subplot.viewport.rect[1] + 34),) * 2)
+        refresh(v, widgets)
+        assert {"LFP", "Units", "shank"} <= set(widgets) and v.selected is None
+        menu(v, widgets, "LFP")
+        assert contacts.chosen.by == "LFP"  # it stays, also when only the units follow
+        v.select_contacts(probe, targets=["Units"])
+        assert contacts.host is v.views["LFP"]
+        v.set_color(probe.name)
+        assert contacts.host is v.views["Units"]
+
+
+def test_pointing_at_a_contact_tells_every_row_on_it(sources, probe):
+    with linked(sources, probe) as v:
+        point(v, *on(v, probe, 20)[0])
+        assert told(v, probe.name) == f"{probe.name}  20  15 µm  LFP d"  # as much as fits
+        assert v.views[probe.name].places.highest > 48  # below both lines
+        v.set_layout([probe.name, "LFP", "Units"])
+        draw(v)
+        point(v, *on(v, probe, 20)[0])
+        assert told(v, probe.name) == f"{probe.name}  20  15 µm  LFP d  Units 8, 21"
+        v.set_color(probe.name, by="Units")
+        assert told(v, probe.name) == f"{probe.name}  20  15 µm  Units 8, 21  LFP d"
+        point(v, *on(v, probe, 60)[0])
+        assert told(v, probe.name) == f"{probe.name}  60  30 µm"
 
 
 @pytest.mark.parametrize("theme, least", [("dark", 25), ("light", 25)])
@@ -887,6 +958,39 @@ def test_a_probe_lies_on_its_side_where_there_is_more_width():
         assert not view.places.lies
 
 
+@pytest.mark.parametrize("orientation, lies", [("upright", False), ("sideways", True)])
+def test_a_probe_keeps_its_orientation_wherever_it_is(sources, probe, widgets, orientation, lies):
+    with linked(sources, probe) as v:
+        view = v.views[probe.name]
+        inspect(v, widgets, probe.name)
+        menu(v, widgets, "orientation2" if lies else "orientation1")
+        assert view.orientation == orientation
+        beside, above = (probe.name, ["LFP", "Units"]), [probe.name, "LFP", "Units"]
+        for layout in beside, above:
+            v.set_layout(layout)
+            draw(v)
+            assert view.places.lies is lies
+            # It has room along the depth, also where it would lie in a low row or stand narrow.
+            _, _, width, height = view.subplot.viewport.rect
+            assert (width if lies else height) >= LENGTH
+            click(v, (on(v, probe, 20)[0],) * 2)
+            assert view.row_name(view.picked) == "20"
+        # The code gives the orientation first, so that the pixels are for a probe that has it.
+        v.set_layout([f"{probe.name}:300", "LFP", "Units"])
+        before, code = v.placed.views[probe.name], v.code()
+        v.reset_layout()
+        draw(v)
+        assert view.orientation == "auto" and not view.places.lies
+        exec(code, {"viewer": v})  # noqa: S102
+        draw(v)
+        assert v.placed.views[probe.name] == before and view.places.lies is lies
+        v.set_orientation(probe)
+        draw(v)
+        assert view.places.lies  # as it is above the others now
+        with pytest.raises(ValueError, match="'auto', 'upright', 'sideways'"):
+            v.set_orientation(probe.name, "down")
+
+
 def test_the_scale_tells_the_depth_of_the_contacts():
     probe = neuropixels(1)  # from 1000 to 1460 µm
     with open_viewer(**channels(probe)) as v:
@@ -931,13 +1035,15 @@ def test_a_long_shank_id_can_be_clicked_from_its_first_letter():
             assert v.selected_contacts(probe) == tuple(range(8, 16))
 
 
-def test_a_probe_of_any_size_fits_its_place():
+@pytest.mark.parametrize("orientation", ["auto", "upright", "sideways"])
+def test_a_probe_of_any_size_fits_its_place(orientation):
     tetrode = viz.Probe("T", list("wxyz"), [[0, 0], [0, 25], [25, 0], [25, 25]])
     single = viz.Probe("S", ["only"], [[3, 4]])
     line = viz.Probe("L", range(64), np.column_stack((np.zeros(64), 0.01 * np.arange(64))))
     ultra = viz.Probe("U", range(384), [(6 * (i % 8), 6 * (i // 8)) for i in range(384)])
     for probe in (tetrode, single, line, ultra):
         with open_viewer(**channels(probe)) as v:
+            v.set_orientation(probe, orientation)
             for layout in (
                 (probe.name, f"LFP {probe.name}"),
                 [probe.name, f"LFP {probe.name}"],

@@ -7,7 +7,7 @@ from typing import NamedTuple
 import numpy as np
 from imgui_bundle import imgui
 
-from ..style.coloring import TIME
+from ..style.coloring import ONE, TIME
 from ..style.overlays import PLATE, corner, picked_label
 from ..style.scales import between, grouped, lasting, within
 from ..style.theme import pack, u32
@@ -29,7 +29,8 @@ class Run(NamedTuple):
     tied: bool = False  # says nothing without the run after it
     spare: float = 0.0  # more room after it, so that a shorter number moves nothing
     mark: tuple = (0, None)  # pixels for a mark before it, and what draws that
-    target: object = None  # a click inspects this view, or changes the colors of this layer
+    # A click inspects this view, changes the colors of this layer or the input of this probe.
+    target: object = None
 
 
 def _quantity(text, unit, ink, gap=14, spare=0.0):
@@ -69,12 +70,11 @@ class Legends:
         right = max(x, left + width - (TOOLS_WIDTH if view is self.ui.hovered else 8))
         imgui.push_font(None, NAME)
         name, *more = self._runs(view, hover, right - x)
-        kept = self._fitting(more, right - x - self._width(name) - name.gap)
-        # A narrow probe has kept room for a second line.
-        below = view in self.viewer.probe_views and len(kept) < len(more)
-        lines = (
-            [[name], self._fitting(more, left + width - 8 - x)] if below else [[name, *kept]]
-        )
+        if view in self.viewer.probe_views and view.places.two:
+            # Always there, so that nothing moves once the pointer brings the tools.
+            lines = [name], self._fitting(more, left + width - 8 - x)
+        else:
+            lines = ([name, *self._fitting(more, right - x - self._width(name) - name.gap)],)
         draw, over = imgui.get_background_draw_list(), False
         for k, runs in enumerate(filter(None, lines)):
             edge = left + width if k else right
@@ -116,7 +116,12 @@ class Legends:
         """The name, what its colors mean, the reading and what else lies in the view."""
         ink = self.colors.bright if self._lit(view) else self.colors.text
         if view not in self.viewer.panels:
-            return [Run(view.name, ink, 10, True, target=view), *self.readings(view, hover)]
+            runs = [Run(view.name, ink, 10, True, target=view), *self.readings(view, hover)]
+            several = view in self.viewer.probe_views and len(view.inputs) > 1
+            if several and len(runs) == 1 and (by := view.follows(view.look)) != ONE:
+                # The contacts lie in the same places whatever they show.
+                runs.append(Run(by, target=view.link))
+            return runs
         primary, readings = view.primary, self.readings(view, hover)
         if not primary.enabled:
             ink = self.colors.hint
@@ -312,6 +317,9 @@ class Legends:
         if i is not None:
             yield Run(view.row_name(i), self.colors.bright, 10, True)
             yield from _quantity(f"{view.link.xy[i, 1]:g}", "µm", self.colors.text)
+            for name, text in view.rows_at(i):
+                yield Run(name, gap=5, tied=True)
+                yield Run(text, self.colors.text, 10)
 
     def point(self, target, text):
         """Show a hand on what takes a click, and tell what that does once the pointer rests."""
@@ -325,6 +333,11 @@ class Legends:
         mx, my = imgui.get_io().mouse_pos
         if not (left <= mx < right and abs(my - middle) <= 10):
             return False
+        if view in self.viewer.probe_views and target is view.link:
+            self.point(target, "Click to show another input")
+            if imgui.is_mouse_clicked(0):
+                self.ui.pickers.open_sources(view, (left, middle - 11, 0, 22))
+            return True
         if target is not view and target is view.primary:
             imgui.set_mouse_cursor(imgui.MouseCursor_.hand)
             self._color_key(view, left, middle)
