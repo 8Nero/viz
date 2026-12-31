@@ -79,7 +79,7 @@ def demo():
         ["states", "decoded", "sections", "path"],
     )
     return viz.show(
-        session(), center=30, span=12, units={"decoded": "cm"}, layout=layout, guides=True
+        session(), center=30, span=12, units={"decoded": "cm"}, layout=layout
     )
 
 

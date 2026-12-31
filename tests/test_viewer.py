@@ -2132,7 +2132,8 @@ def test_guides_sit_in_the_plots_and_theme_switch_reuses_graphics(labels):
             assert {(x, w) for x, y, w, h in rects} == {(0, width)}
             assert viewer.loader.loaded.pixels == viewer._pixels == width
             # All of them at the right edge of the only plot that has values.
-            assert marked() and all(text.endswith(" mV") for text, *_ in labels)
+            top, *others = [text for text, _, y in sorted(marked(), key=lambda mark: mark[2])]
+            assert top.endswith(" mV") and others and not any("mV" in text for text in others)
             bottom = signal.subplot.viewport.rect[3]
             assert all(x == width - 10 and y < bottom for _, x, y in labels)
         graphics = [p.graphic for p in viewer.panels]

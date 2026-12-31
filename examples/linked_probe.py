@@ -48,7 +48,7 @@ def demo():
         "LFP": viz.Traces(lfp, unit="µV", **look),
         "Units": viz.Raster(units, **look),
     }
-    viewer = viz.show(session, center=2.1, span=2.4, guides=True)
+    viewer = viz.show(session, center=2.1, span=2.4)
     viewer.select_contacts(probe, contacts[(row >= 8) & (row < 40)], step=8)
     return viewer
 

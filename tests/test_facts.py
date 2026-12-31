@@ -411,9 +411,9 @@ def test_intervals_that_are_filtered_out_leave_the_table_too(widgets):
         menu(v, widgets, "score")
         v.show_lengths("laps", shortest=1)
         refresh(v, widgets)
-        assert rows(widgets) == [2, 0, 3] and "3 of 5 intervals | 5 fields" in lines(v)
+        assert rows(widgets) == [2, 0, 3] and "3 of 5 intervals" in lines(v)
         menu(v, widgets, "Show all")
-        assert rows(widgets) == [2, 4, 0, 3, 1] and "All intervals | 5 fields" in lines(v)
+        assert rows(widgets) == [2, 4, 0, 3, 1] and "5 intervals" in lines(v)
 
 
 def test_values_without_an_order_cannot_sort(widgets):
@@ -591,7 +591,7 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
         refresh(v, widgets)
         assert rows(widgets) == [7, 6, 4, 3, 1, 0, 5, 2]  # in the order of the others
         assert {role for role in widgets if role[:3] == "eye"} == {"eye2", "eye5"}
-        assert "6 of 8 units | 3 fields" in lines(v)
+        assert {"6 of 8 units", "3 fields"} <= set(lines(v))
         eye(v, widgets, 2)
         assert rows(widgets) == [7, 6, 4, 3, 1, 0, 5, 2]  # until the pointer leaves
         _, y = middle(widgets["row2"])
@@ -610,7 +610,7 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
         assert rows(widgets) == [7, 6, 4, 3, 2, 1, 0, 5]
         menu(v, widgets, "Show all")
         assert rows(widgets) == panel.order.tolist() == [7, 6, 5, 4, 3, 2, 1, 0]
-        assert "All units | 3 fields" in lines(v) and "Show all" not in widgets
+        assert "8 units, 96 spikes" in lines(v) and "Show all" not in widgets
         eye(v, widgets, 5)
         menu(v, widgets, "depth")  # a click on the head sorts it at once
         assert rows(widgets) == [0, 1, 2, 3, 4, 6, 7, 5]

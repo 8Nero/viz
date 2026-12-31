@@ -22,7 +22,6 @@ from .pickers import Item, search, used_colors
 
 TITLE = 17.6  # font size of the name on top
 WIDTH = 288  # until the user drags the border
-GUIDE = "Keep names and values on screen"
 NARROW, WIDE = 256, 620
 LABEL = 78  # room for the word in front of a control
 SIZES = 0.25, 4.0  # how far a drag changes the size of a mark
@@ -208,7 +207,7 @@ class Inspector(ImguiWindow):
             w.text(left, y, fit(view.name, room), colors.bright)
         if view.has_guides:
             on, key = view.guides, self.ui.shortcuts["guide"].label
-            tip = "Show names and values only under the pointer" if on else GUIDE
+            tip = f"{'Hide' if on else 'Show'} names and values"
             if on:
                 w.face(right - 44, y, 26, True)
             ink = colors.bright if on else None
@@ -217,15 +216,12 @@ class Inspector(ImguiWindow):
                 self.ui.switch_guides(view)
         if w.icon(icons.ICON_FA_XMARK, "Close the inspector", "close", right - 5, y):
             self.close()
-        w.text(left, y + 21, view.type_name, colors.text)
         if view.name not in self._about:
             self._about[view.name] = self._describe(view)
         about, extent = self._about[view.name]
-        start = left + text_width(view.type_name) + 8
-        w.text(start, y + 21, fit(about(), right - start), colors.hint)
-        if extent:
-            w.target(view.type_name, "about", left, y + 21, right - left, 20)
-            w.tip(extent)
+        w.text(left, y + 21, fit(about(), right - left), colors.hint)
+        w.target(view.type_name, "about", left, y + 21, right - left, 20)
+        w.tip(f"{view.type_name}\n{extent}".strip())
         self.at = y + 54
 
     def _describe(self, view):
@@ -272,7 +268,16 @@ class Inspector(ImguiWindow):
         extent = place
         if len(support):
             extent = _extent(support[0, 0], support[-1, 1], epochs, place)
-        return (lambda: text), extent
+
+        def about():
+            """The text begins with the number of rows, of which some can be hidden."""
+            if view.state is not None or view.shown_count == view.count:
+                return text
+            # The spikes are those of all units.
+            known = text.partition(",")[0] if track.is_group else text
+            return f"{grouped(view.shown_count)} of {known}"
+
+        return about, extent
 
     # How it looks. Each part draws its lines and moves on.
 
@@ -586,7 +591,7 @@ class Inspector(ImguiWindow):
         elif changed and new >= 0:
             apply(trail=min(new, longest))
         reference, support = reader.reference, reader.support
-        whole = "The whole recording"
+        whole = "All"
 
         def behind():
             yield Item("Nothing", partial(apply, reference=None), reference is None)
@@ -605,13 +610,12 @@ class Inspector(ImguiWindow):
         text = known[id(reference)]
         self._drop(view, text, "behind", behind, *self._row("Behind"))
         equal = view.state.options["equal_aspect"]
-        every = "all" if len(reader.indices) == 3 else "both"
-        if self._switch(f"Equal scale on {every} axes", "equal", equal):
+        if self._switch("Equal axes", "equal", equal):
             apply(equal_aspect=not equal)
         follows = view.state.options["follow"]
-        if self._switch("Follow the current point", "follow", follows):
+        if self._switch("Follow", "follow", follows):
             apply(follow=not follows)
-        imgui.set_item_tooltip("A closer view moves along with it")
+        imgui.set_item_tooltip("Keep the current point in view")
 
     def _angle(self, view, apply):
         """From where the box of a path in 3D is seen. A drag over the plot does the same."""
@@ -763,7 +767,7 @@ class Inspector(ImguiWindow):
                 change("shape", marks.shapes[chosen])
             x += 89
         needs = {
-            name: text_width(name.capitalize()) + text_width("auto") + 17 for name in names
+            name: text_width(name.capitalize()) + text_width("1.2×") + 17 for name in names
         }
         # A narrow inspector needs a second line for them.
         lines, room = [[]], self.right - x
@@ -785,7 +789,7 @@ class Inspector(ImguiWindow):
     def _factor(self, name, marks, change, x, width):
         """One factor, which is 1 as long as it is automatic. An opacity goes up to 1."""
         value, share = getattr(marks, name), name == "opacity"
-        text = "auto" if value == 1 else f"{value:.2g}{'×' * (not share)}"
+        text = "" if value == 1 else f"{value:.2g}{'×' * (not share)}"
 
         def move(held, pixels):
             if share:
@@ -851,7 +855,7 @@ class Inspector(ImguiWindow):
 
     def _names(self, view):
         """Whether the labels are written on the intervals."""
-        if self._in_rows(view) and self._switch("Names on the intervals", "names", view.named):
+        if self._in_rows(view) and self._switch("Names", "names", view.named):
             view.named = not view.named
 
     def _elsewhere(self, view):
@@ -859,7 +863,7 @@ class Inspector(ImguiWindow):
         viewer = self.viewer
         others = [p for p in viewer.time_panels if p is not view]
         can = others and viewer._shown(view)
-        if can and self._switch("Shade the other views", "shade", view.shades):
+        if can and self._switch("Shade others", "shade", view.shades):
             viewer.shade(view.name, not view.shades)
 
     def _label(self, view, groups, k):
@@ -876,7 +880,7 @@ class Inspector(ImguiWindow):
         clicked, hot = w.target(name, f"show{k}", start, y, right + 6 - start)
         if hot:
             w.rect(start, y - 12, right + 6 - start, 24, colors.hover)
-        imgui.set_item_tooltip(f"{'Hide' if shown else 'Show'}. Alt-click shows only this one")
+        imgui.set_item_tooltip(f"{'Hide' if shown else 'Show'} {name}")
         count = grouped(groups.counts[k])
         room = right - 34 - text_width(count) - left - indent
         with w.font(size=NAME):

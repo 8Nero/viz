@@ -277,8 +277,7 @@ class Widgets:
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
         if imgui.is_item_hovered():
             io = imgui.get_io()
-            command = "Cmd" if io.config_mac_osx_behaviors else "Ctrl"
-            tip = f"Drag to change, {command}-click to type, double-click for auto"
+            tip = "Drag to change"
             imgui.set_item_tooltip(tip if name or cut == text else f"{text}\n{tip}")
             if imgui.is_mouse_double_clicked(0):
                 self._held = None
@@ -373,7 +372,7 @@ class Widgets:
         new = limits
         if handles and (active or hovered):
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
-        drag, whole = "Drag an end, double-click for auto", "An angle spans its whole turn"
+        drag, whole = "Drag an end", "An angle spans its whole turn"
         imgui.set_item_tooltip(drag if handles else whole)
         if handles and imgui.is_item_activated():
             upper = abs(mouse - left) > abs(mouse - left - room)  # which handle is closer

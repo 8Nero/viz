@@ -255,8 +255,7 @@ def test_widgets_use_the_palette_and_tooltips_have_room(monkeypatch):
     ) as v:
         draw(v)
         point(v)
-        close = "Close signal. The rows of the session bring it back"
-        assert padding[close] == padding["Play or pause"] == (8, 8)
+        assert padding["Close"] == padding["Play or pause"] == (8, 8)
 
         def color(style, slot):
             return tuple(style.color_(getattr(imgui.Col_, slot)))

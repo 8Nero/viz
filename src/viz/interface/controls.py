@@ -1042,9 +1042,7 @@ class Controls(ImguiWindow):
                 v.maximize(None if v.maximized else view.name)
                 self.hovered = None
             imgui.same_line()
-        key = self.shortcuts["session"].label
-        tip = f"Close {view.name}. The rows of the session bring it back ({key})"
-        if self.icon(icons.ICON_FA_XMARK, tip) and self.widgets.once:
+        if self.icon(icons.ICON_FA_XMARK, "Close") and self.widgets.once:
             v.hide(view.name)
             self.hovered = None
         imgui.pop_id()
