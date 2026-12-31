@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RENDERCANVAS_FORCE_OFFSCREEN: 1
+
+jobs:
+  # These tests draw nothing and finish soon. The others wait for them.
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: >-
+          uv run --locked pytest -q -rs
+          tests/test_adapters.py tests/test_areas.py tests/test_clock.py
+          tests/test_colormaps.py tests/test_docs.py tests/test_fields.py
+          tests/test_layout.py tests/test_loader.py tests/test_row_order.py
+          tests/test_scales.py tests/test_structure.py tests/test_timestamps.py
+          tests/test_video.py
+
+  # Mesa draws on the CPU, so a draw takes far longer than on a GPU. Each part draws about
+  # as many pixels as the others. Put a new file where the fewest are.
+  figures:
+    name: figures (${{ matrix.part }})
+    needs: data
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            tests: >-
+              tests/test_controls.py tests/test_gallery.py tests/test_inspector.py
+              tests/test_marks.py tests/test_pointer.py tests/test_rows.py
+              tests/test_session.py
+          - part: 2
+            tests: >-
+              tests/test_blueprint.py tests/test_color.py tests/test_examples.py
+              tests/test_facts.py tests/test_heatmap.py tests/test_probes.py
+              tests/test_timeline.py
+          - part: 3
+            tests: >-
+              tests/test_guides.py tests/test_inputs.py tests/test_intervals.py
+              tests/test_pickers.py tests/test_steps.py tests/test_viewer.py
+          - part: 4
+            tests: >-
+              tests/test_code.py tests/test_cursor.py tests/test_find.py
+              tests/test_layers.py tests/test_state_space.py tests/test_state_space_3d.py
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers
+      - run: uv run --locked pytest -q -rs ${{ matrix.tests }}
