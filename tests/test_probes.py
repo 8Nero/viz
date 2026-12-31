@@ -340,7 +340,7 @@ def test_a_probe_is_a_narrow_view_beside_what_follows_it(sources, probe):
         contacts, (frame, units) = v.views[probe.name], v.panels
         assert contacts in v.tiles and contacts not in v.time_panels
         left, _, width, _ = contacts.subplot.viewport.rect
-        assert left < 4 and 150 <= width <= 160
+        assert left < 4 and 180 <= width <= 190  # with room for the bars of units
         assert frame.subplot.viewport.rect[0] == units.subplot.viewport.rect[0] > width
         v.maximize(probe.name)
         draw(v)
@@ -653,6 +653,32 @@ def test_a_probe_shows_the_input_that_was_chosen(sources, probe, widgets):
         with pytest.raises(ValueError, match="'LFP', 'Units', 'shank'"):
             v.set_color(probe.name, by="depth")
         inspect_all(v, widgets)
+
+
+def test_bars_beside_the_shanks_count_the_units_on_show(sources, probe):
+    with linked(sources, probe) as v:
+        view = v.views[probe.name]
+        draw(v)
+        assert not view.bars()  # it shows the LFP
+        v.set_color(probe.name, by="Units")
+        v.set_color("Units", {8: "#00ff00", 21: "#0000ff"})
+        for layout in (probe.name, ["LFP", "Units"]), [probe.name, "LFP", "Units"]:
+            v.set_layout(layout)
+            draw(v)
+            view, lies = v.views[probe.name], v.views[probe.name].places.lies
+            bars = view.bars()
+            assert len(bars) == 4 and len({ink for *_, ink in bars}) == 3
+            along, across = (0, 1) if lies else (1, 0)
+            depth = view.places.x if lies else view.places.y
+            middles = [(low[along] + high[along]) / 2 for low, high, _ in bars]
+            assert sorted(middles) == pytest.approx(sorted(depth[[0, 1, 1, 3]]))
+            pair = [b for b, m in zip(bars, middles) if abs(m - depth[1]) < 0.1]
+            (a, b), (c, d) = sorted((low[across], high[across]) for low, high, _ in pair)
+            assert a < b <= c < d  # side by side
+        v.set_columns("Units", [8])
+        assert len(view.bars()) == 1
+        v.set_columns("Units", [])
+        assert not view.bars()
 
 
 def test_the_input_of_a_probe_is_chosen_beside_its_name(sources, probe, widgets):

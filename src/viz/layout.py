@@ -39,14 +39,17 @@ def probe_height(shanks):
     return min(36 * shanks + 58, 320)
 
 
-def probe_shape(shanks, follows=(), orientation="auto"):
+def probe_shape(shanks, follows=(), orientation="auto", units=False):
     """The size of a probe beside other views, and above or below them.
 
     By itself it stands beside them and lies above or below them, and needs little room in both.
-    One that is always the same way up needs more where it would turn.
+    One that is always the same way up needs more where it would turn. Bars for `units` need
+    room between the shanks.
     """
     width = LENGTH if orientation == "sideways" else probe_width(shanks)
     height = LENGTH if orientation == "upright" else probe_height(shanks)
+    if units:
+        width, height = (min(size + 14 * shanks, LENGTH) for size in (width, height))
     return Shape("probe", width=width, height=height, follows=follows)
 
 

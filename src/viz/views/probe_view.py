@@ -30,8 +30,10 @@ SIDE, BELOW = 42, 24
 # On the canvas: the middles of the contacts, their size, the middle and half the width of each
 # shank, also of those without contacts, how far their numbers go on from the tip, where the
 # highest and the lowest contact are, the pixels per µm, whether the probe lies on its side, and
-# whether there is room for a second line below the name.
-Places = namedtuple("Places", "x y wide high shanks half named highest lowest scale lies two")
+# whether there is room for a second line below the name, and the pixels between two shanks.
+Places = namedtuple(
+    "Places", "x y wide high shanks half named highest lowest scale lies two free"
+)
 
 
 class ProbeView(View):
@@ -334,8 +336,8 @@ class ProbeView(View):
         else:
             size, middles = (wide, tall), (left + across, top + down)
             shanks, highest, lowest = left + shanks, top + before, top + lowest
-        ends = highest, lowest
-        return Places(*middles, *size, shanks, half, named, *ends, scale, lies, not beside)
+        ends, free = (highest, lowest), pitch - 2 * half
+        return Places(*middles, *size, shanks, half, named, *ends, scale, lies, not beside, free)
 
     def hover_at(self, x, y):
         """The contact at a place on the canvas, or the nearest one beside its edge."""
@@ -396,12 +398,55 @@ class ProbeView(View):
         # Where they are so dense that they overlap, the lit ones stay in view.
         for i in np.argsort(lit, kind="stable").tolist():
             draw.add_rect_filled(lows[i], highs[i], inks[i], rounding)
+        for low, high, color in self.bars():
+            draw.add_rect_filled(low, high, color)
         self._scale(draw, at)
         if len(at.shanks) > 1:
             self._numbers(draw, at, hover)
         draw.pop_clip_rect()
         if self.picked is not None:
             self.ring(self.picked, filled=True)
+
+    def bars(self):
+        """How many units lie at each depth of a shank: a piece for each, in its color.
+
+        They are the units on show of the group that the contacts show. The bars begin at the
+        side of the shank that has no depth scale, and all have one scale of their own.
+        """
+        view, at = self.host, self.places
+        room = min(20, at.free - 5)
+        if view is None or not view.track.is_group or room < 3:
+            return []
+        rows = np.flatnonzero(self._on_show(view))
+        if not len(rows):
+            return []
+        sites, table = self.link.contacts[view.name][rows], view.primary.paint.table[rows]
+        depth, thick = (at.x, at.wide) if at.lies else (at.y, at.high)
+        depth, pitch = depth[sites], self._row * at.scale
+        if pitch < 3:  # rows that are too close for a bar of their own share one
+            depth, thick = (np.floor(depth / 3) + 0.5) * 3, 2
+        else:
+            thick = min(thick, max(2, pitch - 1))
+        shank = self.color_fields["shank"].codes[sites]
+        # Units of one color lie together in a bar.
+        order = np.lexsort((*table.T, depth, shank))
+        shank, depth, inks = shank[order], depth[order], pack(table[order])
+        new = np.r_[True, (np.diff(shank) != 0) | (np.diff(depth) > 0.01)]
+        starts = np.flatnonzero(new)
+        place = np.arange(len(order)) - starts[np.cumsum(new) - 1]
+        piece = min(5, room / (place.max() + 1))
+        gap = 1 if piece >= 3 else 0  # so that few can be counted
+        pieces = []
+        for k, y, i, ink in zip(shank.tolist(), depth.tolist(), place.tolist(), inks):
+            away = at.half + 3 + i * piece
+            y0, y1 = y - thick / 2, y + thick / 2
+            if at.lies:
+                x = float(at.shanks[k]) - away
+                pieces.append(((y0, x - piece + gap), (y1, x), ink))
+            else:
+                x = float(at.shanks[k]) + away
+                pieces.append(((x, y0), (x + piece - gap, y1), ink))
+        return pieces
 
     def _scale(self, draw, at):
         """The depth in µm, beside the first shank or below the last one."""

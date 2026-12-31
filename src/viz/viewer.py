@@ -402,7 +402,8 @@ class Viewer:
         """What the layout needs to know about a view as it looks now."""
         if view in self.probe_views:
             shanks, follows = len(view.link.probe.shanks), tuple(view.link.contacts)
-            return probe_shape(shanks, follows, view.orientation)
+            units = any(panel.track.is_group for panel in view.panels)
+            return probe_shape(shanks, follows, view.orientation, units)
         if view not in self.panels or view.state is not None:
             return Shape("picture")
         if view.track.kind == "intervals":
