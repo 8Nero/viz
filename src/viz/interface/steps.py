@@ -167,7 +167,7 @@ class Steps:
         start, stop = max(start, viewer.start), min(stop, viewer.stop)
         if start < stop:
             viewer.loop = start, stop
-            if not start <= viewer.time <= stop:
+            if not start <= viewer.time < stop:  # playback runs on from the end of a loop
                 viewer.seek(start)
 
     def _interval_here(self):

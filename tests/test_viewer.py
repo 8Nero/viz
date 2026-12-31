@@ -43,8 +43,10 @@ from tests._offscreen import (
     sweep,
     write,
 )
+from tests.test_areas import Disk
 from viz.data.adapters import Track
 from viz.data.reductions import Abandoned, Window
+from viz.interface.timeline import Spot
 from viz.style.theme import palette
 from viz.style.widgets import text_width
 from viz.viewer import FPS, IDLE_FPS
@@ -1401,6 +1403,70 @@ def test_video_reads_only_changed_visible_frames(rgb_camera):
         viewer.seek(3)
         draw(viewer)
         assert viewer.frame_indices[0] is None and requests == [0, 1, 2]
+
+
+def test_a_video_under_a_number_has_a_row_in_the_session(rgb_camera):
+    video = viz.Video(rgb_camera[0], t=[0, 1, 2])
+    with open_viewer({0: video}, center=1) as viewer:
+        draw(viewer)
+        timeline = viewer.controls.timeline
+        assert timeline.bar == "0" and viewer.frame_indices[0] == 1
+        assert timeline._words(Spot("0", 1)) == "frame 1"
+
+
+def test_a_hidden_frame_that_cannot_be_read_does_not_keep_the_others_from_opening(caplog):
+    class Damaged(Disk):
+        def __getitem__(self, rows):
+            part = rows[0] if isinstance(rows, tuple) else rows
+            if isinstance(part, slice) and 50 in range(*part.indices(100)):
+                raise OSError("damaged chunk")
+            return super().__getitem__(rows)
+
+    t = np.arange(100.0)
+    broken = nap.TsdFrame(t, Damaged(np.ones((100, 2))), load_array=False)
+    data = {"good": nap.Tsd(t, t), "broken": broken}
+    with open_viewer(data, center=5, span=4, layout="good") as viewer:
+        draw(viewer)
+        assert viewer.views["good"].primary.data is not None and viewer.error is None
+        with pytest.raises(ValueError, match="Could not read broken. OSError: damaged chunk"):
+            viewer.set_areas("broken")
+        viewer.show("broken")
+        draw(viewer)
+        assert viewer.views["broken"].primary.data is not None  # what can be read is there
+        viewer.seek(50)
+        viewer.figure.canvas.draw()
+        viewer.loader.pending.exception(timeout=5)
+        viewer.figure.canvas.draw()
+        assert "damaged chunk" in viewer._problem(viewer.views["broken"])
+        assert viewer.views["good"].visible and not viewer.loader.busy
+    caplog.clear()  # expected here, while the fixture fails on any other
+
+
+def test_a_zoom_is_read_in_its_own_draw_and_shown_in_the_next():
+    t = np.arange(0, 100, 0.01)
+    with open_viewer({"speed": nap.Tsd(t, np.sin(t))}, center=50, span=20) as viewer:
+        draw(viewer)
+        canvas, loader = viewer.figure.canvas, viewer.loader
+        x, y = place(viewer, "speed", 50, 0.5)
+        point(viewer, x, y)
+
+        def scroll():
+            fields = {"x": x, "y": y, "dx": 0, "dy": -100, "modifiers": ()}
+            canvas.submit_event({"event_type": "wheel", **fields})
+            canvas._process_events()
+            canvas.draw()
+
+        scroll()
+        assert viewer.span < 20 and loader.loaded.span == 20 and loader.target == viewer._window
+        loader.pending.result(timeout=5)
+        canvas.draw()
+        assert loader.loaded == viewer._window and not loader.busy
+
+        # Playback reads its clock at the start of a draw, also after a zoom.
+        viewer.play()
+        viewer._zoom(2)
+        viewer._read_ahead()
+        assert not loader.busy and loader.loaded != viewer._window
 
 
 def read_once(viewer):

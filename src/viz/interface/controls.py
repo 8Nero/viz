@@ -535,22 +535,24 @@ class Controls(ImguiWindow):
         """Follow the keyboard layout. GLFW names keys by their place on a US keyboard."""
         text, place, turn = event["data"] or "", self._pressed, self._turn
         self._pressed, self._turn = None, "repeat"
+        if turn == "late":  # its key has acted already
+            event["stop_propagation"] = True
         if not text.isascii():
             text = place  # Greek and Cyrillic letters keep the US place
         wanted = turn == "first" or turn == "repeat" and text in HELD
-        if text and wanted and not self._typing:
-            self._act(text)
+        if text and wanted and not self._typing and self._act(text):
+            event["stop_propagation"] = True  # or it would be the first one in Find
 
     def _late_key(self):
         """Act on a printable key without a character, which some backends never send."""
         key, self._pressed = self._pressed, None
         if key is None:
             return
-        self._turn = "late"  # a character that still comes must not act again
         if key == KEYPAD_ENTER and (self._typing or self._in_menu):
             for down in (True, False):  # it does what the main one does
                 self._imgui.io.add_key_event(imgui.Key.keypad_enter, down)
         elif not self._typing:
+            self._turn = "late"  # a character that still comes must not act again
             self._act(key)
 
     def _repeat(self):
@@ -567,18 +569,21 @@ class Controls(ImguiWindow):
             self._act(shortcut)  # the press itself has acted already
 
     def _act(self, key):
+        """Do what a shortcut stands for. Return whether there is one."""
         if self._in_menu:
-            return  # its keys must not reach the plots behind it
+            return False  # its keys must not reach the plots behind it
         if len(key) == 1:
             key = key.lower()
         key = SAME.get(key, key)
         binding = self._bindings.get(key)
         if self._shifted and len(key) == 1:  # by the key, because Caps Lock types capitals too
             binding = self._bindings.get(f"Shift+{key}", binding)
-        if binding is not None:
-            shortcut, action = binding
-            if shortcut.available(self.viewer):
-                action()
+        if binding is None:
+            return False
+        shortcut, action = binding
+        if shortcut.available(self.viewer):
+            action()
+        return True
 
     def _pointer(self, event):
         io, kind = self._imgui.io, event["event_type"]
@@ -664,6 +669,7 @@ class Controls(ImguiWindow):
         self.widgets.settle()
         self.find.draw()
         self._message()
+        self.viewer._read_ahead()
         # Only an open menu takes the arrows, Enter and Escape. Elsewhere they are shortcuts,
         # and a list that opens from the inspector reads them itself.
         io, navigation = imgui.get_io(), imgui.ConfigFlags_.nav_enable_keyboard

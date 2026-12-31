@@ -117,7 +117,7 @@ class Image(Input):
 
 @dataclass(frozen=True, eq=False)
 class Areas(_Colored):
-    """A TsdFrame whose rows add up to one, such as decoded states, as stacked areas."""
+    """A TsdFrame of floats that add up to one, such as decoded states, as stacked areas."""
 
     takes = (nap.TsdFrame,)
 

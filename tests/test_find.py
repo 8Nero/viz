@@ -82,6 +82,58 @@ def test_a_time_since_1970_is_offered_as_it_was_typed():
         assert v.controls.find._items[0].text == "Go to 1700000012.345 s"
 
 
+def test_times_less_than_a_millisecond_apart_look_different():
+    trace = nap.Tsd(t=1.7e9 + np.arange(5.0), d=np.arange(5.0))
+    with open_viewer({"speed": trace}) as v:
+        for typed in ("1700000002.0001", "1700000002.0004"):
+            v.controls.find._search(typed)
+            assert v.controls.find._items[0].text == f"Go to {typed} s"
+
+
+@pytest.mark.parametrize("opener", ["/", "?"])
+@pytest.mark.parametrize("draws", [0, 1, 2, 3])
+def test_what_is_typed_right_after_the_key_is_kept(opener, draws):
+    with open_viewer(session(), center=20, span=4) as v:
+        draw(v)
+        canvas = v.figure.canvas
+
+        def type_at_once(text):
+            """All before the next draw, as on a slow computer."""
+            for key in text:
+                for kind, field in ("key_down", "key"), ("char", "data"), ("key_up", "key"):
+                    canvas.submit_event({"event_type": kind, field: key, "modifiers": ()})
+            canvas._process_events()
+
+        type_at_once(opener)
+        for _ in range(draws):
+            canvas.draw()
+        type_at_once("30.5")
+        for _ in range(12):  # ImGui takes one key after the other
+            canvas.draw()
+        assert v.controls.find._text == "30.5"
+        press(v, "Enter")
+        assert v.time == 30.5
+
+
+def test_a_long_field_leaves_room_for_the_name_of_a_row(monkeypatch):
+    objects = session(count=2)
+    area = "Ventral posteromedial nucleus of the thalamus, parvicellular part"
+    objects["units"]["region"] = [f"{area}, {side} hemisphere" for side in ("left", "right")]
+    with open_viewer(objects) as v:
+        draw(v)
+        assert list(search(v, "thalamus")) == ["units 0", "units 1"]
+        painted, write_text = [], v.controls.widgets.text
+
+        def record(x, y, text, *args, **options):
+            painted.append(text)
+            return write_text(x, y, text, *args, **options)
+
+        monkeypatch.setattr(v.controls.widgets, "text", record)
+        draw(v)
+        assert {"units 0", "units 1"} <= set(painted)
+        assert sum(text.startswith("region Ventral") for text in painted) == 2
+
+
 def test_a_row_that_was_left_out_comes_back_when_it_is_chosen():
     objects = session()
     objects["lfp"] = nap.TsdFrame(np.arange(500) / 10, np.ones((500, 20)))

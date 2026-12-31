@@ -285,6 +285,16 @@ def test_lines_on_top_keep_their_colors_in_the_code():
         assert colors == twins and len(set(colors.values())) == 4
 
 
+def test_a_view_named_like_two_others_does_not_mix_up_the_code():
+    given = {name: nap.Tsd(T, T) for name in ("a", "b", "a + b")}
+    with open_viewer(given) as one, open_viewer(given) as other:
+        one.set_layout(["a", "a + b"])
+        one.add_layer("a", source="b")
+        run(one.code(), other, given)
+        assert other.layout.shown == one.layout.shown == ["a", "a + b"]
+        assert list(other.views["a"].layers) == list(one.views["a"].layers) == ["a", "b"]
+
+
 def test_the_code_also_hides_every_row():
     given, links = session(), probes()
     with open_viewer(given, probes=links) as v:

@@ -699,9 +699,26 @@ class Track:
         return unit if isinstance(unit, str) else ""
 
     @cached_property
+    def shares_issue(self):
+        """Why its columns are no shares of one, such as the states of a decoder, or None.
+
+        A file that cannot be read must not stop the others from opening. Its own view tells
+        about it once it is on show.
+        """
+        if not self.is_frame:
+            return f"{self.name} needs to be a TsdFrame"
+        if np.dtype(self.source.dtype).kind != "f":
+            return f"{self.name} holds {self.source.dtype} and needs floats that add up to one"
+        try:
+            fits = adds_up(self.source)
+        except Exception as exc:
+            return f"Could not read {self.name}. {type(exc).__name__}: {exc}"
+        return None if fits else f"The rows of {self.name} do not add up to one"
+
+    @property
     def shares(self):
-        """Whether each row holds shares of one, such as the states of a decoder."""
-        return self.is_frame and adds_up(self.source)
+        """Whether each row holds shares of one."""
+        return self.shares_issue is None
 
     def field(self, name):
         if not isinstance(name, str) or name not in self.fields:

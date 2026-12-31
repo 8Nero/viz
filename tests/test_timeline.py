@@ -30,6 +30,7 @@ from tests._offscreen import (
     told,
 )
 from viz.data.timestamps import Timestamps
+from viz.interface.timeline import Spot
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -762,3 +763,34 @@ def test_every_pixel_of_a_slow_unit_tells_the_rate_of_the_mark_that_is_there():
         rates = {0: "0", 1: "0.3", 2: "0.5"}  # each column is 3.7 s wide
         assert told == [f"unit 0  {rates[count]} spikes/s" for count in marks]
         assert set(marks) == {0, 1, 2}
+
+
+def test_a_unit_that_is_left_out_gives_its_row_back_to_the_group(session):
+    v, timeline = session, session.controls.timeline
+    show_rows(v)
+    v._select(v.views["units"], 1)
+    spot = Spot("units", 50)
+    assert timeline._words(spot).startswith("unit 1  ")
+    v.set_columns("units", [0, 2])
+    draw(v)
+    assert timeline._words(spot).endswith("spikes/s") and "unit" not in timeline._words(spot)
+    v.set_columns("units")
+    assert timeline._words(spot).startswith("unit 1  ")
+
+
+def test_a_click_on_another_row_lets_go_unless_it_selects_something(session):
+    v = session
+    show_rows(v)
+    press(v, on_session(v, "licks", 20.25))
+    assert v.selected is v.views["licks"]
+    press(v, on_session(v, "speed", 50))
+    assert v.selected is None and v.focused is v.views["speed"]
+    here = v.time
+    strike(v, "ArrowRight")
+    assert v.time == pytest.approx(here + v.span / 4)
+
+    # The row of a group tells the rate of its selected unit, so that one stays.
+    units = v.views["units"]
+    v._select(units, 1)
+    press(v, on_session(v, "units", 30))
+    assert (v.selected, units.picked) == (units, 1)
