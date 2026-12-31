@@ -5,7 +5,7 @@ from time import perf_counter
 import numpy as np
 import pynapple as nap
 import pytest
-from imgui_bundle import imgui  # noqa: F401, before pygfx, see AGENTS.md
+from imgui_bundle import imgui  # before pygfx, see AGENTS.md
 from pygfx import WgpuRenderer
 
 import viz
@@ -179,6 +179,81 @@ def test_shift_and_a_drag_measure_a_time_that_esc_lets_go(maze):
     assert v.range is None and v.center == pytest.approx(1, abs=v._window.pixel)
 
 
+def test_the_ends_of_a_measured_time_are_dragged_from_any_time_plot(maze):
+    v = maze
+    pixel, window = v._window.pixel, v._window
+    v.range = 2, 6
+
+    def end(name, t, pixels=0):
+        return beside(v, name, t, pixels)
+
+    # From a few pixels beside it, the end moves as far as the pointer. The other one stays.
+    (x, y), (to, _) = end("licks", 6, 4), end("licks", 8, 4)
+    drag(v, y, x, to)
+    assert v.range == (2, pytest.approx(8, abs=pixel))
+    # Beyond the other end they change places.
+    (x, y), (to, _) = end("speed", 2), end("speed", 9)
+    drag(v, y, x, to)
+    assert v.range == pytest.approx((8, 9), abs=pixel)
+    assert v._window == window
+
+    # Esc brings back what was there before.
+    (x, y), (to, _) = end("speed", 9), end("speed", 4)
+    before = v.range
+    sweep(v, (x, y), (to, y))
+    assert v.range == pytest.approx((4, 8), abs=pixel)
+    strike(v, "Escape")
+    release(v, to, y)
+    assert v.range == before and v._window == window
+
+    # Shift measures anew, and any other place moves the window.
+    (x, y), (to, _) = end("speed", 9), end("speed", 5)
+    drag(v, y, x, to, held=("Shift",))
+    assert v.range == pytest.approx((5, 9), abs=pixel)
+    (x, y), (to, _) = end("speed", 7), end("speed", 8)
+    before = v.range
+    drag(v, y, x, to)
+    assert v.range == before and v.center == pytest.approx(4, abs=pixel)
+
+
+def test_the_pointer_tells_that_an_end_of_the_measured_time_can_be_dragged(maze, monkeypatch):
+    v, shapes = maze, []
+    monkeypatch.setattr(imgui, "set_mouse_cursor", shapes.append)
+
+    def told_at(t, pixels=0):
+        point(v, *beside(v, "speed", t, pixels))
+        shapes.clear()
+        v.figure.canvas.draw()
+        return imgui.MouseCursor_.resize_ew in shapes
+
+    assert not told_at(6)
+    v.range = 2, 6
+    assert told_at(6) and told_at(2, -5) and not told_at(4) and not told_at(6, 9)
+    (x, y), (to, _) = place(v, "speed", 6), place(v, "speed", 7)
+    drag(v, y, x, to)
+    assert told_at(7) and not told_at(4)
+
+
+def test_a_double_click_fits_the_measured_time_where_the_drag_ended(maze):
+    v = maze
+    v.views["speed"].set_gain(3)
+    (x, y), (to, _) = place(v, "speed", 6.5), place(v, "speed", 7.5)
+    drag(v, y, x, to, held=("Shift",))
+    measured = v.range
+    assert measured == pytest.approx((6.5, 7.5), abs=0.02)
+    # At its end, in its middle, and over an interval, which it covers.
+    for spot in ((to, y), place(v, "speed", 7), (to + 3, y), place(v, "laps", 7)):
+        double_click(v, (spot,) * 2)
+        assert v.range == measured and v.center == pytest.approx(sum(measured) / 2)
+        assert v.span == pytest.approx(1.3 * (measured[1] - measured[0]))
+        v.back()
+        draw(v)
+        assert (v.center, v.span) == (5, 10)
+    assert v.views["speed"].scale.gain == 3  # which a double-click elsewhere resets
+    double_click(v, (place(v, "speed", 3),) * 2)
+    assert v.range is None and v.span == 10 and v.views["speed"].scale.gain == 1
+
+
 def test_a_double_click_frames_an_interval_or_fits_a_trace_or_a_picture(maze):
     v = maze
 
@@ -236,15 +311,16 @@ def test_r_resets_the_window_and_every_view_and_a_double_click_only_its_own(maze
 
     change()
     window = v._window
-    double_click(v, (place(v, "licks", 3, 0.5),) * 2)
+    double_click(v, (place(v, "licks", 1.5, 0.5),) * 2)  # beside the measured time
     draw(v)
     assert licks.marks.height == 1 and speed.scale.gain == 3
     assert v.span == window.span and v.center == window.center and v.loop is not None
 
     v._set_marks(licks, height=2)
+    time = v.time
     strike(v, "r", "r")
     draw(v)
-    assert (v.time, v.center, v.span, v.loop) == (3, opened.center, opened.span, None)
+    assert (v.time, v.center, v.span, v.loop) == (time, opened.center, opened.span, None)
     assert licks.marks.height == speed.scale.gain == 1
     assert speed.scale.span == pytest.approx(fitted)
     assert camera.width == pytest.approx(width)

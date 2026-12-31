@@ -53,7 +53,7 @@ def session():
 
 def demo():
     layout = [(4, "activity", 5, ["heading", 2, "units", "sleep"])]
-    return viz.show(session(), center=10624, span=100, layout=layout, guides=True)
+    return viz.show(session(), center=10624, span=100, layout=layout)
 
 
 if __name__ == "__main__":

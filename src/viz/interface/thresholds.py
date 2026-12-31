@@ -176,7 +176,6 @@ class Thresholds:
             y,
             width,
             own=value is not None,
-            usual="none",
         )
         new = typed if changed else new
         if new != value:

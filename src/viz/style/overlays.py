@@ -83,21 +83,23 @@ def _row_label(draw, panel, row, y, ink=None):
 
 
 def _value_marks(panel):
-    """Place on the canvas and label of round values, for rows on a scale, areas or a trace."""
+    """Round values of rows on a scale, areas or a trace, and their unit.
+
+    Each is a place on the canvas and a label. The highest place comes first.
+    """
     (top, height), axis = panel.lane, panel.axis
     if axis is not None:
-        unit = f" {axis.unit}" if axis.unit and axis.turn is None else ""
+        unit = axis.unit if axis.turn is None else ""
         marks = axis.ticks((1 - axis.margin) * height)
-        return [
-            (top + height * (1 - float(axis.fraction(q))), text + unit) for q, text in marks
-        ]
+        places = [(top + height * (1 - float(axis.fraction(q))), text) for q, text in marks]
+        return sorted(places), unit
     if panel.areas:  # their shares fill the plot from 0 to 1
         center, span = 0.5, 1.0
     else:
         scale = panel.scale.row(panel.rows.loaded[0])
         center, span = scale.center, scale.spacing
-    unit = f" {panel.value_unit}".rstrip()
-    return [(top + height - y, text + unit) for y, text in ticks(center, span, height, 40)]
+    places = [(top + height - y, text) for y, text in ticks(center, span, height, 40)]
+    return sorted(places), panel.value_unit
 
 
 def _level(draw, colors, left, right, y):
@@ -107,7 +109,7 @@ def _level(draw, colors, left, right, y):
 
 
 def value_axis(draw, panel):
-    """Label the values of a plot, at the right edge of lines across it.
+    """Label the values of a plot, at the right edge of lines across it, the top one with the unit.
 
     Return the end and the height of each line in pixels of the plot. Lines and ticks have them
     behind, where only the plot itself can draw them. Whatever fills the plot has them on top.
@@ -115,7 +117,9 @@ def value_axis(draw, panel):
     levels = []
     left, top, width, height = panel.subplot.viewport.rect
     draw.push_clip_rect((left, top), (left + width, top + height))
-    for y, label in _value_marks(panel):
+    marks, unit = _value_marks(panel)
+    for y, label in marks:
+        label = f"{label} {unit}".rstrip()
         room = text_width(label) + 18
         # Leave room for the corner tools, and most of a narrow plot for its data.
         if not top + 34 <= y <= top + height - 8 or room > width / 2:
@@ -126,6 +130,7 @@ def value_axis(draw, panel):
         else:
             levels.append((width - room, level - top))
         _tick_label(draw, panel.colors, label, left + width - 10, y, 1)
+        unit = ""
     draw.pop_clip_rect()
     return levels
 
@@ -145,32 +150,39 @@ def threshold_line(draw, panel, y, *, lit=False):
 
 
 def path_axes(draw, panel):
-    """Put inward ticks with their values at the lower and the left edge of a flat path."""
+    """Put inward ticks with their values at the lower and the left edge of a flat path.
+
+    The last value of each axis has the unit.
+    """
     left, top, width, height = panel.subplot.viewport.rect
     if width < 8 or height < 8:
         return
     right, bottom = left + width, top + height
-    colors, suffix = panel.colors, panel.state.suffix
+    colors, unit = panel.colors, panel.state.suffix
     (x0, x1), (y0, y1) = panel.state.ranges
-    ink, last = u32(colors.muted), left + 4
+    ink, free = u32(colors.muted), right - 4
     draw.push_clip_rect((left, top), (right, bottom))
-    for dx, label in ticks((x0 + x1) / 2, x1 - x0, width, 60):
+    for dx, label in reversed(list(ticks((x0 + x1) / 2, x1 - x0, width, 60))):
         if not 3 <= dx <= width - 3:
             continue
-        x, text = left + dx, label + suffix
+        x, text = left + dx, label + unit
         draw.add_line((x, bottom - 6), (x, bottom), ink)
         half = imgui.calc_text_size(text).x / 2
-        if height >= 48 and last < x - half and x + half < right - 4:
+        if height >= 48 and left + 4 < x - half and x + half < free:
             _tick_label(draw, colors, text, x, bottom - 15, 0.5)
-            last = x + half + 14
-    for dy, label in ticks((y0 + y1) / 2, y1 - y0, height, 40):
+            free, unit = x - half - 14, ""
+    unit = panel.state.suffix
+    # Steps of a fifth of what the name and the lower axis leave free show at least two values.
+    apart = max(40, min(60, (height - 65) / 5))
+    for dy, label in reversed(list(ticks((y0 + y1) / 2, y1 - y0, height, apart))):
         if not 3 <= dy <= height - 3:
             continue
-        y, text = bottom - dy, label + suffix
+        y, text = bottom - dy, label + unit
         draw.add_line((left, y), (left + 6, y), ink)
         # Clear of the name line above and of the values of the other axis below.
         if top + 33 < y < bottom - 32 and imgui.calc_text_size(text).x < width / 4:
             _tick_label(draw, colors, text, left + 9, y)
+            unit = ""
     draw.pop_clip_rect()
 
 

@@ -205,6 +205,12 @@ class Widgets:
         clicked = imgui.invisible_button(widget_label(text, role), (max(1, width), height))
         return clicked, imgui.is_item_hovered() or imgui.is_item_active()
 
+    def points_at(self, y, height):
+        """Whether the pointer is on this line of the window, also while a button there is held."""
+        held = imgui.HoveredFlags_.allow_when_blocked_by_active_item
+        away = imgui.get_io().mouse_pos.y - y
+        return imgui.is_window_hovered(held) and -height / 2 <= away < height / 2
+
     def face(self, x, y, width, hot):
         """The background of a control."""
         ink = self.colors.hover if hot else self.colors.surface
@@ -249,10 +255,10 @@ class Widgets:
         ink = self.colors.bright if hot else self.colors.hint
         self.glyph(x, y, icons.ICON_FA_CHEVRON_DOWN, ink, 8)
 
-    def knob(self, name, role, text, value, move, x, y, width, *, own, held=None, usual="auto"):
+    def knob(self, name, role, text, value, move, x, y, width, *, own, held=None):
         """A number to drag or to type. Return whether it changed and the new one.
 
-        A new one of None means the `usual` one. Typing the old one again counts as a change.
+        A new one of None means automatic. Typing the old one again counts as a change.
         `move` gets what was `held` at the press, or else the value, and the pixels since then.
         An `own` number is one that the user chose. Without a name it stands in the middle.
         """
@@ -278,8 +284,7 @@ class Widgets:
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
         if imgui.is_item_hovered():
             io = imgui.get_io()
-            command = "Cmd" if io.config_mac_osx_behaviors else "Ctrl"
-            tip = f"Drag to change, {command}-click to type, double-click for {usual}"
+            tip = "Drag to change"
             imgui.set_item_tooltip(tip if name or cut == text else f"{text}\n{tip}")
             if imgui.is_mouse_double_clicked(0):
                 self._held = None
@@ -374,7 +379,7 @@ class Widgets:
         new = limits
         if handles and (active or hovered):
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
-        drag, whole = "Drag an end, double-click for auto", "An angle spans its whole turn"
+        drag, whole = "Drag an end", "An angle spans its whole turn"
         imgui.set_item_tooltip(drag if handles else whole)
         if handles and imgui.is_item_activated():
             upper = abs(mouse - left) > abs(mouse - left - room)  # which handle is closer

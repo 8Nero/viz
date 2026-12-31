@@ -645,6 +645,21 @@ class Panel(View):
         return self.rows.find(self.picked) if self.has_rows else None
 
     @property
+    def lit(self):
+        """Source position of the row that stands out, or None: the one that the inspector points
+        at, else the selected one, if the plot shows it."""
+        if self.pointed is not None and self.has_rows and self.rows.find(self.pointed) is not None:
+            return self.pointed
+        return None if self.picked_row is None else self.picked
+
+    @property
+    def lit_label(self):
+        """Code of the label that the inspector points at, or None without intervals of it."""
+        code, groups = self.pointed_label, self.track.groups
+        known = code is not None and groups and code < len(groups.names)
+        return code if known and groups.shown[code] else None
+
+    @property
     def has_rows(self):
         """Whether the input is made of rows, unlike a single trace, events or intervals."""
         return self.track.is_frame or self.track.is_group

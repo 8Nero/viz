@@ -140,6 +140,16 @@ def test_a_line_goes_before_the_end_of_an_interval_that_crosses_it():
         assert v.data("runs").start[0] == 5 and not v.unsaved
 
 
+def test_a_line_goes_before_the_end_of_a_measured_time(viewer):
+    viewer.set_threshold("speed", 5)
+    viewer.range = 5, 7
+    draw(viewer)
+    y = line(viewer, "speed")
+    move(viewer, "speed", y, y - 30)
+    assert viewer.thresholds["speed"] > 5
+    assert viewer.range == (5, 7)
+
+
 def test_escape_puts_the_line_back(viewer):
     viewer.set_threshold("speed", 5)
     draw(viewer)

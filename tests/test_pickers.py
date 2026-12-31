@@ -15,6 +15,7 @@ from tests._offscreen import (
     draw,
     hover,
     inspect,
+    leave,
     log_reads,
     menu,
     middle,
@@ -702,20 +703,25 @@ def test_a_unit_keeps_its_own_color_whatever_else_changes(widgets):
         strike(v, "Enter")
         by_hand = panel.rules["rows"]
         own = [base, base, TOMATO, base, base, base]
+        leave(v)
         np.testing.assert_array_equal(ticks(panel), own)
         refresh(v, widgets)
         for left in ([base] * 5, own):  # hidden, then shown again
             hover(v, widgets["row2"])
             menu(v, widgets, "eye2")
+            leave(v)
             np.testing.assert_array_equal(ticks(panel), left)
         v.sort_by("units", "depth")
         menu(v, widgets, "source", "region")
         first, second = rgba(v.palette.labels[:2])
         rows = [first, second, TOMATO, second, first, second]
+        leave(v)
         np.testing.assert_array_equal(ticks(panel), rows)
         menu(v, widgets, "source", "item0")
+        leave(v)
         np.testing.assert_array_equal(ticks(panel), own)
         menu(v, widgets, "swatch2", "auto")
+        leave(v)
         np.testing.assert_array_equal(ticks(panel), [base] * 6)
         v.set_color("units")
         v.set_color("units", {20: "tomato"})
@@ -730,6 +736,7 @@ def test_auto_below_the_sources_leaves_every_color_to_viz_again(widgets):
         inspect(v, widgets, "units")
         menu(v, widgets, "source", "auto")
         assert panel.chosen == AUTOMATIC and "item0" not in widgets  # the list has closed
+        leave(v)
         np.testing.assert_array_equal(ticks(panel), [rgba([v.palette.event])[0]] * 6)
 
 
@@ -1066,3 +1073,40 @@ def test_space_ticks_a_line_of_a_short_list(widgets):
             strike(v, *key)
             draw(v)
         assert np.flatnonzero(~groups.shown).tolist() == [1] and not v.playing
+
+
+def test_a_row_of_the_table_stands_out_before_a_click_keeps_it(widgets):
+    with open_viewer({"units": raster()}, center=1, span=2) as v:
+        inspect(v, widgets, "units")
+        panel = v.views["units"]
+        before = ticks(panel)
+        point(v, *middle(widgets["row2"]))
+        draw(v)
+        lit = ticks(panel)
+        assert v.selected is None
+        assert not np.allclose(lit[2], lit[1])
+        others = [0, 1, 3, 4, 5]
+        assert (lit[others, :3] != before[others, :3]).any(axis=1).all()
+
+        # Another selected row steps back while the pointer is on this one.
+        menu(v, widgets, "row4")
+        assert panel.picked == 4
+        kept = ticks(panel)
+        point(v, *middle(widgets["row2"]))
+        draw(v)
+        np.testing.assert_allclose(ticks(panel), lit)
+        leave(v)
+        np.testing.assert_allclose(ticks(panel), kept)
+
+
+def test_a_label_in_a_long_list_stands_out_in_the_plot(widgets):
+    with open_viewer({"trials": trials()}, center=1, span=2) as v:
+        inspect(v, widgets, "trials")
+        menu(v, widgets, "shown")
+        point(v, *middle(widgets["item3"]))
+        draw(v)
+        draw(v)
+        assert v.views["trials"].lit_label == 3
+        strike(v, "Escape")
+        leave(v)
+        assert v.views["trials"].lit_label is None
