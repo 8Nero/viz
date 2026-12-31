@@ -227,6 +227,7 @@ class Controls(ImguiWindow):
         self._turned = 0  # when it last pressed, let go, came or left
         self._pressed_view = None  # where the last press began, unless on a name
         self._grab = None  # the drag that began over a time plot
+        self._pressed_range = None  # the measured time below the last press
         self._box = None  # the probe where a drag began, its place and that of the probe
         self._panned = 0.0, 0.0  # pixels of this drag, and those that moved the window
         self._scrolled = 0.0, 0.0, 0.0  # sideways and up in this gesture, and when it ends
@@ -820,6 +821,8 @@ class Controls(ImguiWindow):
         # A drag belongs to the plot where it began, wherever the pointer goes. One that
         # began in a spatial view must not move time.
         if imgui.is_mouse_clicked(0):
+            if not twice:  # the first click of two lets go of the measured time
+                self._pressed_range = self._range_at(hovered, hover) if timed else None
             self._grab = None
             if timed and not over_name:
                 measures = Grab(hovered, hover.time) if io.key_shift else None
@@ -864,10 +867,7 @@ class Controls(ImguiWindow):
             if hover.row is not None and hovered.has_rows:
                 self._item = hover.item
             if imgui.is_mouse_clicked(1):
-                measured = viewer.range
-                if measured is not None and measured[0] <= hover.time <= measured[1]:
-                    self.menus.open_range()  # it lies over the intervals
-                elif hit := hovered.interval_hit(hover.time, io.mouse_pos.y):
+                if hit := hovered.interval_hit(hover.time, io.mouse_pos.y):
                     self.menus.open_band(*hit)
         if twice:
             self._fit(hovered, hover)
@@ -919,6 +919,14 @@ class Controls(ImguiWindow):
         elif up:
             viewer._zoom(2 ** (-up / 4), t)
 
+    def _range_at(self, panel, hover):
+        """The measured time if the pointer is on it or next to one of its ends, or None."""
+        measured = self.viewer.range
+        if measured is None or hover is None:
+            return None
+        inside = measured[0] <= hover.time <= measured[1]
+        return measured if inside or self._end_at(panel) else None
+
     def _end_at(self, panel):
         """The drag of the end of the measured time next to the pointer, or None."""
         viewer = self.viewer
@@ -945,9 +953,12 @@ class Controls(ImguiWindow):
         viewer._focus(panel)
 
     def _fit(self, view, hover):
-        """Frame the interval under a double-click, or reset any other view."""
+        """Frame the measured time or the interval under a double-click, or reset another view."""
         viewer = self.viewer
-        if view in viewer.time_panels and view.track.kind == "intervals":
+        if view in viewer.time_panels and self._pressed_range is not None:
+            viewer.range = self._pressed_range
+            viewer.frame(*viewer.range)
+        elif view in viewer.time_panels and view.track.kind == "intervals":
             start, stop = (0, 0) if hover.item is None else view.track.support[hover.item]
             if start < stop:
                 viewer.frame(start, stop)

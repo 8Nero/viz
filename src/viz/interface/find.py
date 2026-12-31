@@ -331,10 +331,10 @@ def gestures(viewer):
     if count:
         text = f"Drag it, {COMMAND}-click to type, double-click for auto"
         yield "Inspector number", text
-        yield "Double-click", "Frame an interval, or reset any other view"
+        yield "Double-click", "Fit an interval or a measured time, or reset the view"
         yield "Click a name", "Open the inspector. Right-click for more"
-        if panels:
-            yield "Right-click", "Fit or copy an interval or the measured time"
+        if any(p.jump_targets for p in panels):
+            yield "Right-click", "Fit or copy the interval under the pointer"
         if count > 1:
             yield "Border", "Drag to resize both sides. Esc cancels"
             yield "Drag a name", "Move the view, or put a trace on top of another"

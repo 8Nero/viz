@@ -1,10 +1,10 @@
-"""The menus of a right-click on the name of a view, an interval or the measured time."""
+"""The menus of a right-click on the name of a view or on an interval."""
 
 from functools import partial
 
 from imgui_bundle import imgui
 
-from ..code import selection, source
+from ..code import source
 
 
 class Menus:
@@ -23,10 +23,6 @@ class Menus:
     def open_band(self, layer, index):
         """What can be done with one interval, by its source position."""
         self._entries, self._asked = lambda: self._interval(layer, index), True
-
-    def open_range(self):
-        """What can be done with the measured time."""
-        self._entries, self._asked = self._range, True
 
     def draw(self):
         if self._asked:
@@ -67,15 +63,6 @@ class Menus:
         """What is selected in the view, or all of its input."""
         if imgui.menu_item("Copy as Python", "", False)[0]:
             self.ui.copy(partial(source, self.viewer, view, index))
-
-    def _range(self):
-        if self.viewer.range is None:
-            return False
-        if imgui.menu_item("Fit", "", False)[0]:
-            self.viewer.frame(*self.viewer.range)
-        if imgui.menu_item("Copy as Python", self.ui.shortcuts["copy"].label, False)[0]:
-            self.ui.copy(partial(selection, self.viewer))
-        return True
 
     def _interval(self, layer, index):
         panel = layer.panel

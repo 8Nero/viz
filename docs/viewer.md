@@ -158,13 +158,13 @@ Each input has a view with its name at the top left. The strong line through the
 | Click | Move the cursor there and select what is under the pointer: a channel, unit, area, event, interval, contact or body part. The other rows step back. A click on nothing lets go. |
 | Drag | Move the window. The cursor stays at its time, even out of view. Over a video or a path this moves the picture, and a [path in 3D](#a-path-in-3d) turns. |
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
-| Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. Drag either end to adjust it, from any time plot. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
+| Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. Double-click it to fit the window to it, and drag either end to adjust it, from any time plot. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
 | Alt + scroll | Change the amplitude of traces, the range of image colors or the height of ticks. With Shift it is the width of lines or ticks. |
-| Double-click | Frame an interval in its own row, or reset any other view: the range of traces or colors, the height of ticks, or the zoom of a video or a path. A probe brings all contacts back. Limits, a lock and a gain that you set go as well. The time stays, as all plots share it. |
+| Double-click | Fit the window to a measured time, or to an interval in its own row. Elsewhere it resets the view: the range of traces or colors, the height of ticks, or the zoom of a video or a path. A probe brings all contacts back. Limits, a lock and a gain that you set go as well. The time stays, as all plots share it. |
 | Click a name | Open or close the [inspector](#the-inspector), which has every setting of that view. |
 | Click the name of an axis | Look along it in a [path in 3D](#a-path-in-3d). Click it again to turn back. |
 | Drag a name | [Move the view](#arrange-the-views), or put a trace on top of another view. |
-| Right-click | A name offers **Inspect**, **Fit to the data**, **Fill the window**, **Hide** and [**Copy as Python**](#copy-as-python). An interval offers **Fit interval** and **Copy as Python**. The measured time offers **Fit** and **Copy as Python**, also where it lies over an interval. |
+| Right-click | A name offers **Inspect**, **Fit to the data**, **Fill the window**, **Hide** and [**Copy as Python**](#copy-as-python). An interval offers **Fit interval** and **Copy as Python**. |
 | Drag a border | Resize the views on both sides. |
 | Corner tools | Fill the window with the view under the pointer, or close it with **×**. A narrow view has only the **×**. |
 
