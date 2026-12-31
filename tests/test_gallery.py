@@ -16,17 +16,20 @@ from tests._offscreen import (
     shade,
     told,
 )
+from tests.data import gallery
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
 
 @pytest.fixture
-def session(request):
+def session(request, monkeypatch):
     try:
-        viewer = proto.demo(request.param)
+        inputs = getattr(gallery, request.param)()
     except FileNotFoundError as exc:
         pytest.skip(f"Prepare {request.param} in tests/data to run this check ({exc})")
-    with closing_viewer(viewer):
+    # Only a missing recording skips. A file that is missing later is an error.
+    monkeypatch.setattr(gallery, request.param, lambda: inputs)
+    with closing_viewer(proto.demo(request.param)) as viewer:
         draw(viewer)
         yield viewer
 

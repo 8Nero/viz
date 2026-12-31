@@ -90,6 +90,8 @@ Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run 
 
 On Linux without a GPU, `mesa-vulkan-drivers` brings an adapter that runs on the CPU. The [offscreen fixture](https://github.com/8Nero/viz/blob/main/tests/conftest.py) selects the backend before fastplotlib loads and fails on logged drawing or input errors. Use [`open_viewer` and `draw`](https://github.com/8Nero/viz/blob/main/tests/_offscreen.py) to close figures reliably and wait for the requested window. `viewer.figure.canvas.draw()` includes ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
 
+[tests.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/tests.yml) runs the suite with this adapter on each pull request and each push to `main`: first the tests for the CPU only, then the others in four parts. It lists every test file, so add a new one there.
+
 `uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
 
 For a desktop check, run `uv run --locked examples/quickstart.py`:

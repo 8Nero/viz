@@ -145,12 +145,13 @@ def test_a_line_over_a_raster_shares_its_rows_and_a_tint_covers_the_whole_view(s
     assert (inside.sum(axis=1) > outside.sum(axis=1)).all()
 
 
-def test_the_rows_stay_in_place_while_playing_and_follow_the_height(session):
+def test_the_rows_stay_in_place_while_playing_and_follow_the_height(session, wall):
     v = session
     view = v.views["units"]
     before = view.subplot.y_range
     v.play(4)
     for _ in range(5):
+        wall[0] += 0.04
         v.figure.canvas.draw()
     assert v.playing and view.subplot.y_range == before
     v.pause()

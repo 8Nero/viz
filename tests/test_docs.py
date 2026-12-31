@@ -1,4 +1,4 @@
-"""The docs list each public name once, with a text of its own, and every example."""
+"""The docs list each public name and every example, and the workflow every test file."""
 
 import inspect
 import re
@@ -40,3 +40,9 @@ def test_every_example_is_listed(page):
     assert listed | {"recordings.py"} == {
         path.name for path in (ROOT / "examples").glob("*.py")
     }
+
+
+def test_every_test_file_runs_once_on_github():
+    workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+    listed = re.findall(r"tests/(test_\w+\.py)", workflow)
+    assert sorted(listed) == sorted(path.name for path in (ROOT / "tests").glob("test_*.py"))
