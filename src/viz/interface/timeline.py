@@ -280,10 +280,8 @@ class Timeline:
             self._name(i, view, y, shown, here or chosen)
             if timed:
                 w.text(self.right - 62, y, self.counts.get(name, ""), colors.hint, right=True)
-            glyph = icons.ICON_FA_EYE if shown else icons.ICON_FA_EYE_SLASH
             tip = "Hide its view" if shown else "Show its view"
-            ink = colors.text if shown else colors.muted
-            if w.icon(glyph, tip, f"shown{i}", self.right - 21, y, ink=ink, width=24):
+            if w.eye(shown, tip, f"shown{i}", self.right - 21, y):
                 (viewer.hide if shown else viewer.show)(name)
             yield Lane(name, y, 14, ground)
 

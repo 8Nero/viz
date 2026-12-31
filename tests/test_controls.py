@@ -654,7 +654,7 @@ def test_shortcuts_wait_while_a_field_or_a_list_has_the_keyboard(widgets):
             lambda: click(v, widgets["ruler1"]),  # on the time of the cursor
             lambda: click(v, widgets["##rows"]),
             lambda: menu(v, widgets, "color"),  # has a text field
-            lambda: menu(v, widgets, "sort"),  # has none
+            lambda: menu(v, widgets, "source"),  # has none
             lambda: corner_menu(v, widgets, signals),
         ):
             refresh(v, widgets)

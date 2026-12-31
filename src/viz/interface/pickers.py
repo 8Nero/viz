@@ -671,7 +671,11 @@ class Pickers:
         by, now = self._map_of(view, rule)
         if w.button("Auto", "auto", x + 8, y + 18, 52, on=rule.maps.get(by) is None):
             take(self._with_map(view.chosen, by, None, view.paint.automatic))
-        if w.button("Reverse", "reverse", x + 65, y + 18, 68, on=now.name.endswith("_r")):
+        on = now.name.endswith("_r")
+        w.face(x + 65, y + 18, 30, on)
+        ink = self.ui.colors.bright if on else self.ui.colors.text
+        sign = icons.ICON_FA_RIGHT_LEFT
+        if w.icon(sign, "Reverse", "reverse", x + 80, y + 18, ink=ink, width=30):
             turned = now.reversed
             take(rule.with_map(by, turned.key or turned))
         limits = view.paint.limits

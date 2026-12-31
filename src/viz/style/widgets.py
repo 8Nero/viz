@@ -21,6 +21,7 @@ ICON = 24, 22  # hit target of a bare glyph
 SHORT_LIST = 12  # longer lists get a search field
 HEIGHT = 24  # of a field, a knob or a choice
 FOCUS = 3  # draws until a new text field has to be active
+EYES = icons.ICON_FA_EYE_SLASH, icons.ICON_FA_EYE  # of what is hidden and what is shown
 MINUS = re.compile(r"(?<![\w.)\]-])-(?=\.?[\dπ])")  # not in 2026-12-23, A-1 or 1e-5
 
 
@@ -207,8 +208,11 @@ class Widgets:
         ink = self.colors.hover if hot else self.colors.surface
         self.rect(x, y - HEIGHT / 2, width, HEIGHT, ink)
 
-    def choice(self, role, texts, active, x, y, width):
-        """A few options side by side. Return the index of another one that was clicked."""
+    def choice(self, role, texts, active, x, y, width, *, signs=()):
+        """A few options side by side. Return the index of another one that was clicked.
+
+        A glyph in `signs` stands for the text at its place, which is then its tooltip.
+        """
         self.face(x, y, width, False)
         step = width / len(texts)
         chosen = None
@@ -219,7 +223,11 @@ class Widgets:
                 alpha = 1.0 if i == active else 0.6
                 self.rect(left + 2, y - 10, step - 4, 20, self.colors.hover, 3, alpha)
             ink = self.colors.bright if i == active else self.colors.text
-            self.middle(left, y, step, fit(text, step - 2), ink, bold=i == active)
+            if i < len(signs) and signs[i]:
+                imgui.set_item_tooltip(text)
+                self.glyph(left + step / 2, y, signs[i], ink, 12)
+            else:
+                self.middle(left, y, step, fit(text, step - 2), ink, bold=i == active)
             if clicked and i != active:
                 chosen = i
         return chosen
@@ -412,6 +420,11 @@ class Widgets:
         imgui.set_item_tooltip(tip)
         self.glyph(x, y, glyph, self.colors.bright if hot else ink or self.colors.hint, size)
         return clicked
+
+    def eye(self, shown, tip, role, x, y):
+        """Whether something is on show. Return whether it was clicked, to change that."""
+        ink = self.colors.text if shown else self.colors.muted
+        return self.icon(EYES[bool(shown)], tip, role, x, y, ink=ink, size=11, width=22)
 
     def button(self, text, role, x, y, width, *, on=False):
         """A word to click."""

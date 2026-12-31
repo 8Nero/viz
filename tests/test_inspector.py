@@ -242,9 +242,9 @@ def test_each_view_keeps_its_place_in_a_long_inspector(widgets):
             return widgets["close"][0].y
 
         start, span = top(), v.span
-        point(v, 560, 300)
+        point(v, 560, 200)  # over the settings, because the table scrolls by itself
         for _ in range(3):
-            send(v, "wheel", x=560, y=300, dx=0, dy=60)
+            send(v, "wheel", x=560, y=200, dx=0, dy=60)
         scrolled = top()
         assert scrolled < start and v.span == span
         v.inspect("again")
@@ -303,7 +303,7 @@ def test_every_look_keeps_its_own_settings(widgets):
             return *kept, scale.independent, scale.locked, scale.gain, ranges, panel.marks
 
         chosen = {}
-        menu(v, widgets, "sort", "depth", "turn", "Per row", "lock", "shape", "Dots")
+        menu(v, widgets, "depth", "depth", "Per row", "lock", "Dots")
         type_in(v, widgets, "gain", "2")
         type_in(v, widgets, "width", "3")
         v.set_color("lfp", by="depth", cmap="magma", limits=(1, 4))
@@ -449,8 +449,8 @@ def test_a_single_trace_offers_only_what_it_can_use(widgets):
     objects = {"voltage": trace, "rate": trace, "trials": nap.IntervalSet(0.2, 0.8)}
     units = {"voltage": "V", "rate": "Hz"}
     with inspected(widgets, objects, "voltage", center=1, span=2, units=units) as v:
-        assert {"range0", "range1", "lock", "shape", "add"} <= widgets.keys()
-        assert not {"Shared", "Per row", "gain", "range", "sort", "Traces"} & widgets.keys()
+        assert {"range0", "range1", "lock", "shape0", "add"} <= widgets.keys()
+        assert not {"Shared", "Per row", "gain", "range", "Traces"} & widgets.keys()
         menu(v, widgets, "add")
         assert "trials" in widgets and "rate" not in widgets  # which has another unit
 
@@ -461,7 +461,6 @@ def test_units_sort_turn_around_and_lie_on_a_scale(widgets):
         v.show_fields("units", "region", "depth")
         refresh(v, widgets)
         assert heights(panel) == [0, 1, 2, 3]
-        assert not {"sort", "turn"} & widgets.keys()  # the heads of the table do both
         menu(v, widgets, "region")
         assert heights(panel) == [1, 0, 2, 3]
         menu(v, widgets, "depth")
@@ -576,19 +575,18 @@ def test_another_line_shape_is_drawn_at_once(widgets):
     with inspected(widgets, {"speed": data}, "speed", center=4, span=8) as v, nothing_read(v):
         layer = v.views["speed"].primary
         plain = line(layer).copy()
-        menu(v, widgets, "shape", "Steps")
+        menu(v, widgets, "Steps")
         moves = np.diff(line(layer)[:-1], axis=0)
         assert (moves == 0).any(axis=1).all()  # it goes straight on or straight up
-        menu(v, widgets, "shape", "Dots")
+        menu(v, widgets, "Dots")
         assert layer.samples.visible and not layer.graphic.visible
-        menu(v, widgets, "shape", "Line")
+        menu(v, widgets, "Line")
         assert layer.graphic.visible
         np.testing.assert_array_equal(line(layer), plain)
 
 
-def test_an_open_list_of_shapes_keeps_a_size_that_python_gives_meanwhile(widgets):
+def test_another_shape_keeps_a_size_that_python_gave(widgets):
     with inspected(widgets, {"speed": wave()}, "speed") as v:
-        menu(v, widgets, "shape")
         v.set_marks("speed", width=3)
         menu(v, widgets, "Steps")
         marks = v.views["speed"].marks
@@ -863,7 +861,7 @@ def test_every_inspector_goes_from_what_is_shown_to_its_look_and_the_other_views
     sides = nap.IntervalSet([1, 5], [2, 7], metadata={"side": ["left", "right"]})
     objects = {"signals": frame(depth=[3, 1, 2]), "units": raster(), "sides": sides}
     orders = {
-        "signals": ("look", "range", "scale", "sort", "color", "width", "add"),
+        "signals": ("look", "range", "scale", "color", "width", "add"),
         "units": ("placed", "color", "height", "add"),
         "sides": ("labels", "lengths", "show0", "source", "opacity", "names", "shade"),
     }

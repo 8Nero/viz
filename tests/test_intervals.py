@@ -592,13 +592,13 @@ def test_a_search_finds_one_of_569_labels_in_a_small_light_window(widgets):
         refresh(v, widgets)
         first = lines()
         assert names[0] in first and len(first) < 10
-        buttons = [widgets[role] for role in ("##search", "all", "none")]
+        buttons = [widgets[role] for role in ("##search", "none")]
         assert all(0 < top.y and bottom.y < 280 for top, bottom in buttons)
         menu(v, widgets, names[0])
         assert drawn(v, "Cycles", over="Readings") == [1, 2, 3, 4]
         turn(300)
         assert lines() - first and len(lines()) < 10
-        assert [widgets[role] for role in ("##search", "all", "none")] == buttons
+        assert [widgets[role] for role in ("##search", "all")] == buttons
         write(v, "568")
         refresh(v, widgets)
         assert lines() == {names[-1]}

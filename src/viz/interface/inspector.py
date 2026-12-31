@@ -15,7 +15,7 @@ from ..style.coloring import ONE, VALUE, full_turn
 from ..style.colormaps import color_name
 from ..style.scales import between, bounded, counted, grouped, number, visible_time, within
 from ..style.theme import u32
-from ..style.widgets import HEIGHT, NAME, fit, text_width
+from ..style.widgets import EYES, HEIGHT, NAME, fit, text_width
 from ..views.layers import SHAPES, HeatmapLayer
 from ..views.probe_view import ORIENTATIONS
 from .facts import Facts
@@ -32,6 +32,9 @@ BARS = 56  # of the histogram of an image
 LENGTH_BARS = 28  # and of the one of interval lengths
 LISTED = 8  # labels that show without opening a list
 STATISTICS = "mean", "rms"
+# What stands for the shapes of a trace and for the orientations of a probe, in their order.
+SHAPE_SIGNS = icons.ICON_FA_CHART_LINE, icons.ICON_FA_STAIRS, icons.ICON_FA_ELLIPSIS
+TURN_SIGNS = None, icons.ICON_FA_ARROWS_UP_DOWN, icons.ICON_FA_ARROWS_LEFT_RIGHT
 STEPS = 1, 2, 4, 8, 16  # rows of contacts from one shown channel to the next
 
 
@@ -211,7 +214,7 @@ class Inspector(ImguiWindow):
             if on:
                 w.face(right - 44, y, 26, True)
             ink = colors.bright if on else None
-            ruler = icons.ICON_FA_RULER_VERTICAL
+            ruler = icons.ICON_FA_RULER_COMBINED
             if w.icon(ruler, f"{tip} ({key})", "guides", right - 31, y, ink=ink):
                 self.ui.switch_guides(view)
         if w.icon(icons.ICON_FA_XMARK, "Close the inspector", "close", right - 5, y):
@@ -720,31 +723,7 @@ class Inspector(ImguiWindow):
         w.middle(x, y + 27, width, text, ink)
 
     def _order(self, view):
-        """What sorts the columns, and whether distances say how far apart the rows are.
-
-        The heads of the table sort units, so these need no list of their fields.
-        """
-        w, facts = self.w, self._facts
-        fields = {name: field for name, field in view.fields.items() if field.plain}
-        if view.track.is_frame and view.count > 1 and not view.graded and fields:
-            x, y, width = self._row("Sort")
-
-            def items():
-                given = partial(view.sort_by, None, None, view.scaled)
-                yield Item("As given", given, view.sort_field is None)
-                for name, field in fields.items():
-                    choose = partial(view.sort_by, name, view.descending, view.scaled)
-                    yield Item(name, choose, name == view.sort_field, field.summary)
-
-            text = view.sort_field or "As given"
-            self._drop(view, text, "sort", items, x, y, width - 31, hint="Search fields")
-            right, down = x + width, view.down
-            ink = self.ui.colors.bright if down or view.sort_field else None
-            w.face(right - 26, y, 26, False)
-            arrow, tip = facts.arrow(down), "Turn the order around"
-            if w.icon(arrow, tip, "turn", right - 13, y, ink=ink, size=10):
-                turned = None if down else True  # None leaves it to viz again
-                view.sort_by(view.sort_field, turned, view.scaled)
+        """Whether distances say how far apart the rows are. The heads of the table sort them."""
         if view.heatmap and view.scale_option is not None:
             chosen = self._placed(view.graded)
             if chosen is not None:
@@ -752,6 +731,7 @@ class Inspector(ImguiWindow):
         elif view.track.is_group and view.count > 1:
             # The numbers that the table shows come first. The line is there before one of them
             # sorts, or a click on its head would move the table.
+            fields = {name: field for name, field in view.fields.items() if field.plain}
             numbers = [name for name in (*view.shown_fields, *fields) if name in fields]
             numbers = [name for name in numbers if fields[name].measured]
             chosen = self._placed(view.axis is not None) if numbers else None
@@ -781,15 +761,12 @@ class Inspector(ImguiWindow):
         x = self.left
 
         if "shape" in view.sizes:
-
-            def shapes():
-                for shape in SHAPES:
-                    choose = partial(change, "shape", shape)
-                    yield Item(shape.capitalize(), choose, shape == marks.shape)
-
-            text = marks.shape.capitalize()
-            self._drop(view, text, "shape", shapes, x, self.at, 58, width=110)
-            x += 63
+            texts, now = [shape.capitalize() for shape in SHAPES], SHAPES.index(marks.shape)
+            place = x, self.at, 84
+            chosen = self.w.choice("shape", texts, now, *place, signs=SHAPE_SIGNS)
+            if chosen is not None:
+                change("shape", SHAPES[chosen])
+            x += 89
         needs = {
             name: text_width(name.capitalize()) + text_width("auto") + 17 for name in names
         }
@@ -856,10 +833,10 @@ class Inspector(ImguiWindow):
                 )
 
         def foot(x, y, width):
-            if self.ui.widgets.button("Show all", "all", x + 8, y + 18, 76):
-                viewer._show_label(view.track, None, True)
-            if self.ui.widgets.button("Hide all", "none", x + 89, y + 18, 76):
-                viewer._show_label(view.track, None, False)
+            whole = view.track.groups.n_visible == len(view.track.groups.names)
+            tip, role = ("Hide all", "none") if whole else ("Show all", "all")
+            if self.w.eye(whole, tip, role, x + 17, y + 18):
+                viewer._show_label(view.track, None, not whole)
 
         x, y, width = self.left, self.at, self.right - self.left
         self.at += LINE
@@ -910,8 +887,7 @@ class Inspector(ImguiWindow):
         with w.font(size=NAME):
             w.text(left + indent, y, fit(name, room), colors.text if shown else colors.muted)
         w.text(right - 26, y, count, colors.hint, right=True)
-        eye = icons.ICON_FA_EYE if shown else icons.ICON_FA_EYE_SLASH
-        w.glyph(right - 7, y, eye, colors.hint if shown else colors.muted, 11)
+        w.glyph(right - 7, y, EYES[shown], colors.text if shown else colors.muted, 11)
         if clicked:
             self._toggle_label(view.track, k)
 
@@ -935,17 +911,19 @@ class Inspector(ImguiWindow):
         probe = viewer.views[link.probe.name]
         x, y, width = self._row("Probe")
         follows = view.name in link.targets
-        if self.w.switch("", "follow", follows, self.right - 26, y, 26):
+        sign = icons.ICON_FA_LINK if follows else icons.ICON_FA_LINK_SLASH
+        tip = "Keep these rows" if follows else "Follow the probe"
+        ink = self.ui.colors.bright if follows else None
+        if self.w.icon(sign, tip, "follow", x + width - 12, y, ink=ink):
             viewer._select_probe(link, link.selected, link.step, link.targets ^ {view.name})
-        imgui.set_item_tooltip("Rows follow the probe")
-        if self.w.button(probe.name, "probe", x, y, width - 38):
+        if self.w.button(probe.name, "probe", x, y, width - 31):
             if not probe.visible:
                 viewer.maximize()
                 viewer.show(probe.name)
             self.open(probe)
 
     def _contacts(self, view):
-        self._groups(view, [self._input, self._kept], [self._color, self._turned], [self._followers])
+        self._groups(view, [self._input, self._kept], [self._color, self._turned])
 
     def _input(self, view):
         """The input whose rows a probe shows."""
@@ -985,20 +963,9 @@ class Inspector(ImguiWindow):
         x, y, width = self._row("Orientation")
         now = ORIENTATIONS.index(view.orientation)
         names = [name.capitalize() for name in ORIENTATIONS]
-        chosen = self.w.choice("orientation", names, now, x, y, width)
+        chosen = self.w.choice("orientation", names, now, x, y, width, signs=TURN_SIGNS)
         if chosen is not None:
             self.viewer.set_orientation(view.link.probe, ORIENTATIONS[chosen])
-
-    def _followers(self, view):
-        """The views whose rows go along with the contacts of a probe."""
-        link = view.link
-        with self.w.font(size=NAME):
-            self.w.text(self.left, self.at, "Views that follow it", self.ui.colors.hint)
-        self.at += 28
-        for name in link.contacts:
-            if self._switch(name, f"follow {name}", name in link.targets):
-                targets = link.targets ^ {name}
-                self.viewer._select_probe(link, link.selected, link.step, targets)
 
     def _overlays(self, view):
         """What lies on this plot besides its own data, and what else could."""
@@ -1048,9 +1015,8 @@ class Inspector(ImguiWindow):
             viewer.remove_layer(view.name, layer.name)
             return
         icons_at -= 22
-        eye = icons.ICON_FA_EYE if layer.visible else icons.ICON_FA_EYE_SLASH
         tip = "Hide it here" if layer.visible else "Show it here"
-        if w.icon(eye, tip, f"eye {layer.name}", icons_at, y, width=22):
+        if w.eye(layer.visible, tip, f"eye {layer.name}", icons_at, y):
             viewer.set_layer_visible(view.name, layer.name, not layer.visible)
         icons_at -= 22
         room = icons_at + 8 - (x + 18)
