@@ -8,7 +8,7 @@ import numpy as np
 from imgui_bundle import imgui
 
 from ..data.fields import Field
-from ..style.coloring import Paint, check_paint
+from ..style.coloring import ROWS, Paint, check_paint
 from ..style.scales import tick_step
 from ..style.theme import pack, rgba, u32, veil
 from ..style.widgets import FONT_SIZE, fit, text_width
@@ -53,6 +53,7 @@ class ProbeView(View):
         self.link = link
         self.panels = panels  # those with rows on this probe, in the order of the inputs
         self.orientation = "auto"  # one of `ORIENTATIONS`
+        self.chosen_input = None  # the name of the one to show, None leaves it to viz
         self.trial = None  # which contacts a box that is still being drawn would keep
         self._last = None  # the places of the last draw and the rectangle that they are for
         self._measure()
@@ -119,8 +120,8 @@ class ProbeView(View):
 
     def rows_at(self, i):
         """The inputs with rows on a contact and their names, first the input on show."""
-        shown = self.follows(self.look)
-        for name in sorted(self.inputs, key=lambda name: name != shown):
+        shown = self.shown
+        for name in sorted(self.inputs, key=lambda name: self.inputs[name] is not shown):
             if (text := self.fields[name].text(i)) != NONE:
                 yield name, text
 
@@ -162,32 +163,39 @@ class ProbeView(View):
     # The input on show, and the colors.
 
     @property
-    def _followers(self):
-        """The views that follow the contacts, without a path, which has no rows."""
-        return (p for p in self.inputs.values() if p.name in self.link.targets and not p.state)
+    def shown(self):
+        """The view of the input whose rows the contacts show, whatever their colors follow.
+
+        By itself it is the first one that follows, but an image only without any other. A path
+        has no rows.
+        """
+        if self.chosen_input is not None:
+            return self.inputs[self.chosen_input]
+        following = [
+            p for p in self.inputs.values() if p.name in self.link.targets and not p.state
+        ]
+        return min(following, key=lambda p: bool(p.heatmap), default=None)
 
     def follows(self, look, rule=None):
-        """The name of an input or a field, by itself the first view that follows with colors
-        for its rows, unlike an image."""
-        if (by := (rule or self.rule(look)).by) is not None:
-            return by
-        return next((p.name for p in self._followers if not p.heatmap), DEPTH)
+        by = (rule or self.rule(look)).by
+        if by in (None, ROWS):
+            return ROWS if self.shown else DEPTH
+        return by
 
     @property
     def host(self):
         """The view whose colors the contacts have, or None if they follow something else."""
-        return self.inputs.get(self.follows(self.look))
+        return self.shown if self.follows(self.look) == ROWS else None
 
     def lit_by(self, selected=None):
         """The contacts to draw bright, now or after a box that would keep `selected`.
 
-        They are those with rows on show in the input that the probe shows. Colors of another
-        kind leave that to the first view that follows. A kept contact without any row is
+        They are those with rows on show in the input that the probe shows. A kept contact without any row is
         bright too, or nobody could see what a box keeps.
         """
         link = self.link
         selected = link.selected if selected is None else selected
-        view = self.host or next(self._followers, None)
+        view = self.shown
         if view is None or view.name in link.targets:
             return link.sample(selected) if view and view.name in link.frames else selected
         sites, lit = link.contacts[view.name], selected.copy()
@@ -199,9 +207,9 @@ class ProbeView(View):
     def _bare(self):
         """The contacts without any row in the input on show, nor a color of their own."""
         bare = np.zeros(self.count, dtype=bool)
-        if self.host is not None:
+        if self.shown is not None:
             bare[:] = True
-            bare[self.link.contacts[self.host.name]] = False
+            bare[self.link.contacts[self.shown.name]] = False
             bare[[i for owner, i in self.rule(self.look).own if owner is None]] = False
         return bare
 
@@ -221,7 +229,7 @@ class ProbeView(View):
     def contact_paint(self, rule):
         """The color of each contact. One where the input has no row is grey."""
         by, colors = self.follows(self.look, rule), self.colors
-        host = self.inputs.get(by)
+        host = self.shown if by == ROWS else None
         if host is None:
             field = self.color_fields.get(by)
             base = colors.probes[(self.link.number - 1) % 4]
@@ -247,10 +255,10 @@ class ProbeView(View):
 
     def check_colors(self, look, rule, limits):
         by = self.follows(look, rule)
-        if by in self.inputs and (by in rule.maps or limits is not None):
+        if by == ROWS and (by in rule.maps or limits is not None):
             raise ValueError(
-                f"The contacts of {self.name} have the colors of their rows in {by}. Color that "
-                f"one, or pass by={DEPTH!r} or another field as well"
+                f"The contacts of {self.name} have the colors of their rows in "
+                f"{self.shown.name}. Color that one, or pass by={DEPTH!r} or another field as well"
             )
         check_paint(self.contact_paint(rule), rule, limits)
 
@@ -413,7 +421,7 @@ class ProbeView(View):
         They are the units on show of the group that the contacts show. The bars begin at the
         side of the shank that has no depth scale, and all have one scale of their own.
         """
-        view, at = self.host, self.places
+        view, at = self.shown, self.places
         room = min(20, at.free - 5)
         if view is None or not view.track.is_group or room < 3:
             return []

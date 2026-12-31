@@ -300,13 +300,12 @@ def test_the_code_also_hides_every_row():
 def test_the_input_that_a_probe_shows_is_in_the_code():
     given, links = session(), probes()
     with open_viewer(given, probes=links) as v:
-        v.set_color("probe", by=ODD)
-        assert not v.code()  # which it shows by itself
-        v.set_color("probe", by="units")
+        v.set_probe("probe", shows="units")
         v.set_color("probe", {70: "red"})
         code, table = v.code(), v.views["probe"].paint.table
-        assert 'viewer.set_color("probe", by="units")' in code
+        assert 'viewer.set_probe("probe", shows="units")' in code
         v.set_color("probe")
+        v.set_probe("probe")
         run(code, v, given)
         np.testing.assert_array_equal(v.views["probe"].paint.table, table)
 

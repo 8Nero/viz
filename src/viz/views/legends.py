@@ -7,7 +7,7 @@ from typing import NamedTuple
 import numpy as np
 from imgui_bundle import imgui
 
-from ..style.coloring import ONE, TIME
+from ..style.coloring import TIME
 from ..style.overlays import PLATE, corner, picked_label
 from ..style.scales import between, grouped, lasting, within
 from ..style.theme import pack, u32
@@ -118,9 +118,9 @@ class Legends:
         if view not in self.viewer.panels:
             runs = [Run(view.name, ink, 10, True, target=view), *self.readings(view, hover)]
             several = view in self.viewer.probe_views and len(view.inputs) > 1
-            if several and len(runs) == 1 and (by := view.follows(view.look)) != ONE:
+            if several and len(runs) == 1 and view.shown:
                 # The contacts lie in the same places whatever they show.
-                runs.append(Run(by, target=view.link))
+                runs.append(Run(view.shown.name, target=view.link))
             return runs
         primary, readings = view.primary, self.readings(view, hover)
         if not primary.enabled:
@@ -336,7 +336,7 @@ class Legends:
         if view in self.viewer.probe_views and target is view.link:
             self.point(target, "Click to show another input")
             if imgui.is_mouse_clicked(0):
-                self.ui.pickers.open_sources(view, (left, middle - 11, 0, 22))
+                self.ui.pickers.open_inputs(view, (left, middle - 11, 0, 22))
             return True
         if target is not view and target is view.primary:
             imgui.set_mouse_cursor(imgui.MouseCursor_.hand)

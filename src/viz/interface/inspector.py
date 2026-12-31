@@ -945,7 +945,17 @@ class Inspector(ImguiWindow):
             self.open(probe)
 
     def _contacts(self, view):
-        self._groups(view, [self._kept], [self._color, self._turned], [self._followers])
+        self._groups(view, [self._input, self._kept], [self._color, self._turned], [self._followers])
+
+    def _input(self, view):
+        """The input whose rows a probe shows."""
+        if len(view.inputs) < 2:
+            return
+        x, y, width = self._row("Shows")
+        text = view.shown.name if view.shown else "None"
+        opened = self.ui.pickers.opened("inputs", view.name)
+        if self.w.field(text, "input", x, y, width, opened=opened):
+            self.ui.pickers.open_inputs(view, (x, y - HEIGHT / 2, width, HEIGHT))
 
     def _kept(self, view):
         """Which contacts of a probe are kept."""

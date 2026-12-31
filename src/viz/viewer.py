@@ -27,7 +27,7 @@ from .layout import (
     parse,
     probe_shape,
 )
-from .style.coloring import AUTOMATIC, EACH, ONE, TIME, VALUE, ColorRule
+from .style.coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
 from .style.colormaps import colormap, hex_color
 from .style.scales import increasing
 from .style.theme import palette
@@ -582,10 +582,9 @@ class Viewer:
         field. The value None takes a color back.
 
         `by` is what the colors follow: a metadata field, "each" row, the "value" of a trace or,
-        along a path, "time" or another trace. For a probe it can be the name of a linked input,
-        which the contacts then show: its colors, and which of its rows are on show. `cmap` is
-        any color map of the cmap package or your own list of colors, and `limits` are the
-        (low, high) values at its ends.
+        along a path, "time" or another trace. The contacts of a probe take the colors of the
+        "rows" that it shows. `cmap` is any color map of the cmap package or your own list of
+        colors, and `limits` are the (low, high) values at its ends.
 
         An image, a path and traces keep separate choices.
         """
@@ -598,7 +597,7 @@ class Viewer:
         if view.look == "points":
             return (EACH,)
         if view in self.probe_views:
-            return tuple(view.inputs)
+            return (ROWS,) if view.shown else ()
         track = view.track
         if view.look == "path":
             traces = [p for p in self.panels if p.track.kind == "trace"]
@@ -997,6 +996,20 @@ class Viewer:
             targets = (targets,)
         names = set(link.contacts) if targets is None else set(map(str, targets))
         self._select_probe(link, selected, step, names)
+
+    def set_probe(self, probe, shows=None):
+        """Choose the input whose rows a probe shows, by its name. None leaves it to viz.
+
+        A contact is bright where this input has a row on show, faint where that is left out
+        and dim where there is none. For units, bars beside the shanks count them at each depth.
+        The contacts have the colors of these rows unless `set_color` gives them others.
+        `probe` is the object that viz.show got, or its name.
+        """
+        view = self.views[self._linked(probe).probe.name]
+        if shows is not None and str(shows) not in view.inputs:
+            raise ValueError(f"{view.name} can show {', '.join(map(repr, view.inputs))}")
+        view.chosen_input = None if shows is None else str(shows)
+        self._present()
 
     def set_orientation(self, probe, orientation="auto"):
         """Keep a probe "upright" or "sideways", wherever it is and whatever room it has.

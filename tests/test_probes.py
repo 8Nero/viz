@@ -627,7 +627,7 @@ def test_a_probe_shows_the_input_that_was_chosen(sources, probe, widgets):
         v.set_color("Units", {8: "#00ff00", 21: "#0000ff"})
         red, green, blue = (rgba([c])[0].tolist() for c in ("#ff0000", "#00ff00", "#0000ff"))
         assert contacts.host is frame and told(v, probe.name) == f"{probe.name}  LFP"
-        v.set_color(probe.name, by="Units")
+        v.set_probe(probe, shows="Units")
         assert contacts.host is units and told(v, probe.name) == f"{probe.name}  Units"
         table = contacts.paint.table.tolist()
         assert table[1] == green and [table[i] for i in (2, 4, 5)] == [grey] * 3
@@ -640,7 +640,7 @@ def test_a_probe_shows_the_input_that_was_chosen(sources, probe, widgets):
         v.select_contacts(probe, [10, 20, 30], step=2)
         assert np.flatnonzero(contacts.lit_by()).tolist() == [0, 1, 2]  # a step skips no unit
 
-        v.set_color(probe.name, by="LFP")
+        v.set_probe(probe, shows="LFP")
         assert np.flatnonzero(contacts.lit_by()).tolist() == [0, 2]
         v.select_contacts(probe)
         v.set_columns("LFP", ["a", "b"])  # which no longer follows, but is still on show
@@ -649,9 +649,11 @@ def test_a_probe_shows_the_input_that_was_chosen(sources, probe, widgets):
         v.set_heatmap("LFP")
         assert contacts.paint.table[0].tolist() == red  # as the same rows have as traces
         with pytest.raises(ValueError, match="their rows in LFP"):
-            v.set_color(probe.name, by="LFP", cmap="viridis")
-        with pytest.raises(ValueError, match="'LFP', 'Units', 'shank'"):
+            v.set_color(probe.name, by="rows", cmap="viridis")
+        with pytest.raises(ValueError, match="'rows', 'shank'"):
             v.set_color(probe.name, by="depth")
+        with pytest.raises(ValueError, match="can show 'LFP', 'Units'"):
+            v.set_probe(probe, shows="speed")
         inspect_all(v, widgets)
 
 
@@ -660,7 +662,7 @@ def test_bars_beside_the_shanks_count_the_units_on_show(sources, probe):
         view = v.views[probe.name]
         draw(v)
         assert not view.bars()  # it shows the LFP
-        v.set_color(probe.name, by="Units")
+        v.set_probe(probe, shows="Units")
         v.set_color("Units", {8: "#00ff00", 21: "#0000ff"})
         for layout in (probe.name, ["LFP", "Units"]), [probe.name, "LFP", "Units"]:
             v.set_layout(layout)
@@ -675,6 +677,9 @@ def test_bars_beside_the_shanks_count_the_units_on_show(sources, probe):
             pair = [b for b, m in zip(bars, middles) if abs(m - depth[1]) < 0.1]
             (a, b), (c, d) = sorted((low[across], high[across]) for low, high, _ in pair)
             assert a < b <= c < d  # side by side
+        lit = view.lit_by()
+        v.set_color(probe.name, by="shank")  # the color changes only the color
+        assert view.bars() == bars and (view.lit_by() == lit).all() and view.shown.name == "Units"
         v.set_columns("Units", [8])
         assert len(view.bars()) == 1
         v.set_columns("Units", [])
@@ -687,13 +692,14 @@ def test_the_input_of_a_probe_is_chosen_beside_its_name(sources, probe, widgets)
         draw(v)
         click(v, ((contacts.line_end - 12, contacts.subplot.viewport.rect[1] + 34),) * 2)
         refresh(v, widgets)
-        assert {"LFP", "Units", "shank"} <= set(widgets) and v.selected is None
+        assert {"Auto", "LFP", "Units"} <= set(widgets) and v.selected is None
         menu(v, widgets, "LFP")
-        assert contacts.chosen.by == "LFP"  # it stays, also when only the units follow
+        assert contacts.chosen_input == "LFP"  # it stays, also when only the units follow
         v.select_contacts(probe, targets=["Units"])
         assert contacts.host is v.views["LFP"]
-        v.set_color(probe.name)
-        assert contacts.host is v.views["Units"]
+        inspect(v, widgets, probe.name)
+        menu(v, widgets, "input", "Auto")
+        assert contacts.chosen_input is None and contacts.host is v.views["Units"]
 
 
 def test_pointing_at_a_contact_tells_every_row_on_it(sources, probe):
@@ -705,7 +711,7 @@ def test_pointing_at_a_contact_tells_every_row_on_it(sources, probe):
         draw(v)
         point(v, *on(v, probe, 20)[0])
         assert told(v, probe.name) == f"{probe.name}  20  15 µm  LFP d  Units 8, 21"
-        v.set_color(probe.name, by="Units")
+        v.set_probe(probe, shows="Units")
         assert told(v, probe.name) == f"{probe.name}  20  15 µm  Units 8, 21  LFP d"
         point(v, *on(v, probe, 60)[0])
         assert told(v, probe.name) == f"{probe.name}  60  30 µm"

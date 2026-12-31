@@ -155,6 +155,8 @@ def look(viewer):
             lines.extend(_rows(viewer, panel))
     # Before the layout as well, because its pixels are for a probe that stands or lies so.
     for view in viewer.probe_views:
+        if view.chosen_input is not None:
+            lines.append(_call("set_probe", view.name, shows=view.chosen_input))
         if view.orientation != "auto":
             lines.append(_call("set_orientation", view.name, view.orientation))
     lines.extend(_layout(viewer))

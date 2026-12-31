@@ -14,6 +14,7 @@ from ..style.coloring import (
     AUTOMATIC,
     EACH,
     ONE,
+    ROWS,
     TIME,
     VALUE,
     ColorRule,
@@ -525,6 +526,7 @@ class Pickers:
             EACH: f"Each {view.noun}",
             VALUE: "Value",
             TIME: "Time",
+            ROWS: "As its rows",
         }
         # An image and shares of one say nothing in a single color.
         offered = () if view.look == "image" or view.areas else (ONE,)
@@ -551,11 +553,9 @@ class Pickers:
             usual = view.follows(view.look, replace(rule, by=None))
             # The field is called "As labels" beside this list.
             labels = view.track.groups if view in self.viewer.panels else None
-            # An input that was picked for a probe stays, also once it follows it no more.
-            stays = view.inputs if view.look == "contacts" and len(view.inputs) > 1 else ()
             for by, name in self.sources(view).items():
                 # The usual one stays automatic, so that it goes along with other labels.
-                new = replace(rule, by=None if by == usual and by not in stays else by)
+                new = replace(rule, by=None if by == usual else by)
                 choose = partial(self.viewer._set_rule, view, new)
                 colors = self._strip(view, new, by)
                 hint = "labels" if labels and by == labels.name else ""
@@ -569,6 +569,17 @@ class Pickers:
             hint="Search fields",
             foot=partial(self._source_foot, view),
         )
+
+    def open_inputs(self, probe, rect):
+        """Choose the input that a probe shows. It stays, also once it no longer follows."""
+
+        def items():
+            now, choose = probe.chosen_input, self.viewer.set_probe
+            yield Item("Auto", partial(choose, probe.name), now is None, "first that follows")
+            for name, view in probe.inputs.items():
+                yield Item(name, partial(choose, probe.name, name), name == now, view.type_name)
+
+        self.list(("inputs", probe.name), probe, rect, lambda text: search([*items()], text))
 
     def _source_foot(self, view, x, y, width):
         """The way back from every choice of colors, including those of single rows."""
