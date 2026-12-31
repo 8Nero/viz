@@ -7,7 +7,6 @@ from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
 from ..style.coloring import ONE
-from ..style.scales import counted, grouped
 from ..style.widgets import NAME, SHORT_LIST, fit, text_width
 from .pickers import Item, search, used_colors, with_numbers
 
@@ -56,7 +55,10 @@ class Facts:
         if not view.tabled:
             y = self._title(y - 8, view.picked, chooser=True) + 9
             return self._fields(y, view.shown_fields)
-        y = self._title(y - 8, None, chooser=True)
+        if len(self._known()) > 2:
+            y = self._title(y - 8, None, chooser=True)
+        else:
+            self.ui.widgets.line(x + 1, y - 8, width - 1)
         # What is missing of a picked row comes below the table, so that the row stays under the
         # pointer.
         columns = self._columns()
@@ -119,24 +121,20 @@ class Facts:
         return self.view.has_rows and not self.view.heatmap
 
     def _title(self, y, i, chooser=False):
-        """The name of a row or the number of all, and the way to choose or hide them."""
+        """The name of a row or of all, and the way to choose the fields.
+
+        The head of a table names its rows already.
+        """
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
         known, shown = self._known(), view.shown_fields
         w.line(self.x + 1, y, self.width - 1)
         y += 20
-        some = i is None and view.shown_count < view.count
-        hides = i is None and view.count > 1 and self._hides()
         indent = 0
         if i is not None and self._tinted():
             indent = 18
             self._swatch(i, y, self._place(i))
         if i is None:
-            title = counted(view.count, view.noun)
-            if some:
-                title = f"{grouped(view.shown_count)} of {title}"
-            elif view.count > 1:
-                # The head has their number, and a video has them all in its list.
-                title = f"All {view.noun}s"
+            title = "" if view.tabled else f"All {view.noun}s"
         else:
             title = view.row_name(i)
             if title.lstrip("-").replace(".", "", 1).isdigit():  # a number needs its word
@@ -149,15 +147,19 @@ class Facts:
             right = self._chooser(label, y)
         ink = colors.hint if i is None else colors.bright
         with w.font(bold=True, size=NAME):
-            title = fit(title, right - self.left - indent - 22 * (some or hides) - 8)
-            w.text(self.left + indent, y, title, ink)
-            at = self.left + text_width(title) + 14
-        # Crossed as long as any row is hidden, like the eye of such a row.
-        if some and w.eye(False, "Show all", "every", at, y):
-            self._show_all()
-        elif hides and not some and w.eye(True, "Hide all", "none", at, y):
-            self._keep([])
+            title = fit(title, right - self.left - indent - 8)
+            if title:
+                w.text(self.left + indent, y, title, ink)
         return y + 14
+
+    def _eye(self, y):
+        """Hide or show all rows, above their own eyes. Crossed as long as any is hidden."""
+        w, view, x = self.ui.widgets, self.view, self.right - 7
+        if view.shown_count < view.count:
+            if w.eye(False, "Show all", "every", x, y):
+                self._show_all()
+        elif view.count > 1 and self._hides() and w.eye(True, "Hide all", "none", x, y):
+            self._keep([])
 
     def _hides(self):
         """Whether the rows of this view can be hidden one by one."""
@@ -344,6 +346,7 @@ class Facts:
             y, height = y + 28, max(height - 28, HEAD + FEWEST * ROW)
         self._listed = order
         self._header(columns, y + 12)
+        self._eye(y + 12)
         w.line(self.x + 1, y + 26, self.width - 1)
         # Follow a selection that was made elsewhere, once.
         if view.picked != self._seen.get(view.name):
@@ -515,9 +518,9 @@ class Facts:
         x, width = self.x + 6, self.width - 6
         shown, picked = view.shows(i), view.picked == i
         left, right = columns[0][1], self.right
-        pressed = imgui.HoveredFlags_.allow_when_blocked_by_active_item  # such as its own eye
-        over = imgui.is_window_hovered(pressed)
-        over &= abs(imgui.get_io().mouse_pos.y - y) <= ROW / 2
+        over = w.points_at(y, ROW)
+        if over:
+            self.ui.inspector.point(view, row=i)
         if over or picked:
             # From the edge of the inspector, which the list leaves free to be dragged.
             draw = imgui.get_window_draw_list()
@@ -531,9 +534,7 @@ class Facts:
         # The parts of a row that do something else come first, so that they get the click.
         if self._hides() and (over or not shown):
             verb = "Hide" if shown else "Show"
-            tip = f"{verb} {view.row_name(i)}. Shift-click goes on from the last one"
-            tip += "\nAlt-click shows only this one"
-            if w.eye(shown, tip, f"eye{i}", right - 7, y):
+            if w.eye(shown, f"{verb} {view.row_name(i)}", f"eye{i}", right - 7, y):
                 self._toggle(i)
         place = None if squares is None else self._place(i)
         if place is not None:

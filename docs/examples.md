@@ -28,7 +28,7 @@ The first four make their own data. The others open published recordings, which 
 
 - Click the name **decoded** and go through **Traces**, **Image**, **Areas** and **Path**. The inspectors of **states** and **sections** offer the same four, because their columns add up to one as well.
 - Click the name **tracking** and choose **Scale → Shared**. The likelihood becomes a flat line beside centimeters.
-- Press **Shift G** to hide all names and values, and point at a view to see its own.
+- Point at a view to see its names and values, and press **Shift G** to keep those of all views.
 
 ## A shared probe
 

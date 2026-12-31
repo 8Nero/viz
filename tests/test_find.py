@@ -221,7 +221,7 @@ def test_the_empty_list_has_every_key_that_does_something_now(widgets, mp4_path)
             assert not v.controls.find.opened
             return {item.text for item in v.controls.find._items}
 
-        rows, measure = "Select the row below", "Measure a time"
+        rows, measure = "Select the row below", "Measure a time. Drag its ends to adjust it"
         keys = {text for key in KEYS for text in key.both or (key.description,)}
         assert listed() >= keys - {"Find anything, or see all keys"} | {measure, "Light theme"}
         v.hide("units")
@@ -249,7 +249,7 @@ def test_every_line_of_the_empty_list_fits(monkeypatch):
         send(v, "wheel", x=640, y=400, dx=0, dy=5000)
         draw(v)
         assert {text for text, _ in cut} >= {
-            "Measure a time",
+            "Measure a time. Drag its ends to adjust it",
             "Click to show the view, drag to place it",
         }
         assert all(text == whole for whole, text in cut)

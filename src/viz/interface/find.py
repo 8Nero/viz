@@ -319,16 +319,19 @@ def gestures(viewer):
         if any(p.sizes or p.heatmap for p in panels):
             yield "Alt + scroll", "Size what is drawn. With Shift its width"
         if panels:
-            yield "Shift + drag", "Measure a time"
-        if any(p.has_rows and p.count > 1 for p in panels):
-            yield "An eye in the inspector", "Hide a row. Shift for a range, Alt for all others"
+            yield "Shift + drag", "Measure a time. Drag its ends to adjust it"
+        if any(p.has_rows and p.count > 1 or p.track.groups for p in panels):
+            yield "Inspector row", "Point at a row or label to see it stand out in the plots"
+            yield "An eye in the inspector", "Hide one. Shift for a range, Alt for all others"
         if any(probe.visible for probe in viewer.probe_views):
             yield "Drag on a probe", "Keep the contacts in the box in every view"
             yield "Shank number", "Click to keep that shank. Shift adds or drops it"
         if any(probe.visible and len(probe.inputs) > 1 for probe in viewer.probe_views):
             yield "Input beside a probe's name", "Click to show the rows of another"
     if count:
-        yield "Double-click", "Frame an interval, or reset any other view"
+        text = f"Drag it, {COMMAND}-click to type, double-click for auto"
+        yield "Inspector number", text
+        yield "Double-click", "Fit an interval or a measured time, or reset the view"
         yield "Click a name", "Open the inspector. Right-click for more"
         if any(p.jump_targets for p in panels):
             yield "Right-click", "Fit or copy the interval under the pointer"

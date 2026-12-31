@@ -327,7 +327,7 @@ def test_what_lies_behind_a_path_moves_the_camera_and_leaves_the_path(spiral, wi
         path, window = state.data, v._window
         assert not state.reference.visible and area.x_range[0] > 68
         for choice, count, first in (
-            ("The whole recording", 1000, 0),
+            ("All", 1000, 0),
             ("What is in view now", 21, 69),
             ("laps", 21 + 51, 10),
         ):

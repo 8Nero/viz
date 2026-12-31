@@ -43,6 +43,7 @@ class Item(NamedTuple):
     colors: list = ()  # packed for ImGui, at the right
     curve: np.ndarray | None = None  # numbers to draw instead of the hint
     preview: ColorRule | None = None  # what the plots show while the pointer is here
+    point: Callable | None = None  # lets what it names stand out there
 
 
 def search(items, text):
@@ -269,6 +270,8 @@ class _List(Lines, _Popup):
         if not items:
             w.text(x + 16, top + 14, "Nothing by that name", colors.hint)
         self.ui.pickers.preview(lit and (self._at, lit.text), lit and lit.preview)
+        if lit and lit.point:
+            lit.point()
         if self._foot:
             foot = y + self.height - self._low
             w.line(x + 1, foot, self.width - 2)

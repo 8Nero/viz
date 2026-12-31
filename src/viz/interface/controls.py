@@ -54,6 +54,15 @@ class Shortcut(NamedTuple):
         return zip(self.both, keys, (partial(action, -1), partial(action, 1)))
 
 
+class Grab(NamedTuple):
+    """A drag that began over a time plot. It moves the window unless it measures."""
+
+    panel: object
+    since: float | None = None  # the end of the measured time that stays where it is
+    slip: float = 0.0  # pixels from the press to the end that moves
+    kept: tuple | None = None  # the measured time that Esc brings back
+
+
 # One table feeds the key handler, the tooltips, the menus and Find.
 KEYS = [
     Shortcut("Space", "toggle", "Play or pause", [" "]),
@@ -158,6 +167,7 @@ MODIFIERS = {
     "Alt": imgui.Key.mod_alt,
     "Meta": imgui.Key.mod_super,
 }
+REACH = 6  # pixels from an end of the measured time within which a drag takes it
 REPEAT = 0.25, 0.1  # seconds before a held arrow repeats, and between its steps
 # GLFW's keypad + and keypad Enter arrive under this one name. Only + also types a character.
 KEYPAD_ENTER = chr(335)
@@ -216,7 +226,8 @@ class Controls(ImguiWindow):
         self._place = 0, 0  # where it was last
         self._turned = 0  # when it last pressed, let go, came or left
         self._pressed_view = None  # where the last press began, unless on a name
-        self._grab = None  # the time plot where a drag began, and its time if that measures
+        self._grab = None  # the drag that began over a time plot
+        self._pressed_range = None  # the measured time below the last press
         self._box = None  # the probe where a drag began, its place and that of the probe
         self._panned = 0.0, 0.0  # pixels of this drag, and those that moved the window
         self._scrolled = 0.0, 0.0, 0.0  # sideways and up in this gesture, and when it ends
@@ -396,7 +407,7 @@ class Controls(ImguiWindow):
         self.timeline.toggle()
 
     def drop_drag(self):
-        """Take back a measured time or a box, or leave what was dragged where it is.
+        """Take back what a drag measured or a box, or leave what was dragged where it is.
 
         Return whether there was a drag over the plots.
         """
@@ -409,9 +420,8 @@ class Controls(ImguiWindow):
         if not imgui.is_mouse_dragging(0):
             return False
         if grab is not None:
-            _, since = grab
-            if since is not None:
-                self.viewer.range = None
+            if grab.since is not None:
+                self.viewer.range = grab.kept
         elif picture in self.viewer.tiles:
             picture.subplot.controller.enabled = False  # until the next draw
         else:
@@ -666,6 +676,7 @@ class Controls(ImguiWindow):
         self.legends.settle()
         self.menus.draw()
         self.pickers.draw()
+        self.viewer._point(*self.inspector.pointed)
         self.widgets.settle()
         self.find.draw()
         self._message()
@@ -810,8 +821,12 @@ class Controls(ImguiWindow):
         # A drag belongs to the plot where it began, wherever the pointer goes. One that
         # began in a spatial view must not move time.
         if imgui.is_mouse_clicked(0):
-            since = hover.time if timed and io.key_shift else None
-            self._grab = (hovered, since) if timed and not over_name else None
+            if not twice:  # the first click of two lets go of the measured time
+                self._pressed_range = self._range_at(hovered, hover) if timed else None
+            self._grab = None
+            if timed and not over_name:
+                measures = Grab(hovered, hover.time) if io.key_shift else None
+                self._grab = measures or self._end_at(hovered) or Grab(hovered)
             self._panned = 0.0, 0.0
             if over_name:
                 self._pressed_view = None
@@ -823,15 +838,21 @@ class Controls(ImguiWindow):
         if self._box is not None:
             self._drag_box(*self._box)
         if self._grab is not None and total is not None:
-            panel, since = self._grab
-            if since is not None:
-                self._measure(panel, since)
+            panel = self._grab.panel
+            if self._grab.since is not None:
+                self._measure(self._grab)
             elif total.x != self._panned[0]:
                 # Beyond an end of the session the window waits for the pointer to come back.
                 per_second = max(1, panel.subplot.viewport.rect[2]) / viewer.span  # pixels
                 before, applied = viewer.center, self._panned[1]
                 viewer._pan(before - (total.x - applied) / per_second)
                 self._panned = total.x, applied + (before - viewer.center) * per_second
+        if imgui.is_mouse_down(0):
+            on_end = self._grab is not None and self._grab.kept is not None
+        else:
+            on_end = timed and not over_name and self._end_at(hovered) is not None
+        if on_end:
+            imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
         if hover is None:
             return
         if timed:
@@ -845,10 +866,9 @@ class Controls(ImguiWindow):
         if timed:
             if hover.row is not None and hovered.has_rows:
                 self._item = hover.item
-            if imgui.is_mouse_clicked(1) and (
-                hit := hovered.interval_hit(hover.time, io.mouse_pos.y)
-            ):
-                self.menus.open_band(*hit)
+            if imgui.is_mouse_clicked(1):
+                if hit := hovered.interval_hit(hover.time, io.mouse_pos.y):
+                    self.menus.open_band(*hit)
         if twice:
             self._fit(hovered, hover)
         elif self._clicked(hovered):
@@ -899,11 +919,32 @@ class Controls(ImguiWindow):
         elif up:
             viewer._zoom(2 ** (-up / 4), t)
 
-    def _measure(self, panel, since):
-        """Select the time from the press to the pointer. The ruler tells how long it is."""
+    def _range_at(self, panel, hover):
+        """The measured time if the pointer is on it or next to one of its ends, or None."""
+        measured = self.viewer.range
+        if measured is None or hover is None:
+            return None
+        inside = measured[0] <= hover.time <= measured[1]
+        return measured if inside or self._end_at(panel) else None
+
+    def _end_at(self, panel):
+        """The drag of the end of the measured time next to the pointer, or None."""
         viewer = self.viewer
+        if viewer.range is None:
+            return None
         left, _, width, _ = panel.subplot.viewport.rect
-        x = min(max(imgui.get_io().mouse_pos.x, left), left + width)
+        x, ends = imgui.get_io().mouse_pos.x, viewer.range
+        slips = [left + (0.5 + (t - viewer.center) / viewer.span) * width - x for t in ends]
+        k = int(abs(slips[1]) < abs(slips[0]))
+        if abs(slips[k]) > REACH or not left <= x + slips[k] <= left + width:
+            return None
+        return Grab(panel, ends[1 - k], slips[k], ends)
+
+    def _measure(self, grab):
+        """Select the time from the end that stays to the pointer. The ruler tells its length."""
+        viewer, (panel, since, slip, _) = self.viewer, grab
+        left, _, width, _ = panel.subplot.viewport.rect
+        x = min(max(imgui.get_io().mouse_pos.x + slip, left), left + width)
         ends = (
             min(max(t, viewer.start), viewer.stop) for t in (since, self._time_at(panel, x))
         )
@@ -912,9 +953,12 @@ class Controls(ImguiWindow):
         viewer._focus(panel)
 
     def _fit(self, view, hover):
-        """Frame the interval under a double-click, or reset any other view."""
+        """Frame the measured time or the interval under a double-click, or reset another view."""
         viewer = self.viewer
-        if view in viewer.time_panels and view.track.kind == "intervals":
+        if view in viewer.time_panels and self._pressed_range is not None:
+            viewer.range = self._pressed_range
+            viewer.frame(*viewer.range)
+        elif view in viewer.time_panels and view.track.kind == "intervals":
             start, stop = (0, 0) if hover.item is None else view.track.support[hover.item]
             if start < stop:
                 viewer.frame(start, stop)
@@ -1042,9 +1086,7 @@ class Controls(ImguiWindow):
                 v.maximize(None if v.maximized else view.name)
                 self.hovered = None
             imgui.same_line()
-        key = self.shortcuts["session"].label
-        tip = f"Close {view.name}. The rows of the session bring it back ({key})"
-        if self.icon(icons.ICON_FA_XMARK, tip) and self.widgets.once:
+        if self.icon(icons.ICON_FA_XMARK, "Close") and self.widgets.once:
             v.hide(view.name)
             self.hovered = None
         imgui.pop_id()
