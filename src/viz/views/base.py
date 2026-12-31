@@ -1,5 +1,7 @@
 """What all views share: a named subplot, its colors and marks, and what is picked in it."""
 
+import math
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import NamedTuple
 
@@ -7,9 +9,33 @@ from imgui_bundle import imgui
 
 from ..style import overlays
 from ..style.coloring import AUTOMATIC
-from .layers import Marks
 
 GRACE = 0.4  # seconds a view may trail the cursor before it is marked, as in Rerun
+
+
+@dataclass(frozen=True)
+class Marks:
+    """Factors on the automatic sizes, which still follow the plot, and the shape of traces."""
+
+    shapes = "line", "steps", "dots"
+
+    height: float = 1.0  # of event ticks
+    width: float = 1.0
+    opacity: float = 1.0
+    shape: str = "line"  # "steps" hold each value, "dots" leave out the line
+    brightness: float = 1.0  # of a video
+    contrast: float = 1.0
+
+    def __post_init__(self):
+        if self.shape not in self.shapes:
+            raise ValueError(f"shape must be one of {', '.join(self.shapes)}")
+        for name in ("height", "width", "opacity", "brightness", "contrast"):
+            object.__setattr__(self, name, float(getattr(self, name)))
+        for name in ("height", "width", "brightness", "contrast"):
+            if not 0 < getattr(self, name) < math.inf:
+                raise ValueError(f"{name} must be a positive number")
+        if not 0 < self.opacity <= 1:
+            raise ValueError("opacity must be above 0 and at most 1")
 
 
 class Hover(NamedTuple):
@@ -70,6 +96,10 @@ class View:
     @property
     def view_type(self):
         return self.type_name
+
+    def look_issue(self, look):
+        """Why the layout cannot choose this look, or None if the view supports it."""
+        return f"{self.name} has only one look. Leave out {look!r}"
 
     @property
     def told(self):

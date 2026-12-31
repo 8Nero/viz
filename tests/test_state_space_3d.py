@@ -351,7 +351,7 @@ def test_a_name_under_the_pointer_is_bright_and_tells_what_a_click_shows(
     flight, labels, clock, monkeypatch
 ):
     now, tips = [100.0], []
-    monkeypatch.setattr("viz.views.legends.perf_counter", lambda: now[0])
+    monkeypatch.setattr("viz.interface.legends.perf_counter", lambda: now[0])
     monkeypatch.setattr(imgui, "set_tooltip", tips.append)
     with open_viewer({"path": flight}, center=50, span=30) as v:
         v.set_state_space("path", "x", "y", "z")

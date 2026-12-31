@@ -160,7 +160,7 @@ class Moving:
             # What already lies on a view would leave the figure with it.
             alone = view in viewer.panels and view.track.kind == "trace"
             alone = alone and len(view.layers) == 1
-            if alone and viewer._layer_option(viewer.views[drop.target], view)[1] is None:
+            if alone and viewer._can_overlay(viewer.views[drop.target], view):
                 return drop, True, f"{name} on top of {drop.target}"
             if viewer._shown(view):
                 return drop, False, f"Swap {name} and {drop.target}"

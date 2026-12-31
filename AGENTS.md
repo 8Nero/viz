@@ -18,7 +18,7 @@ For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)
 
 ## Where changes belong
 
-Each module's opening docstring states its responsibility: `head -n 1 src/viz/*.py src/viz/*/*.py`. The folders build on each other in one direction: `style`, `data`, `views`, `interface`. Names without an underscore on `Viewer` are public.
+Each module's opening docstring states its responsibility. The [source guide](docs/internals.md#where-a-change-belongs) shows how `viewer.py` joins `views` and `interface`. They share `style` and `data` and never import each other. Names without an underscore on `Viewer` are public.
 
 Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard desktop entry points with `if __name__ == "__main__"` because video readers spawn processes.
 

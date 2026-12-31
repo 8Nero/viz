@@ -6,6 +6,7 @@ import numpy as np
 from imgui_bundle import imgui
 
 from ..data.fields import first_fields
+from ..layout import FOOT, HEAD, LOW
 from ..style import overlays
 from ..style.coloring import AUTOMATIC, EACH, ONE, VALUE, Paint, ValueColors, check_paint
 from ..style.scales import TURNS, TraceScale, column_axis, field_axis, increasing, within
@@ -24,13 +25,13 @@ from .rows import arrange, arrange_units
 from .state_space import StateSpace
 from .state_space_3d import StateSpace3D
 
-HEAD, FOOT = 28, 4  # pixels that rows leave free for the name of their view, and below
-LOW = 100  # a lower view cannot spare them
 REACH = 6  # pixels from an event or the end of an interval within which it is meant
 
 
 class Panel(View):
     """Keep source identities and placements when changing views."""
+
+    statistics = "mean", "rms"
 
     def __init__(self, subplot, track, colors, unit, slot, link=None):
         self.track = track
@@ -245,6 +246,17 @@ class Panel(View):
             return "Image" if self.heatmap else "Areas"
         return "Traces" if self.track.kind == "trace" else self.track.kind.capitalize()
 
+    def look_issue(self, look):
+        if self.track.kind != "trace":
+            return super().look_issue(look)
+        if look != "traces" and not self.track.is_frame:
+            return f"{self.name} needs to be a TsdFrame for the look {look!r}"
+        if look == "areas":
+            return self.track.shares_issue
+        if look == "path" and len(self.track.state_columns) < 2:
+            return f"{self.name} needs two columns with different names for a path"
+        return None
+
     @property
     def sizes(self):
         """The marks that this look has."""
@@ -419,8 +431,9 @@ class Panel(View):
         """What an image or areas read of these columns."""
         return self.track.frame_reader(columns, statistic, self.turn)
 
-    def set_cells(self, layer_type, columns, statistic):
+    def set_cells(self, look, columns, statistic):
         """Fill the plot with an image or areas. Report any change in the selected rows."""
+        layer_type = {"image": HeatmapLayer, "areas": AreaLayer}[look]
         reader = self.cell_reader(columns, statistic)
         if layer_type is HeatmapLayer and statistic != self.statistic:
             rule = self.rules.get("image", AUTOMATIC)

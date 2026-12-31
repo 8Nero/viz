@@ -9,8 +9,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from numbers import Real
 
-from .views.panel import HEAD, LOW
-
+HEAD, FOOT = 28, 4  # pixels that rows leave free for the name of their view, and below
+LOW = 100  # a lower view cannot spare them
 RULER = 22  # below the last time view of each column
 EVENTS = 36  # height of a single Ts
 LEAST, MOST = 20, 400  # pixels a person can give a view of fixed size

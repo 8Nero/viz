@@ -7,7 +7,7 @@ from ..data.adapters import PathSpikes
 from ..style import overlays
 from ..style.coloring import ONE, TIME, Paint, ValueColors
 from .base import Hover
-from .layers import tint, upload
+from .buffers import tint, upload
 
 
 class StateSpace:

@@ -22,9 +22,9 @@ from ..style.overlays import PLATE, sample_dots, time_marks, wrapped_text
 from ..style.scales import between, bounded
 from ..style.theme import u32
 from ..style.widgets import COMMAND, FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
-from ..views.legends import Legends
 from .find import Find
 from .inspector import SIZES, Inspector
+from .legends import Legends
 from .menus import Menus
 from .moving import Moving
 from .pickers import Pickers

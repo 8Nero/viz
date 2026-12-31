@@ -1,1 +1,1 @@
-"""What draws an input: the views, their layers, rows and name lines."""
+"""The plots, their layers and their places in the figure."""

@@ -11,13 +11,12 @@ from imgui_bundle import imgui
 # imgui-bundle must select GLFW before fastplotlib on macOS.
 from fastplotlib.ui import ImguiWindow
 
+from ..layout import LOOKS
 from ..style.coloring import ONE, VALUE, full_turn
 from ..style.colormaps import color_name
 from ..style.scales import between, bounded, counted, grouped, number, visible_time, within
 from ..style.theme import u32
 from ..style.widgets import EYES, HEIGHT, NAME, fit, text_width
-from ..views.layers import SHAPES, HeatmapLayer
-from ..views.probe_view import ORIENTATIONS
 from .facts import Facts
 from .pickers import Item, search, used_colors
 
@@ -31,7 +30,6 @@ LINE = 31  # from one control to the next
 BARS = 56  # of the histogram of an image
 LENGTH_BARS = 28  # and of the one of interval lengths
 LISTED = 8  # labels that show without opening a list
-STATISTICS = "mean", "rms"
 # What stands for the shapes of a trace and for the orientations of a probe, in their order.
 SHAPE_SIGNS = icons.ICON_FA_CHART_LINE, icons.ICON_FA_STAIRS, icons.ICON_FA_ELLIPSIS
 TURN_SIGNS = None, icons.ICON_FA_ARROWS_UP_DOWN, icons.ICON_FA_ARROWS_LEFT_RIGHT
@@ -353,11 +351,7 @@ class Inspector(ImguiWindow):
 
     def _looks(self, view):
         """The ways to draw a frame. Areas need rows that add up to one."""
-        names = ["Traces", "Image"]
-        if view.track.shares:
-            names.append("Areas")
-        if len(view.track.state_columns) > 1:
-            names.append("Path")
+        names = [look.capitalize() for look in LOOKS if view.look_issue(look) is None]
         left, y, width = self.left, self.at, self.right - self.left
         self.at += 33
         chosen = self.w.choice("look", names, names.index(view.view_type), left, y, width)
@@ -488,10 +482,10 @@ class Inspector(ImguiWindow):
         if view.track.shares:
             return
         x, y, width = self._row("Values")
-        now = STATISTICS.index(view.statistic)
+        now = view.statistics.index(view.statistic)
         chosen = self.w.choice("values", ("Mean", "RMS"), now, x, y, width)
         if chosen is not None:
-            self.viewer._set_cells(HeatmapLayer, view, view.columns, STATISTICS[chosen])
+            self.viewer._set_cells(view, "image", view.columns, view.statistics[chosen])
 
     def _map_range(self, view):
         """Where the values of an image lie and which of them the map covers."""
@@ -761,11 +755,12 @@ class Inspector(ImguiWindow):
         x = self.left
 
         if "shape" in view.sizes:
-            texts, now = [shape.capitalize() for shape in SHAPES], SHAPES.index(marks.shape)
+            texts = [shape.capitalize() for shape in marks.shapes]
+            now = marks.shapes.index(marks.shape)
             place = x, self.at, 84
             chosen = self.w.choice("shape", texts, now, *place, signs=SHAPE_SIGNS)
             if chosen is not None:
-                change("shape", SHAPES[chosen])
+                change("shape", marks.shapes[chosen])
             x += 89
         needs = {
             name: text_width(name.capitalize()) + text_width("auto") + 17 for name in names
@@ -961,11 +956,11 @@ class Inspector(ImguiWindow):
     def _turned(self, view):
         """Whether a probe stands or lies, or does what suits its place."""
         x, y, width = self._row("Orientation")
-        now = ORIENTATIONS.index(view.orientation)
-        names = [name.capitalize() for name in ORIENTATIONS]
+        now = view.orientations.index(view.orientation)
+        names = [name.capitalize() for name in view.orientations]
         chosen = self.w.choice("orientation", names, now, x, y, width, signs=TURN_SIGNS)
         if chosen is not None:
-            self.viewer.set_orientation(view.link.probe, ORIENTATIONS[chosen])
+            self.viewer.set_orientation(view.link.probe, view.orientations[chosen])
 
     def _overlays(self, view):
         """What lies on this plot besides its own data, and what else could."""
@@ -976,7 +971,7 @@ class Inspector(ImguiWindow):
         free = [
             source
             for source in viewer.panels
-            if source.name not in view.layers and viewer._layer_option(view, source)[1] is None
+            if source.name not in view.layers and viewer._can_overlay(view, source)
         ]
 
         def items():

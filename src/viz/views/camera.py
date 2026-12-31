@@ -11,7 +11,7 @@ from ..style.coloring import EACH, Paint
 from ..style.colormaps import colormap
 from ..style.theme import PALETTES, u32
 from .base import GRACE, Hover, View
-from .layers import tint, upload
+from .buffers import tint, upload
 
 
 class Camera(View):

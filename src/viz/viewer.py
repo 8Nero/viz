@@ -1,4 +1,4 @@
-"""Public viewer API, layer placement and presentation on the render thread."""
+"""The public viewer API and the draw loop that keeps the views on one clock."""
 
 import logging
 import math
@@ -12,29 +12,19 @@ import numpy as np
 
 from . import code
 from .clock import Clock
-from .data.adapters import StateReader, Track, neighbor
-from .data.inputs import Input
+from .data.adapters import StateReader, neighbor
 from .data.loader import WindowLoader, describe_error
-from .data.probe import Probe, ProbeSelection
 from .data.reductions import Window
-from .data.video import Video
-from .layout import (
-    EVENTS,
-    Shape,
-    Tree,
-    band_height,
-    leaves,
-    parse,
-    probe_shape,
-)
+from .data.session import Session
+from .layout import Tree, leaves, parse
 from .style.coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
 from .style.colormaps import colormap, hex_color
 from .style.scales import increasing
 from .style.theme import palette
-from .views.camera import Camera
-from .views.layers import AreaLayer, HeatmapLayer, Marks
+from .views import viewport
+from .views.base import Marks
 from .views.panel import Panel
-from .views.probe_view import ORIENTATIONS, ProbeView
+from .views.probe_view import ProbeView
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +33,6 @@ FPS = 60.0  # its own cap, used while anything moves
 IDLE_FPS = 20.0  # once the clock, the loader and the user have rested for a second
 COVERED_FPS = 4.0  # tries to draw while the window is covered or the display sleeps
 INPUT = "pointer_move", "pointer_down", "wheel", "key_down", "char", "resize"  # end a rest
-FEW_STATES = 12  # more shares of one than this are an image, because their areas get too thin
 SOURCES = {
     "trace": "a Tsd or TsdFrame",
     "events": "a Ts or TsGroup",
@@ -70,52 +59,18 @@ class Viewer:
         probes=None,
         layout=None,
     ):
-        if not isinstance(objects, Mapping) or not objects:
-            raise TypeError("Pass a nonempty mapping of names to Pynapple objects or videos")
-        # A loaded NWB file builds each object when it is read by name, not through items().
-        objects = {name: objects[name] for name in objects}
-        self.keys = {str(name): name for name in objects}  # as the session has them
-        if len(self.keys) < len(objects):
-            raise ValueError("Two names are the same as text, such as 1 and '1'. Rename one")
-        # An input with settings stands for its data from here on. They are applied at the end.
-        inputs = {k: v for k, v in objects.items() if isinstance(v, Input)}
-        self.inputs = {str(name): given for name, given in inputs.items()}
-        objects |= {name: given.data for name, given in inputs.items()}
-        videos = {k: v for k, v in objects.items() if isinstance(v, Video)}
-        self.tracks = [Track(k, v) for k, v in objects.items() if k not in videos]
-        # Validate every join before allocating a figure or a worker.
-        self._bind_probes(probes, inputs)
-        names = [*map(str, objects), *(probe.name for probe in self._probes)]
-        for probe in self._probes:
-            if names.count(probe.name) > 1:
-                raise ValueError(
-                    f"A probe is a view with a name of its own, but {probe.name!r} is taken"
-                )
+        session = Session(objects, probes=probes, units=units)
         if layout is not None:
-            parse(layout, names)
-        self._units = {t.name: t.unit for t in self.tracks if t.kind == "trace"}
-        own = {k: v.unit for k, v in inputs.items() if v.unit is not None}
-        for name, unit in (own | dict(units or {})).items():
-            if str(name) not in self._units or not isinstance(unit, str):
-                raise ValueError(
-                    f"units must map names of traces to unit labels, not {name!r} to {unit!r}"
-                )
-            self._units[str(name)] = unit
-        # A state has one color, in its stack and as the label of an interval or unit.
-        for stack in self.tracks:
-            few = stack.shares and len(stack.labels) <= FEW_STATES
-            if few and all(isinstance(name, str) for name in stack.labels):
-                for track in self.tracks:
-                    track.share_labels(stack.labels)
+            parse(layout, session.names)
+        self.keys, self.inputs = session.keys, session.inputs
+        self.tracks, self.intervals = session.tracks, session.intervals
+        self._probes, self._probe_for = session.probes, session.probe_for
+        self._units = session.units
+        viewport.share_labels(self.tracks)
         self._theme = theme
         self.palette = palette(theme)
         _check_guides(guides)
-        filmed = [(v.t[0], v.t[-1]) for v in videos.values()]
-        bounds = [t.bounds for t in self.tracks if t.bounds is not None] + filmed
-        if not bounds:
-            raise ValueError("The inputs need a time support")
-        self.start = float(min(lo for lo, hi in bounds))
-        self.stop = float(max(hi for lo, hi in bounds))
+        self.start, self.stop = session.bounds
         if span is None:
             span = min(10.0, self.stop - self.start) or 1.0
         if center is None:
@@ -138,19 +93,23 @@ class Viewer:
         import fastplotlib as fpl
 
         self.figure = fpl.Figure(
-            rects=[(0, 0, 1, 1)] * len(names),
+            rects=[(0, 0, 1, 1)] * len(session.names),
             size=(1280, 800),
-            controllers=[Turntable() for _ in names],
+            controllers=[Turntable() for _ in session.names],
         )
-        self.figure.canvas.set_title("viz  |  " + "  /  ".join(map(str, objects)))
+        self.figure.canvas.set_title("viz  |  " + "  /  ".join(self.keys))
         self.figure.remove_imgui_right_click()
-        self._make_views(videos)
+        self.cameras, self.panels, self.probe_views = viewport.make_views(
+            self.figure, session, self.palette
+        )
+        views = *self.cameras.values(), *self.panels, *self.probe_views
+        self.views = {view.name: view for view in views}
         self.guides = guides
         self.selected = None  # the view with a selected row, interval, event or body part
         self._range = None
         self._focused = None  # the view that was clicked last
-        self.layout = Tree({name: self._shape(view) for name, view in self.views.items()})
-        self.loader = WindowLoader(videos)
+        self.layout = Tree(viewport.shapes(self.views))
+        self.loader = WindowLoader(session.videos)
         self.controls = Controls(self)
         try:
             for name, given in self.inputs.items():
@@ -176,69 +135,6 @@ class Viewer:
         # last. Try again until the window can be seen.
         self.figure.canvas.set_update_mode("ondemand", min_fps=COVERED_FPS)
         self.figure.show(autoscale=False, axes_visible=False)
-
-    def _bind_probes(self, probes, inputs):
-        """Join the rows of each named input to a probe, which several inputs can share."""
-        if not isinstance(probes, Mapping | None):
-            raise TypeError("probes must map input names to Probe objects")
-        own = {k: v.probe for k, v in inputs.items() if v.probe is not None}
-        tracks = {t.name: t for t in self.tracks}
-        self._probes = {}  # probe -> what is selected on it
-        self._probe_for = {}  # the same by the name of each input
-        for name, probe in (own | dict(probes or {})).items():
-            name = str(name)
-            if name not in tracks or name in self._probe_for:
-                raise ValueError(f"Unknown or repeated view {name!r} in probes")
-            if not isinstance(probe, Probe):
-                raise TypeError("probes must map input names to Probe objects")
-            if probe not in self._probes:
-                self._probes[probe] = ProbeSelection(probe, len(self._probes) + 1)
-            link = self._probes[probe]
-            link.bind(tracks[name])
-            self._probe_for[name] = link
-
-    def _make_views(self, videos):
-        """Make a view of each video, other input and probe, as viz draws them by itself."""
-        subplots = iter(self.figure)
-        self.cameras = {
-            k: Camera(next(subplots), k, video, self.palette) for k, video in videos.items()
-        }
-        self.intervals = [t for t in self.tracks if t.kind == "intervals"]
-        # Interval sets without labels start in different colors: the last one of the palette,
-        # then those after the labels.
-        labels = max((len(t.groups.names) for t in self.intervals if t.groups), default=0)
-        plain_first = sorted(self.intervals, key=lambda t: t.groups is not None)
-        slots = {t.name: labels + i if i else 0 for i, t in enumerate(plain_first)}
-        self.panels = [
-            Panel(
-                next(subplots),
-                t,
-                self.palette,
-                self._units.get(t.name, ""),
-                slots.get(t.name, 0),
-                self._probe_for.get(t.name),
-            )
-            for t in self.tracks
-        ]
-        self.probe_views = [
-            ProbeView(
-                next(subplots),
-                link,
-                [p for p in self.panels if self._probe_for.get(p.name) is link],
-                self.palette,
-            )
-            for link in self._probes.values()
-        ]
-        views = *self.cameras.values(), *self.panels, *self.probe_views
-        self.views = {view.name: view for view in views}
-        for panel in self.panels:
-            if panel.track.shares:
-                few = panel.states and len(panel.labels) <= FEW_STATES
-                panel.set_cells(AreaLayer if few else HeatmapLayer, panel.columns, "mean")
-        # Only one interval set shades the others by itself. The tints of two could not be told
-        # apart.
-        if self.intervals:
-            self.views[self.intervals[0].name].shades = True
 
     def _repr_mimebundle_(self, **options):
         """Show the live canvas where a notebook cell ends with this viewer."""
@@ -335,32 +231,8 @@ class Viewer:
         plan = parse(layout, self.views)
         plan.looks = dict(looks) | plan.looks
         self.layout.check(plan)
-        for name, look in plan.looks.items():
-            if issue := self._look_issue(self.views[name], look):
-                raise ValueError(issue)
-        for name, tops in plan.over.items():
-            look, fitting = plan.looks.get(name), []
-            for top in tops:
-                view, source = self.views[name], self.views[top]
-                _, issue = self._layer_option(view, source, look=look, beside=fitting)
-                if issue is None:
-                    fitting.append(top)
-                elif not again:
-                    raise ValueError(f"{top} cannot lie on top of {name}. {issue}")
-            plan.over[name] = fitting
+        viewport.check_layers(plan, self.views, self._units, again=again)
         return plan
-
-    def _look_issue(self, view, look):
-        """Why a view cannot be drawn this way, or None."""
-        if view not in self.panels or view.track.kind != "trace":
-            return f"{view.name} has only one look. Leave out {look!r}"
-        if look != "traces" and not view.track.is_frame:
-            return f"{view.name} needs to be a TsdFrame for the look {look!r}"
-        if look == "areas" and not view.track.shares:
-            return view.track.shares_issue
-        if look == "path" and len(view.track.state_columns) < 2:
-            return f"{view.name} needs two columns with different names for a path"
-        return None
 
     def _adopt(self, plan):
         """Apply a checked layout: the looks and what lies on top, then the places.
@@ -391,48 +263,16 @@ class Viewer:
         """Draw a frame in one of the words of `LOOKS`, with the settings it last had there."""
         if look == "traces":
             self.set_traces(view.name)
-        elif look == "image":
-            self._set_cells(HeatmapLayer, view, view.columns, view.statistic)
-        elif look == "areas":
-            self._set_cells(AreaLayer, view, view.columns, "mean")
+        elif look in ("image", "areas"):
+            statistic = view.statistic if look == "image" else "mean"
+            self._set_cells(view, look, view.columns, statistic)
         elif view.state is None:
             self.set_state_space(view.name, **view.path_choice)
 
-    def _shape(self, view):
-        """What the layout needs to know about a view as it looks now."""
-        if view in self.probe_views:
-            shanks, follows = len(view.link.probe.shanks), tuple(view.link.contacts)
-            units = any(panel.track.is_group for panel in view.panels)
-            return probe_shape(shanks, follows, view.orientation, units)
-        if view not in self.panels or view.state is not None:
-            return Shape("picture")
-        if view.track.kind == "intervals":
-            return Shape("time", height=band_height(view.lanes))
-        alone = view.track.kind == "events" and not view.track.is_group
-        return Shape("time", height=EVENTS if alone else None)
-
     def _arrange(self):
-        """Place the views in the pixels that the bar and the inspector leave.
-
-        `placed` has the rectangles of the views, of the ruler below the last time view of each
-        column and of the borders.
-        """
-        self.layout.follow({name: self._shape(view) for name, view in self.views.items()})
-        size = tuple(map(int, self.figure.get_pygfx_render_area()[2:]))
-        if size != self.layout.size:
-            self.figure._fpl_reset_layout()  # or the frames refuse what the old canvas lacked
-        placed = self.layout.rects(*size)
-        # A window that is nearly closed has no room for some. fastplotlib takes sizes up to one
-        # for shares of the canvas.
-        views = {name: rect for name, rect in placed.views.items() if min(rect[2:]) > 1}
-        self.placed = placed._replace(views=views)
-        for name, view in self.views.items():
-            if (name in views) != view.visible:
-                view.set_visible(name in views)
-        for name, rect in views.items():
-            foot = placed.rulers[name][3] if name in placed.rulers else 0
-            self.views[name].place_at(rect, foot)
-        shown = [self.views[name] for name in views]
+        """Keep the visible views in layout order for drawing and navigation."""
+        self.placed = viewport.place(self.figure, self.layout, self.views)
+        shown = [self.views[name] for name in self.placed.views]
         self.time_panels = [v for v in shown if self.layout.views[v.name].kind == "time"]
         self.tiles = [v for v in shown if v not in self.time_panels]
         self.spatial_panels = [v for v in self.tiles if v in self.panels]
@@ -492,43 +332,9 @@ class Viewer:
             )
         return panel, panel.layers[str(source)]
 
-    def _layer_option(self, panel, source, *, look=None, beside=None):
-        """Resolve the placement kind or explain why the source cannot be placed.
-
-        A layout asks for the `look` that the panel is going to have, by its word, and for the
-        names of what will lie on it by then.
-        """
-        look = look or panel.view_type.lower()
-        if panel not in self.panels or look == "path":
-            return None, "Choose a time view"
-        if source not in self.panels:
-            return None, f"{source.type_name} needs its own view"
-        track = source.track
-        if track.kind == "intervals":
-            return "bands", None
-        if track.kind != "trace":
-            return None, "Choose a single trace or interval bands"
-        unit = self._units.get(track.name)
-        single = len(track.labels) == 1
-        if look == "image":
-            axis = panel.image_axis
-            if axis and single:
-                if unit and axis.unit and unit != axis.unit:
-                    return None, f"{panel.name} lies on a scale in {axis.unit}"
-                return "trace", None
-            if single and any(panel.column_scales(panel.columns)):
-                return None, f"The rows of {panel.name} have to lie on a scale for a trace"
-        if look in ("image", "areas"):
-            return None, f"{look.capitalize()} view accepts interval bands"
-        if single and panel.track.is_group:
-            return "trace", None  # with a scale of its own
-        if not single or panel.track.kind != "trace" or len(panel.track.labels) != 1:
-            return None, "Both views must contain a single trace"
-        names = panel.name, *(panel.layers if beside is None else beside)
-        given = next(filter(None, map(self._units.get, names)), None)
-        if given and unit and given != unit:
-            return None, f"Incompatible units ({given} and {unit}). Use separate views"
-        return "trace", None
+    def _can_overlay(self, panel, source):
+        """Offer the same placements in the inspector and when dragging a view by name."""
+        return viewport.layer_issue(panel, source, self._units) is None
 
     def add_layer(self, name, *, source):
         """Draw the single trace or the intervals called `source` on top of the time view `name`.
@@ -536,13 +342,12 @@ class Viewer:
         `source` keeps a view of its own. A layer that is there already stays as it is.
         """
         dest, src = self._view(name), self._view(source)
-        kind, issue = self._layer_option(dest, src)
-        if issue:
+        if issue := viewport.layer_issue(dest, src, self._units):
             raise ValueError(issue)
         track = src.track
         if track.name in dest.layers:
             return
-        if kind == "bands":
+        if track.kind == "intervals":
             dest.place(track, src.primary.slot, src)
         else:
             # Over other lines it needs a color that tells it apart.
@@ -1018,8 +823,9 @@ class Viewer:
         the plots and lies above or below them. `probe` is the object that viz.show got, or its
         name.
         """
-        if orientation not in ORIENTATIONS:
-            raise ValueError(f"The orientation is one of {', '.join(map(repr, ORIENTATIONS))}")
+        if orientation not in ProbeView.orientations:
+            choices = ", ".join(map(repr, ProbeView.orientations))
+            raise ValueError(f"The orientation is one of {choices}")
         self.views[self._linked(probe).probe.name].orientation = orientation
         self._relayout()
 
@@ -1044,20 +850,20 @@ class Viewer:
         top. Their labels must be numbers in even steps. viz does that by itself for a
         probability over one variable, unless scale is False.
         """
-        if statistic not in ("mean", "rms"):
+        if statistic not in Panel.statistics:
             raise ValueError("Image statistic must be 'mean' or 'rms'")
         dest, indices = self._cells(name, columns)
         if scale and not any(dest.column_scales(indices)):
             raise ValueError(f"The columns of {dest.name} are not even steps along a scale")
         dest.scaled = scale
-        self._set_cells(HeatmapLayer, dest, indices, statistic)
+        self._set_cells(dest, "image", indices, statistic)
 
     def set_areas(self, name, *, columns=None):
         """Stack the columns of a TsdFrame of floats that add up to one, such as states."""
         dest, indices = self._cells(name, columns)
         if not dest.track.shares:
             raise ValueError(dest.track.shares_issue)
-        self._set_cells(AreaLayer, dest, indices, "mean")
+        self._set_cells(dest, "areas", indices, "mean")
 
     def _cells(self, name, columns):
         """The panel of a frame and the source positions of the columns to show."""
@@ -1070,11 +876,11 @@ class Viewer:
             raise ValueError("Choose at least one column, or hide all with set_columns")
         return dest, indices
 
-    def _set_cells(self, layer_type, dest, indices, statistic):
-        if type(dest.primary) is layer_type and dest.primary.statistic == statistic:
+    def _set_cells(self, dest, look, indices, statistic):
+        if dest.view_type.lower() == look and dest.primary.statistic == statistic:
             self._select_columns(dest, indices)
             return
-        if dest.set_cells(layer_type, indices, statistic):
+        if dest.set_cells(look, indices, statistic):
             self._detach_probe(dest)
         self._relayout()
 

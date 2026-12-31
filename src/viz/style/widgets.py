@@ -18,6 +18,7 @@ COMMAND = "Cmd" if sys.platform == "darwin" else "Ctrl"
 FONT_SIZE = 14  # of most words, 12 px in the units of a web page
 NAME = 15  # of names and values in the plots and of the labels of a setting
 ICON = 24, 22  # hit target of a bare glyph
+TOOLS_WIDTH = 2 * ICON[0] + 10  # room beside a view's name for its two buttons
 SHORT_LIST = 12  # longer lists get a search field
 HEIGHT = 24  # of a field, a knob or a choice
 FOCUS = 3  # draws until a new text field has to be active

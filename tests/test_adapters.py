@@ -7,6 +7,7 @@ import numpy as np
 import pynapple as nap
 import pytest
 
+from viz import Probe, Traces, Video
 from viz.data.adapters import (
     PoseReader,
     StateReader,
@@ -18,7 +19,32 @@ from viz.data.adapters import (
     values_at,
 )
 from viz.data.reductions import Abandoned, Window, read_heatmap, read_trace
+from viz.data.session import Session
 from viz.style.scales import TraceScale
+
+
+def test_session_keeps_original_keys_and_combines_support_with_frame_times(mp4_path):
+    support = nap.IntervalSet([1, 7], [3, 9])
+    trace = nap.Tsd(t=[2, 8], d=[10, 20], time_support=support)
+    movie = Video(mp4_path, [5, 10.125])
+    session = Session({8: Traces(trace, unit="mV"), 2: movie}, units={8: "µV"})
+    assert session.keys == {"8": 8, "2": 2}
+    assert session.videos == {2: movie}
+    assert session.tracks[0].source is trace and session.inputs["8"].data is trace
+    assert session.units == {"8": "µV"}
+    assert session.bounds == (1, 10.125)
+
+
+def test_probe_selection_belongs_to_one_session_even_with_the_same_inputs():
+    probe = Probe("A", [10, 20], [(0, 0), (0, 20)])
+    frame = nap.TsdFrame(t=[0, 1], d=[[1, 2], [3, 4]], columns=[20, 10])
+    inputs = {"lfp": Traces(frame, probe=probe), "copy": frame}
+    one, two = (Session(inputs, probes={"copy": probe}) for _ in range(2))
+    link = one.probe_for["lfp"]
+    assert link is one.probe_for["copy"]
+    link.select(np.array([True, False]), 1, {"lfp", "copy"})
+    assert link.source_rows("copy") == (1,)
+    assert two.probe_for["copy"].source_rows("copy") == (0, 1)
 
 
 def test_interval_overlap_clipping_and_metadata():

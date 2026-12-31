@@ -9,7 +9,7 @@ from ..style import overlays
 from ..style.scales import multiples, tick_step
 from ..style.theme import mix
 from .base import Hover
-from .layers import upload
+from .buffers import upload
 from .state_space import StateSpace
 
 ANGLE = -60.0, 25.0  # azimuth and elevation of the camera in degrees, until someone turns it

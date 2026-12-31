@@ -646,7 +646,7 @@ def test_a_late_view_says_so_with_a_line_along_its_top(session, monkeypatch):
 
 def test_a_name_says_what_it_is_for_once_the_pointer_rests_on_it(session, monkeypatch):
     v, now, tips = session, [100.0], []
-    monkeypatch.setattr("viz.views.legends.perf_counter", lambda: now[0])
+    monkeypatch.setattr("viz.interface.legends.perf_counter", lambda: now[0])
     monkeypatch.setattr(imgui, "set_tooltip", tips.append)
     left, top, *_ = v.views["speed"].subplot.viewport.rect
     point(v, left + 20, top + 14)

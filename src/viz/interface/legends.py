@@ -7,15 +7,14 @@ from typing import NamedTuple
 import numpy as np
 from imgui_bundle import imgui
 
+from ..layout import LOW
 from ..style.coloring import TIME
 from ..style.overlays import PLATE, corner, picked_label
 from ..style.scales import between, grouped, lasting, within
 from ..style.theme import pack, u32
-from ..style.widgets import FONT_SIZE, ICON, NAME, SHORT_LIST, text_width, typeset
-from .panel import LOW
+from ..style.widgets import FONT_SIZE, NAME, SHORT_LIST, TOOLS_WIDTH, text_width, typeset
 
 MIN_HEIGHT = 112  # a lower plot of intervals has no room for its colors
-TOOLS_WIDTH = 2 * ICON[0] + 10
 REST = 0.5  # seconds on a name until it says what it is for
 
 

@@ -11,11 +11,9 @@ from ..data.fields import Field
 from ..style.coloring import ROWS, Paint, check_paint
 from ..style.scales import tick_step
 from ..style.theme import pack, rgba, u32, veil
-from ..style.widgets import FONT_SIZE, fit, text_width
+from ..style.widgets import FONT_SIZE, TOOLS_WIDTH, fit, text_width
 from .base import Hover, View
-from .legends import TOOLS_WIDTH
 
-ORIENTATIONS = "auto", "upright", "sideways"
 DEPTH = "y_um"  # what the colors follow without rows to take them from
 LARGEST = 12  # pixels of a contact where there is room
 # Opacity of a contact that is left out, of one without a row in the input, and of one with it.
@@ -44,6 +42,7 @@ class ProbeView(View):
     """
 
     look = "contacts"
+    orientations = "auto", "upright", "sideways"
     noun = "contact"
     has_rows = True
     tabled = False  # they are all in the picture
@@ -52,7 +51,7 @@ class ProbeView(View):
     def __init__(self, subplot, link, panels, colors):
         self.link = link
         self.panels = panels  # those with rows on this probe, in the order of the inputs
-        self.orientation = "auto"  # one of `ORIENTATIONS`
+        self.orientation = "auto"
         self.chosen_input = None  # the name of the one to show, None leaves it to viz
         self.trial = None  # which contacts a box that is still being drawn would keep
         self._last = None  # the places of the last draw and the rectangle that they are for

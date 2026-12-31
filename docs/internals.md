@@ -2,6 +2,23 @@
 
 This page is for changing viz. The [guide](viewer.md) tells how to use it.
 
+## Where a change belongs
+
+[Viewer](https://github.com/8Nero/viz/blob/main/src/viz/viewer.py) connects the plots in `views` to the controls in `interface`. Neither folder imports the other. For example, the inspector asks a view which ways it can draw a frame. A layout such as `"position:path"` goes through the same check in [Panel.look_issue](https://github.com/8Nero/viz/blob/main/src/viz/views/panel.py).
+
+| To change | Start in |
+|---|---|
+| How inputs become tracks, share a probe or set the session bounds | [data/session.py](https://github.com/8Nero/viz/blob/main/src/viz/data/session.py) |
+| How the cursor and window move during a seek or playback | [clock.py](https://github.com/8Nero/viz/blob/main/src/viz/clock.py) |
+| How a layout divides the available pixels | [layout.py](https://github.com/8Nero/viz/blob/main/src/viz/layout.py), which works with names and shapes alone |
+| Which plots open, what can lie on top of them and where their subplots go | [views/viewport.py](https://github.com/8Nero/viz/blob/main/src/viz/views/viewport.py) |
+| How time plots draw data and how all plots reuse graphics | [views/layers.py](https://github.com/8Nero/viz/blob/main/src/viz/views/layers.py) and [views/buffers.py](https://github.com/8Nero/viz/blob/main/src/viz/views/buffers.py) |
+| What the name in a corner shows and what a click does | [interface/legends.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/legends.py) and [interface/controls.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/controls.py) |
+| Colors, scales, guides or widgets shared by several views | [style](https://github.com/8Nero/viz/tree/main/src/viz/style) |
+| How a selection or the current settings become Python calls | [code.py](https://github.com/8Nero/viz/blob/main/src/viz/code.py) |
+
+Run `head -n 1 src/viz/*.py src/viz/*/*.py` for a one-line description of each module. [test_structure.py](https://github.com/8Nero/viz/blob/main/tests/test_structure.py) lists and checks the allowed imports for every package and top-level module. Run `uv run --locked pytest -q tests/test_structure.py` after moving code.
+
 ## How views share time
 
 A time plot asks for an interval. A path asks for two or three columns in that interval or along its trail, and for the current sample. A video asks for the frame at the cursor. All read the same clock, even when their sampling rates and recording boundaries differ.
