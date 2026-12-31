@@ -80,7 +80,7 @@ def test_every_gesture_keeps_to_the_plot_where_a_moved_view_lies(session):
     v.pause()
 
 
-def test_a_trace_on_a_raster_has_its_value_and_its_dots(session):
+def test_a_trace_on_a_raster_has_its_value_and_a_dot_under_the_pointer(session):
     v = session
     carry(v, v.views["speed"], *place(v, "units", 20))
     assert told(v, "units", 22, row=1).endswith("speed  22.0")
@@ -88,10 +88,9 @@ def test_a_trace_on_a_raster_has_its_value_and_its_dots(session):
     line = units.layers["speed"]
     top, height = units.lane
     dots = [args[0] for name, args in overlaid(v) if name == "add_circle_filled"]
-    for t in v.time, v.controls.pointer:
-        y = top + height * (0.5 - (t - line.own.center) / line.own.spacing)
-        x = units.x(t, v._window)
-        assert any(np.allclose(dot, (x, y), atol=1) for dot in dots)
+    t = v.controls.pointer
+    y = top + height * (0.5 - (t - line.own.center) / line.own.spacing)
+    assert dots and np.allclose(dots, (units.x(t, v._window), y), atol=1)  # none at the cursor
 
 
 def test_a_selected_interval_is_there_as_long_as_a_tint_shows_it(session):

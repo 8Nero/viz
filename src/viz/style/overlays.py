@@ -8,7 +8,7 @@ import numpy as np
 from imgui_bundle import imgui
 
 from .scales import multiples, tick_label, ticks
-from .theme import mix, u32, veil
+from .theme import u32, veil
 from .widgets import FONT_SIZE, NAME, text_width, typeset
 
 SLIM = 60  # pixels of a view whose name is in the middle of its height
@@ -100,18 +100,19 @@ def _value_marks(panel):
     return [(top + height - y, text + unit) for y, text in ticks(center, span, height, 40)]
 
 
-def _level(draw, panel, left, right, y):
-    """A line across the plot. An edge sets it off from the colors of an image or areas."""
-    y, colors = math.floor(y), panel.colors
-    ink = u32(mix(colors.surface, colors.bright, 0.08))
-    if panel.primary.fills:
-        draw.add_rect_filled((left, y - 1), (right, y + 2), u32(colors.surface, 0.35))
-        ink = u32(colors.bright, 0.35)
-    draw.add_rect_filled((left, y), (right, y + 1), ink)
+def _level(draw, colors, left, right, y):
+    """A line over an image or areas. An edge sets it off from their colors."""
+    draw.add_rect_filled((left, y - 1), (right, y + 2), u32(colors.surface, 0.35))
+    draw.add_rect_filled((left, y), (right, y + 1), u32(colors.bright, 0.35))
 
 
 def value_axis(draw, panel):
-    """Label the values of a plot, at the right edge of lines across it."""
+    """Label the values of a plot, at the right edge of lines across it.
+
+    Return the end and the height of each line in pixels of the plot. Lines and ticks have them
+    behind, where only the plot itself can draw them. Whatever fills the plot has them on top.
+    """
+    levels = []
     left, top, width, height = panel.subplot.viewport.rect
     draw.push_clip_rect((left, top), (left + width, top + height))
     for y, label in _value_marks(panel):
@@ -119,9 +120,14 @@ def value_axis(draw, panel):
         # Leave room for the corner tools, and most of a narrow plot for its data.
         if not top + 34 <= y <= top + height - 8 or room > width / 2:
             continue
-        _level(draw, panel, left, left + width - room, y)
+        level = math.floor(y)
+        if panel.primary.fills:
+            _level(draw, panel.colors, left, left + width - room, level)
+        else:
+            levels.append((width - room, level - top))
         _tick_label(draw, panel.colors, label, left + width - 10, y, 1)
     draw.pop_clip_rect()
+    return levels
 
 
 def path_axes(draw, panel):

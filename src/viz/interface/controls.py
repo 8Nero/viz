@@ -795,20 +795,10 @@ class Controls(ImguiWindow):
             hovered,
         )
         draw, colors = imgui.get_background_draw_list(), self.colors
-        for panel in panels:
-            if not len(panel.labels):
-                continue
-            # In a stack only the row that is asked about has a mark.
-            stacked = panel.has_trace and len(panel.labels) > 1
-            row = panel.picked_row if stacked else 0
-            if window.in_view and row is not None:
-                sample_dots(
-                    draw, panel, window, window.time, row, colors.accent, colors.on_accent
-                )
-            if panel is hovered and hover is not None and hover.row is not None:
-                sample_dots(
-                    draw, panel, window, hover.time, hover.row, colors.bright, colors.surface
-                )
+        if hovered in panels and hover is not None and hover.row is not None:
+            sample_dots(
+                draw, hovered, window, hover.time, hover.row, colors.bright, colors.surface
+            )
         # The cursor must not cover the readings in a corner, so they come after it.
         over = [self.legends.draw(p, hover if p is hovered else None) for p in panels]
         return any(over)

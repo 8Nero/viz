@@ -75,6 +75,54 @@ def test_plates_cover_pale_data(theme):
         assert abs(plate - image[-1, -1, :3]).max() < 60  # the bar has the same surface
 
 
+def test_a_line_at_a_value_passes_behind_a_trace():
+    t = np.arange(0, 10, 0.01)
+    with open_viewer({"trace": nap.Tsd(t=t, d=30 * np.sin(t))}, center=5, span=9) as v:
+        trace = v.panels[0]
+        ink = np.rint(
+            np.array([rgb(v.palette.surface), rgb(v.palette.bright)]).T @ [0.92, 0.08]
+        )
+
+        def lines():
+            """The rows of pixels in the plot of the trace that hold a line, and the picture."""
+            v.figure.canvas.draw()  # they come one draw after the values
+            picture = np.asarray(v.figure.canvas.draw())[..., :3].astype(int)
+            left, top, width, height = map(round, trace.subplot.viewport.rect)
+            plot = picture[top : top + height, left : left + width]
+            on = (abs(plot - ink) <= 1).all(axis=2)
+            return np.flatnonzero(on.mean(axis=1) > 0.6), plot
+
+        draw(v)
+        assert not len(lines()[0])
+        plain = lines()[1]
+        v.guides = True
+        found, plot = lines()
+        assert len(found) >= 2
+        data_ink = (abs(plain - rgb(v.palette.trace)) < 3).all(axis=2)
+        apart = plot.shape[1] - 120  # from the plates of the values
+        crossed = data_ink[found, :apart]
+        assert crossed.any(axis=1).all()  # and each of these pixels keeps the trace on top
+        np.testing.assert_array_equal(
+            plot[found, :apart][crossed], plain[found, :apart][crossed]
+        )
+        # They stay where they are during a pan, and go with the guides.
+        v.center = 5.2
+        draw(v)
+        assert lines()[0].tolist() == found.tolist()
+        v.guides = False
+        assert not len(lines()[0])
+
+
+def test_the_cursor_leaves_a_trace_without_a_dot():
+    t = np.arange(0, 10, 0.01)
+    with open_viewer({"trace": nap.Tsd(t=t, d=np.sin(t))}, center=5, span=9) as v:
+        draw(v)
+        picture = np.asarray(v.figure.canvas.draw())[..., :3]
+        left, top, width, height = map(round, v.panels[0].subplot.viewport.rect)
+        plot = picture[top : top + height, left : left + width]
+        assert not (plot == rgb(v.palette.accent)).all(axis=2).any()
+
+
 def test_scale_bars_hide_little_of_what_is_behind_them():
     data = {"trace": nap.Tsd(t=[0, 10], d=[0, 1]), "epoch": nap.IntervalSet(0, 10)}
     with open_viewer(data, center=5, span=4, guides=True) as v:

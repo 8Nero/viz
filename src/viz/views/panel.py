@@ -17,6 +17,7 @@ from .layers import (
     BandLayer,
     EventLayer,
     Glow,
+    Levels,
     HeatmapLayer,
     TintLayer,
     TraceLayer,
@@ -55,6 +56,7 @@ class Panel(View):
         self.layers = {}
         self.tints = {}  # intervals of other views, behind the data
         self.glow = Glow(self)  # and the selected one
+        self.levels = Levels(self)  # lines at round values, also behind the data
         self.shades = False  # whether these intervals tint the other time views
         self.state = None  # the path, while the view shows one in place of its layers
         self.path_options = {}  # of the last path
@@ -408,6 +410,7 @@ class Panel(View):
             self.set_traces()
             for layer in self.layers.values():
                 layer.clear()
+            self.levels.show(())
             self.state = kind(self)
             self.subplot.controller.enabled = self.visible
         self.state.configure(reader, equal_aspect, angle, follow)
@@ -939,10 +942,10 @@ class Panel(View):
                 layer.draw_details(draw, window, item)
             draw.pop_clip_rect()
         self.show_status(draw, waiting, problem)
+        shown = len(self.labels) and (self.guides or hover is not None)
+        self.levels.show(self._draw_guides(draw, hover and hover.row) if shown else ())
         if not len(self.labels):
             return
-        if self.guides or hover is not None:
-            self._draw_guides(draw, hover and hover.row)
         if self.picked_row is not None and not self.areas:
             overlays.selected_row(draw, self)
 
@@ -950,13 +953,16 @@ class Panel(View):
         """The values of a plot, or the names of its rows with their scale. One `row` is lit.
 
         They are the same for a pointer as when they stay, so that pointing changes none.
+        Return the lines that belong behind the data.
         """
+        levels = ()
         stacked = self.has_trace and len(self.labels) > 1
         if self.axis is not None or self.areas or self.has_trace and not stacked:
-            overlays.value_axis(draw, self)
+            levels = overlays.value_axis(draw, self)
             if self.track.is_group and row is not None:
                 overlays.row_names(draw, self, row)  # only the pointed unit, by its value
         elif self.has_rows:
             overlays.row_names(draw, self, row)
             if stacked:
                 overlays.amplitude_bar(draw, self, row)
+        return levels

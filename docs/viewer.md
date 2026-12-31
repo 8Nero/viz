@@ -313,7 +313,7 @@ By default, [three cameras lie above licks and trials](images/gallery-ibl-layout
 
 The view under the pointer shows what its height means. Guides keep that on screen, with the same marks and without changing the size of the plots.
 
-- **Values.** A single trace, areas and rows on a scale have lines across the plot with their values at the right edge. A path has ticks at the left and the lower edge that follow its zoom.
+- **Values.** A single trace, areas and rows on a scale have lines across the plot with their values at the right edge. The lines pass behind traces and spikes, and over areas and images. A path has ticks at the left and the lower edge that follow its zoom.
 - **Names.** A stack, a raster and an image have the names of their rows at the left edge. A stack whose rows share a range also has a scale bar.
 - **A path in 3D** needs room for its values. Under the pointer it shows the names of its axes, and with guides also their values, each at a line of a grid on the walls.
 

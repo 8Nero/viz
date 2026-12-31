@@ -21,7 +21,6 @@ from tests._offscreen import (
     open_viewer,
     overlaid,
     pending_read,
-    place,
     point,
     refresh,
     rgb,
@@ -313,10 +312,6 @@ def test_the_line_over_an_image_is_read_together_with_the_cell():
         line = told(v, "decoded", 7, 12)
         assert "235 deg" in line and line.endswith("heading  126.0 deg")
         assert told(v, "decoded", 6, 12).endswith("heading  108.0 deg")
-        point(v, 640, 796)
-        x, y = place(v, "decoded", 6, 1 - 108 / 360)
-        pixel = np.asarray(v.figure.canvas.draw())[round(y), round(x) + 2, :3]
-        assert pixel.tolist() == rgb(v.palette.accent)  # the dot, beside the cursor
 
 
 def test_a_line_over_an_image_has_the_unit_of_the_rows_and_not_of_their_values():

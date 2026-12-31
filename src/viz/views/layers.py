@@ -9,7 +9,7 @@ from ..data.reductions import stack
 from ..style.coloring import VALUE, ValueColors
 from ..style.overlays import draw_rule
 from ..style.scales import TURNS, TraceScale
-from ..style.theme import blend, light_share, mesh_colors, rgba, u32
+from ..style.theme import blend, light_share, mesh_colors, mix, rgba, u32
 from ..style.widgets import FONT_SIZE, text_width, typeset
 from .buffers import capacity_for, draw_quads, shade, tint, upload
 
@@ -790,3 +790,43 @@ class Glow:
         if self._drawn is not None:
             self._drawn = None
             self.graphic.visible = False
+
+
+class Levels:
+    """Lines at round values behind the data, as the guides ask for them.
+
+    Guides come after the plots of a draw, so the next one shows these lines.
+    """
+
+    def __init__(self, panel):
+        self.panel = panel
+        self.graphic = None
+        self._drawn = None
+
+    def show(self, levels):
+        """Draw lines from the left edge. Each has its end and its top in pixels of the plot."""
+        panel, colors = self.panel, self.panel.colors
+        size = panel.subplot.viewport.rect[2:]
+        drawn = tuple(levels), size, colors
+        if drawn == self._drawn:
+            return
+        self._drawn = drawn
+        # As shares of the plot, so that a pan or a zoom only moves the whole.
+        corners = [[(0, y), (x, y), (x, y + 1), (0, y + 1)] for x, y in levels]
+        corners = np.array(corners, dtype=float).reshape(-1, 4, 2) / size
+        ink = mix(colors.surface, colors.bright, 0.08)
+        table = mesh_colors(np.tile(ink, (len(corners), 1)))
+        self.graphic = draw_quads(panel.subplot, self.graphic, corners, table)
+        if len(corners):
+            self.graphic.world_object.render_order = -0.5  # over all bands behind the data
+            self.graphic.world_object.material.depth_test = False
+            self.follow()
+
+    def follow(self):
+        """Stay in place on the canvas, wherever the camera goes."""
+        if self.graphic is None or not self.graphic.visible:
+            return
+        (left, right), (bottom, top) = self.panel.subplot.x_range, self.panel.subplot.y_range
+        transform = self.graphic.world_object.local
+        transform.position = left, top, 0
+        transform.scale = right - left, bottom - top, 1

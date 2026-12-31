@@ -120,6 +120,7 @@ def test_a_range_by_hand_fits_the_rows_and_what_goes_beyond_shows_beside_the_nam
     _, top, _, height = v.views["speed"].subplot.viewport.rect
     beyond = NAME - (height - NAME - FOOT) * 0.2 / 4.8
     assert beyond < NAME - 4 and ink(v, "speed", 6)[0] == pytest.approx(beyond, abs=2)
+    told(v, "speed", 1)  # the pointer has a dot on the line
     dots = [args[0][1] - top for name, args in overlaid(v) if name == "add_circle_filled"]
     assert any(y == pytest.approx(beyond, abs=1) for y in dots)
 

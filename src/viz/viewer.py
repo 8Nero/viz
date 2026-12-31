@@ -1409,6 +1409,7 @@ class Viewer:
         for panel in self.time_panels:
             panel.subplot.x_range = bounds
             panel.fit_rows()
+            panel.levels.follow()
             if panel.interval_layers:
                 panel.resize_bands()
         self._light_selection()

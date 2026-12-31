@@ -17,7 +17,7 @@ class Palette:
     path: str  # the whole path behind its trail
     muted: str  # quiet marks
     hint: str  # quiet words, readable on every menu surface
-    accent: str  # only the time of the cursor and the samples at it
+    accent: str  # only the time of the cursor and the current point of a path
     on_accent: str  # words and edges on the accent
     contact: str  # a probe contact without a row to take its color from
     error: str
