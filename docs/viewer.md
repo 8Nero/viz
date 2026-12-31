@@ -236,7 +236,7 @@ Rest the pointer on the line below the name for the time that the data covers. E
 | Two handles | The ends of a color map under **Range**, or the shortest and longest interval under **Length**. Double-click for automatic. |
 | A small square | The color of a row, label, layer or body part. Click to change it. The square of an interval changes its whole label. If all rows have the same color, point at a row to see its square. |
 | An eye | Hides a row, label or layer. Alt-click shows only this row or label, and a second Alt-click brings all back. Shift-click on the eye of a channel or unit does the same to all rows since the last eye that you clicked. |
-| The eyes above the table | **Hide all** leaves an empty plot, to pick a few of many channels. **Show all** brings them back. |
+| The eye above the table | Hides all rows, to pick a few of many channels. It is crossed as long as any row is hidden, and a click then brings all back. |
 
 **On top** lists the [layers](#layers) over a plot, and **Add** offers the other inputs that fit there.
 
@@ -395,7 +395,7 @@ Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `
 - **Density of units.** While the probe shows units, bars beside each shank tell how many lie at each depth. Every unit on show is one piece in its own color, so a bar also tells which labels meet there.
 - **Colors.** The rows of the first probe are blue, those of the second one ochre, then teal and purple. Colored by **shank** they have shades of that color, from the first shank to the last. A contact has the color of its row in the input on show, or gray without one. Of several units the first one on show gives the color. **Color** or `viewer.set_color("Probe A", by="y_um")` follows a position instead and changes nothing else. A probe that shows no input has the colors of the depth.
 - **Every** in the inspector shows every nth depth row from the lowest selected row on each shank. The contacts in between turn faint as long as the probe shows a frame. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.
-- **Views that follow it** lists the linked views. Turn one off to keep its current rows. Hiding a channel by hand turns it off too, while the units go on following.
+- **Follow the probe.** The link beside **Probe** in the inspector of a view tells whether its rows follow. Click it to keep the current rows. Hiding a channel by hand breaks the link too, while the units go on following.
 - A view without any rows left stays in place and stops its data reads. Paths keep their X and Y columns.
 
 In Python, `viewer.select_contacts("Probe A", ids, step=4)` sets the selection and the step. The probe is its name or the object. Pass `targets=["LFP"]` to leave other views unchanged. `viewer.selected_contacts(probe)` returns the kept contact IDs in probe order, before the step. `viewer.select_contacts(probe)` restores all rows and targets.
@@ -454,7 +454,7 @@ viewer.set_marks("camera", brightness=1.4)
 - **Range** fits the traces and expands with them. Drag or type a fixed one, or close the **lock** to keep the present one, so that a larger peak elsewhere does not rescale the plot. Open the lock, double-click the range or the plot to follow the data again.
 - **Shared** compares amplitudes across the channels of a stack. The middle of each row is zero. Channels that lie far from zero for how much they change, such as 1000 ± 1, would be flat lines, so each one has its own middle. They still share one range. **Per row** fits each channel separately and offers a common **Gain**. With a lock, a column you add later fits once and then holds too.
 - **Alt + scroll** over the plot changes the amplitude of either kind and of a single trace. At a high gain a peak can extend into a neighboring row.
-- **Sorting.** Click a head of the table in the inspector. A second click turns the order around and a third restores the given one. A click on the first head turns the given order around. A `TsdFrame` also has a **Sort** line that searches all fields. Equal keys keep their source order, and missing entries come last. Each row keeps its color when it moves.
+- **Sorting.** Click a head of the table in the inspector. A second click turns the order around and a third restores the given one. A click on the first head turns the given order around. To sort by a field without a column, tick it in the list of fields or click it below the table for a selected row. Equal keys keep their source order, and missing entries come last. Each row keeps its color when it moves.
 - **On a scale.** **Rows → On a scale** places each unit of a raster at its value, such as a depth or a preferred direction. It takes the number that sorts the units, or else the first one in the table. Another click on the head of that number turns the scale around. Units without a value stay below the scale. An image with numbers as columns has the same line.
 
 ```python

@@ -283,9 +283,6 @@ def test_every_view_follows_and_opens_the_view_of_its_own_probe(sources, probe, 
         menu(v, widgets, "probe")
         assert v.views["Tetrode"].visible
         assert v.controls.inspector.view is v.views["Tetrode"]
-        assert "follow LFP" not in widgets
-        menu(v, widgets, "follow tetrode")
-        assert not v._probe_for["tetrode"].targets
 
 
 def test_contacts_at_one_depth_share_a_color_across_the_shanks(sources, probe, widgets):
@@ -542,11 +539,12 @@ def test_the_inspector_of_a_probe_sets_what_python_does(sources, probe, widgets)
         with patch.object(v.controls.widgets, "text") as said:
             draw(v)
         assert "3 of 6 contacts, 2 shanks" in [call.args[2] for call in said.call_args_list]
-        menu(v, widgets, "follow Units")
+        v.select_contacts(probe, [10, 20, 30], step=2, targets=["LFP"])
         menu(v, widgets, "shank1")
         assert len(v.selected_contacts(probe)) == 6
         assert list(frame.labels) == ["b", "c", "e"] and list(units.labels) == [4, 8, 21]
-        menu(v, widgets, "follow Units")
+        inspect(v, widgets, "Units")
+        menu(v, widgets, "follow")
         assert len(units.labels) == 4
 
 

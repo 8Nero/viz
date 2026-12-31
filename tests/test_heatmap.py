@@ -754,12 +754,12 @@ def test_the_inspector_keeps_its_lines_in_place_while_an_image_loads(frame, widg
     with open_viewer({"value": frame}, center=6, span=4) as v:
         v.set_heatmap("value")
         inspect(v, widgets, "value")
-        place = middle(widgets["sort"])
+        place = middle(widgets["color"])
         v.set_heatmap("value", statistic="rms")
         with pending_read(v, FrameReader):
             widgets.clear()
             v.figure.canvas.draw()
-            assert middle(widgets["sort"]) == place
+            assert middle(widgets["color"]) == place
 
 
 def corner(viewer):
@@ -836,7 +836,7 @@ def test_the_scale_and_the_source_order_swap_without_a_read(widgets, reads, labe
     with open_viewer({"decoded": frame}, center=6, span=4, **options) as v:
         panel = v.panels[0]
         inspect(v, widgets, "decoded")
-        assert not {"Mean", "RMS", "sort"} & widgets.keys()
+        assert not {"Mean", "RMS"} & widgets.keys()
         window = v._window
         reads.clear()
         menu(v, widgets, "In order")

@@ -722,7 +722,7 @@ def test_all_rows_can_be_hidden_and_come_back_one_by_one(widgets, look):
         draw(v)
         assert not panel.readers()  # nothing to draw is nothing to read
         eye(v, widgets, 2)
-        assert panel.columns == (2,) and {"none", "every"} <= set(widgets)
+        assert panel.columns == (2,) and "every" in widgets and "none" not in widgets
         v.set_columns("signal", [])
         assert panel.columns == ()
         if look in ("traces", "areas"):  # another look finds none as well

@@ -766,7 +766,7 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         graphic = panel.graphic
         loaded = v.loader.loaded
         menu(v, widgets, "scale1")
-        menu(v, widgets, "sort", "group")
+        menu(v, widgets, "group")
         menu(v, widgets, "source", "group")
         assert panel.sort_field == "group"
         assert panel.scale.independent and panel.primary.paint.by == "group"

@@ -125,7 +125,7 @@ class Facts:
         w.line(self.x + 1, y, self.width - 1)
         y += 20
         some = i is None and view.shown_count < view.count
-        hides = i is None and view.count > 1 and self._hides() and view.shown_count > 0
+        hides = i is None and view.count > 1 and self._hides()
         indent = 0
         if i is not None and self._tinted():
             indent = 18
@@ -149,15 +149,13 @@ class Facts:
             right = self._chooser(label, y)
         ink = colors.hint if i is None else colors.bright
         with w.font(bold=True, size=NAME):
-            title = fit(title, right - self.left - indent - 22 * (some + hides) - 8)
+            title = fit(title, right - self.left - indent - 22 * (some or hides) - 8)
             w.text(self.left + indent, y, title, ink)
             at = self.left + text_width(title) + 14
-        if some and w.icon(icons.ICON_FA_EYE, "Show all", "every", at, y, size=11, width=22):
+        # Crossed as long as any row is hidden, like the eye of such a row.
+        if some and w.eye(False, "Show all", "every", at, y):
             self._show_all()
-        at += 22 * some
-        if hides and w.icon(
-            icons.ICON_FA_EYE_SLASH, "Hide all", "none", at, y, size=11, width=22
-        ):
+        elif hides and not some and w.eye(True, "Hide all", "none", at, y):
             self._keep([])
         return y + 14
 
@@ -395,7 +393,7 @@ class Facts:
         if len(order) and view in self.viewer.panels:
             only = frozenset(order.tolist()) == view.column_set
             tip = "Show all" if only else "Show only these"
-            if w.icon(icons.ICON_FA_EYE, tip, "found", self.right - 7, y, size=11):
+            if w.eye(not only, tip, "found", self.right - 7, y):
                 self._keep(range(view.count) if only else order.tolist())
         return order
 
@@ -532,12 +530,10 @@ class Facts:
             draw.pop_clip_rect()
         # The parts of a row that do something else come first, so that they get the click.
         if self._hides() and (over or not shown):
-            glyph = icons.ICON_FA_EYE if shown else icons.ICON_FA_EYE_SLASH
             verb = "Hide" if shown else "Show"
             tip = f"{verb} {view.row_name(i)}. Shift-click goes on from the last one"
             tip += "\nAlt-click shows only this one"
-            ink = colors.text if shown else colors.muted
-            if w.icon(glyph, tip, f"eye{i}", right - 7, y, ink=ink, size=11):
+            if w.eye(shown, tip, f"eye{i}", right - 7, y):
                 self._toggle(i)
         place = None if squares is None else self._place(i)
         if place is not None:
