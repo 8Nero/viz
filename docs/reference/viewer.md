@@ -87,6 +87,10 @@ The guide tells more about [scale and row order](../viewer.md#scale-and-row-orde
 
 ::: viz.Viewer.set_scale
 
+::: viz.Viewer.set_threshold
+
+::: viz.Viewer.thresholds
+
 ::: viz.Viewer.refit
 
 ## Colors and marks
@@ -142,6 +146,8 @@ The guide shows how to [edit intervals](../viewer.md#edit-intervals) by hand.
 ::: viz.Viewer.move_interval
 
 ::: viz.Viewer.label_interval
+
+::: viz.Viewer.take_intervals
 
 ::: viz.Viewer.remove_interval
 

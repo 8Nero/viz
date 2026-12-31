@@ -31,6 +31,7 @@ from .moving import Moving
 from .pickers import Pickers
 from .rulers import Rulers
 from .steps import Steps
+from .thresholds import Thresholds
 from .timeline import BAR, SPEEDS, Timeline
 from .unsaved import Unsaved, ask_before_closing
 
@@ -280,6 +281,7 @@ class Controls(ImguiWindow):
         self.legends = Legends(self)
         self.moving = Moving(self)
         self.editing = Editing(self)
+        self.thresholds = Thresholds(self)
         self.unsaved = Unsaved(self)
         self.rulers = Rulers(self)
         self.timeline = Timeline(self)
@@ -478,7 +480,7 @@ class Controls(ImguiWindow):
 
         Return whether there was a drag over the plots.
         """
-        if self.editing.cancel():
+        if self.editing.cancel() or self.thresholds.cancel():
             return True
         grab, box, picture = self._grab, self._box, self._pressed_view
         self._grab = self._box = self._pressed_view = None
@@ -829,7 +831,8 @@ class Controls(ImguiWindow):
         if imgui.is_mouse_clicked(0):
             self._pressed_view = hovered
         grabbed = (self._grab or self._box) is not None and imgui.is_mouse_dragging(0)
-        grabbed |= self.editing.busy and imgui.is_mouse_dragging(0)
+        busy = self.editing.busy or self.thresholds.busy
+        grabbed |= busy and imgui.is_mouse_dragging(0)
         hover = None if hovered is None or grabbed else self._aim(hovered)
         self.pointer = self.rulers.pointed if hover is None else hover.time
         for view in viewer.tiles:
@@ -851,7 +854,9 @@ class Controls(ImguiWindow):
                 controller.let(not over_name)
         over_name = self._time_plots(hovered, hover)
         if not over_name:
-            self.editing.draw(hovered)
+            # The end of an interval can be taken at any height, so a line under the pointer is meant.
+            if self.editing.busy or not self.thresholds.draw(hovered):
+                self.editing.draw(hovered)
         self._gestures(hovered, hover, twice, over_name)
 
     def _aim(self, view):
@@ -912,7 +917,8 @@ class Controls(ImguiWindow):
         if imgui.is_mouse_clicked(0):
             since = hover.time if timed and io.key_shift else None
             free = timed and not over_name
-            held = free and since is None and self.editing.press(hovered)
+            held = free and since is None
+            held = held and (self.thresholds.press(hovered) or self.editing.press(hovered))
             self._grab = (hovered, since) if free and not held else None
             self._panned = 0.0, 0.0
             if over_name:
@@ -922,6 +928,7 @@ class Controls(ImguiWindow):
             if hovered in viewer.probe_views and self._pressed_view is hovered:
                 self._box = hovered, tuple(io.mouse_pos), hovered.subplot.viewport.rect
         self.editing.drag()
+        self.thresholds.drag()
         total = drag_total()
         if self._box is not None:
             self._drag_box(*self._box)
@@ -954,8 +961,8 @@ class Controls(ImguiWindow):
                 and (hit := hovered.interval_hit(hover.time, io.mouse_pos.y))
             ):
                 self.menus.open_band(*hit)
-        if self.editing.busy:
-            return  # a second press soon after the first one takes the end again
+        if self.editing.busy or self.thresholds.busy:
+            return  # a second press soon after the first one takes the same thing again
         if twice:
             self._fit(hovered, hover)
         elif self._clicked(hovered):

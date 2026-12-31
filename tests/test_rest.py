@@ -42,6 +42,7 @@ def session():
         "speed": nap.Tsd(t=t, d=t),
         "units": raster(),
         "epochs": nap.IntervalSet([1, 5], [3, 8], metadata=label),
+        "others": nap.IntervalSet([2, 6], [4, 7], metadata=label),
     }, {"lfp": probe}
 
 
@@ -76,6 +77,7 @@ CHANGES = {
     "set_probe": lambda v: v.set_probe("probe", "lfp"),
     "set_orientation": lambda v: v.set_orientation("probe", "upright"),
     "set_scale": lambda v: v.set_scale("lfp", gain=2),
+    "set_threshold": lambda v: v.set_threshold("lfp", {0: 0.5}),
     "refit": lambda v: v.refit("lfp"),
     "sort_by": lambda v: v.sort_by("lfp", "depth"),
     "set_heatmap": lambda v: v.set_heatmap("lfp"),
@@ -106,12 +108,14 @@ CHANGES |= {
     "remove_interval": lambda v: v.remove_interval("epochs", 0),
     "paint_interval": lambda v: v.paint_interval("epochs", 1, 6, "b"),
     "clear_intervals": lambda v: v.clear_intervals("epochs", 1, 2),
+    "take_intervals": lambda v: v.take_intervals("epochs", "others"),
     "undo": lambda v: v.undo(),
     "redo": lambda v: v.redo(),
 }
 STILL = {  # tell something, or end the figure
     *("close", "code", "error", "focused", "frame_indices", "maximized", "on_change"),
     *("playing", "quit", "selected_contacts", "selection", "data", "edits", "save", "unsaved"),
+    "thresholds",
 }
 FILMED = {"show_pose"}  # needs a video, as in the next test
 

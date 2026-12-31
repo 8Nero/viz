@@ -115,6 +115,7 @@ class Settings(NamedTuple):
     labels: str
     order: str
     scale: str
+    thresholds: dict
     rules: dict
 
 
@@ -127,6 +128,7 @@ def settings(viewer):
             _labels(panel),
             _order(panel),
             _range(panel),
+            dict(panel.thresholds),
             dict(panel.rules),
         )
         for panel in viewer.panels
@@ -168,6 +170,8 @@ def look(viewer):
     for view in viewer.views.values():
         if view in viewer.panels:
             lines.extend(_scale(viewer, view))
+            if view.thresholds != viewer.opened[view.name].thresholds:
+                lines.append(_try(_thresholds, viewer, view))
         lines.extend(_colors(viewer, view))
         if view in viewer.cameras.values():
             pose = {"points": view.show_points, "links": view.show_connections}
@@ -379,6 +383,16 @@ def _range(panel):
     if scale.gain != 1:
         options["gain"] = _short(scale.gain)
     return _call("set_scale", panel.name, *args, **options)
+
+
+def _thresholds(viewer, panel):
+    """The thresholds that differ from the first ones. None takes one away."""
+    now, before = panel.thresholds, viewer.opened[panel.name].thresholds
+    if not now or not panel.track.is_frame:
+        return _call("set_threshold", panel.name, now.get(0))
+    changed = [i for i in sorted(now.keys() | before.keys()) if now.get(i) != before.get(i)]
+    values = {_label(panel.track, i): now.get(i) for i in changed}
+    return _call("set_threshold", panel.name, values)
 
 
 def _scale(viewer, panel):

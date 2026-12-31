@@ -11,6 +11,7 @@ from imgui_bundle import imgui
 # imgui-bundle must select GLFW before fastplotlib on macOS.
 from fastplotlib.ui import ImguiWindow
 
+from ..data.adapters import in_memory
 from ..layout import LOOKS
 from ..style.coloring import ONE, VALUE, full_turn
 from ..style.colormaps import color_name
@@ -78,13 +79,6 @@ def _length_bars(lengths):
     values, ends = (np.log10(q) if log else q for q in (lengths, np.array([low, high])))
     ends = tuple(ends.tolist())
     return np.histogram(np.clip(values, *ends), LENGTH_BARS, ends)[0], ends, log
-
-
-def _place(source):
-    """Where the values of a trace are."""
-    values = source.d
-    mapped = any(isinstance(v, np.memmap) for v in (values, getattr(values, "base", None)))
-    return "in memory" if isinstance(values, np.ndarray) and not mapped else "on disk"
 
 
 class Inspector(ImguiWindow):
@@ -274,7 +268,7 @@ class Inspector(ImguiWindow):
             text = _hertz(rate) if rate else counted(len(source), "sample")
             if track.is_frame:
                 text = f"{counted(len(track.labels), view.noun)}, {text}"
-            place = _place(source)
+            place = "in memory" if in_memory(source) else "on disk"
         extent = place
         if len(support):
             extent = _extent(support[0, 0], support[-1, 1], epochs, place)
@@ -342,7 +336,7 @@ class Inspector(ImguiWindow):
             shown.append(self._values)
             looks.append(self._map_range)
         elif view.track.kind == "trace" and not view.areas and own:
-            shown.append(self._range)
+            shown += self._range, partial(self.ui.thresholds.inspect, self)
         elif view.track.kind == "intervals":
             shown.append(partial(self.ui.editing.inspect, self))
             shown += self._labels, self._length, self._label_list

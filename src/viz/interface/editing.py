@@ -239,6 +239,14 @@ class Editing:
         self._last[view.name] = label
         self._try(self.viewer.label_interval, i, label)
 
+    def take(self, view, other):
+        """Begin again from other intervals."""
+        self._try(self.viewer.take_intervals, other.name)
+        if view.track.source is other.track.source:
+            self.ui.tell(
+                f"Copied {other.name}. {self.ui.shortcuts['undo'].label} takes it back"
+            )
+
     def _try(self, call, *args):
         try:
             call(self.viewer.editing, *args)
@@ -268,6 +276,15 @@ class Editing:
         on = viewer._editing is view
         if inspector._switch("Edit", "edit", on):
             viewer.editing = None if on else view.name
+        others = [p for p in viewer.panels if p.track.kind == "intervals" and p is not view]
+        if viewer._editing is view and others:
+
+            def items():
+                for other in others:
+                    yield Item(other.name, partial(self.take, view, other))
+
+            x, y, width = inspector._row("Copy from")
+            inspector._drop(view, "Other intervals", "take", items, x, y, width)
         i = self.picked
         if not on or viewer._editing is not view or i is None:
             return

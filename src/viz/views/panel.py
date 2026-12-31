@@ -1,6 +1,7 @@
 """An input over time or as a path: its layers, the rows on show and their range and scale."""
 
 import math
+from typing import NamedTuple
 
 import numpy as np
 from imgui_bundle import imgui
@@ -27,6 +28,20 @@ from .state_space import StateSpace
 from .state_space_3d import StateSpace3D
 
 REACH = 6  # pixels from an event or the end of an interval within which it is meant
+
+
+class ThresholdRow(NamedTuple):
+    """Where on the canvas the threshold of a column can lie."""
+
+    scale: TraceScale
+    middle: float
+    height: float
+    top: float
+    bottom: float
+
+    def value(self, y):
+        """The value at a height on the canvas."""
+        return self.scale.center + (self.middle - y) * self.scale.spacing / self.height
 
 
 class Panel(View):
@@ -62,6 +77,7 @@ class Panel(View):
         self.path_options = {}  # of the last path
         self.angle = None  # of the last path in 3D
         self.statistic = "mean"  # of the next image
+        self.thresholds = {}  # values by the position of their column
         self._limits = {}  # color limits of the statistic that is not on show
         self.named = True  # whether intervals show their labels, in every plot of intervals
         self.selected = None  # name of the interval set that a loop takes, None for the first
@@ -720,6 +736,33 @@ class Panel(View):
             return closest
         return self.rows.find(units[apart.argmin()])
 
+    def threshold_row(self, column):
+        """The row of a column while it is drawn as a line, or None.
+
+        Rows with one range reach into each other, as their lines do. Others end at their edge,
+        because beyond it a threshold would seem to belong to a neighbor.
+        """
+        if self.track.kind != "trace" or self.state is not None or self.primary.fills:
+            return None
+        row = self.rows.find(column)
+        if row is None or not self.primary.enabled:
+            return None
+        scale, height = self.scale.row(self.rows.loaded[row]), self.row_height
+        if not scale.known:
+            return None
+        _, top, _, tall = self.subplot.viewport.rect
+        middle, bottom = self.lane[0] + (row + 0.5) * height, top + tall
+        if self.scale.independent or self.scale.centered:
+            top, bottom = middle - height / 2, middle + height / 2
+        return ThresholdRow(scale, middle, height, top, bottom)
+
+    def threshold_y(self, column, value):
+        """Where the line of a threshold lies on the canvas, or None if it is not in sight."""
+        if (row := self.threshold_row(column)) is None:
+            return None
+        y = row.scale.screen_y(value, row.middle, row.height)
+        return y if row.top - 0.5 <= y <= row.bottom + 0.5 else None
+
     def set_scale(self, mode, locked, limits):
         # An isolated column can retain and lock the stack's independent fit.
         if mode == "independent" and len(self.track.labels) > 1 and limits is None:
@@ -941,6 +984,9 @@ class Panel(View):
                 item = hover.item if hover is not None and layer is self.primary else None
                 layer.draw_details(draw, window, item)
             draw.pop_clip_rect()
+        for column, value in self.thresholds.items():
+            if (y := self.threshold_y(column, value)) is not None:
+                overlays.threshold_line(draw, self, y)
         self.show_status(draw, waiting, problem)
         shown = len(self.labels) and (self.guides or hover is not None)
         self.levels.show(self._draw_guides(draw, hover and hover.row) if shown else ())

@@ -105,6 +105,13 @@ class StateData:
         return cls(xy, times, bounds, ages, shade, span)
 
 
+def in_memory(source):
+    """Whether the samples of a trace can be read at once, and not from a file."""
+    values = source.d
+    mapped = any(isinstance(v, np.memmap) for v in (values, getattr(values, "base", None)))
+    return isinstance(values, np.ndarray) and not mapped
+
+
 def _ends(values):
     """The lowest and the highest finite value, or None."""
     known = values[np.isfinite(values)]

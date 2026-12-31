@@ -115,6 +115,7 @@ class Widgets:
         self._held = None  # what a knob had at the press
         self._moved = False  # whether the pointer has left the place of the press
         self._typing = None  # the knob whose number is typed
+        self._put = None  # the histogram that got its handle by the last press
         self._drawn = False  # whether this draw had it
         self._focus = None  # what is left of FOCUS for its text field
         self._scrolled = {}  # the scroll position of each list
@@ -248,10 +249,10 @@ class Widgets:
         ink = self.colors.bright if hot else self.colors.hint
         self.glyph(x, y, icons.ICON_FA_CHEVRON_DOWN, ink, 8)
 
-    def knob(self, name, role, text, value, move, x, y, width, *, own, held=None):
+    def knob(self, name, role, text, value, move, x, y, width, *, own, held=None, usual="auto"):
         """A number to drag or to type. Return whether it changed and the new one.
 
-        A new one of None means automatic. Typing the old one again counts as a change.
+        A new one of None means the `usual` one. Typing the old one again counts as a change.
         `move` gets what was `held` at the press, or else the value, and the pixels since then.
         An `own` number is one that the user chose. Without a name it stands in the middle.
         """
@@ -278,7 +279,7 @@ class Widgets:
         if imgui.is_item_hovered():
             io = imgui.get_io()
             command = "Cmd" if io.config_mac_osx_behaviors else "Ctrl"
-            tip = f"Drag to change, {command}-click to type, double-click for auto"
+            tip = f"Drag to change, {command}-click to type, double-click for {usual}"
             imgui.set_item_tooltip(tip if name or cut == text else f"{text}\n{tip}")
             if imgui.is_mouse_double_clicked(0):
                 self._held = None
@@ -363,7 +364,7 @@ class Widgets:
         `y` is the middle of the bars. The handles never meet and never leave the ends. The
         turn of an angle has none.
         """
-        colors, base = self.colors, y + 8
+        base = y + 8
         imgui.set_cursor_screen_pos((x - 8, base - 24))
         imgui.invisible_button(widget_label(text, role), (width + 16, 36))
         active, hovered = imgui.is_item_active(), imgui.is_item_hovered()
@@ -391,16 +392,62 @@ class Widgets:
                     new = max(start, min(value, high - gap)), high
         if not active and self.held_ends(role):
             self._ends = None
+        half = width / len(counts) / 2
+        self._bars(counts, x, base, width, lambda at: left - half < at < left + room + half)
+        for at in (left, left + room) if handles else ():
+            self._handle(at, base)
+        return new
+
+    def level(self, text, role, counts, ends, value, x, y, width):
+        """A histogram with one handle. Return its value, or None for no handle.
+
+        A press beside the handle brings it there. The next one can come soon after the one that
+        put it, to move it, and is no double-click then.
+        """
+        base = y + 8
+        imgui.set_cursor_screen_pos((x - 8, base - 24))
+        imgui.invisible_button(widget_label(text, role), (width + 16, 36))
+        active, hovered = imgui.is_item_active(), imgui.is_item_hovered()
+        mouse, new = imgui.get_io().mouse_pos.x, value
+
+        def place(number):
+            return x + width * min(1, max(0, (number - ends[0]) / (ends[1] - ends[0])))
+
+        if active or hovered:
+            imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
+        put = "Click or drag to put a threshold"
+        imgui.set_item_tooltip(put if value is None else "Drag, double-click for none")
+        if imgui.is_item_activated():
+            away = 0 if value is None else mouse - place(value)
+            self._ends = role, ends, away if abs(away) <= 6 else 0
+            if value is None or abs(away) > 6:
+                new = float(np.interp(mouse, (x, x + width), ends))
+        twice = imgui.is_mouse_double_clicked(0)
+        if imgui.is_item_activated() and not (twice and self._put == role):
+            self._put = role if value is None else None
+        if hovered and value is not None and twice and self._put != role:
+            self._ends = new = None
+        elif active and self.held_ends(role) and imgui.get_mouse_drag_delta(0, 0).x:
+            new = float(np.interp(mouse - self._ends[2], (x, x + width), ends))
+        if not active and self.held_ends(role):
+            self._ends = None
+        at = None if new is None else place(new)
+        self._bars(counts, x, base, width, lambda middle: at is None or middle > at)
+        if at is not None:
+            self._handle(at, base)
+        return new
+
+    def _bars(self, counts, x, base, width, lit):
         step, most = width / len(counts), max(1, counts.max())
         for i in np.flatnonzero(counts):
             tall, at = max(1.5, 22 * counts[i] / most), x + i * step
-            inside = at + step > left and at < left + room
-            self.rect(at, base - tall, step, tall, colors.stack, 0, 0.8 if inside else 0.25)
-        for at in (left, left + room) if handles else ():
-            self.rect(at - 1, base - 22, 2, 27, colors.bright, 0)
-            circle = (at, base + 6), 4, u32(colors.bright)
-            imgui.get_window_draw_list().add_circle_filled(*circle)
-        return new
+            alpha = 0.8 if lit(at + step / 2) else 0.25
+            self.rect(at, base - tall, step, tall, self.colors.stack, 0, alpha)
+
+    def _handle(self, at, base):
+        self.rect(at - 1, base - 22, 2, 27, self.colors.bright, 0)
+        circle = (at, base + 6), 4, u32(self.colors.bright)
+        imgui.get_window_draw_list().add_circle_filled(*circle)
 
     def switch(self, text, role, on, x, y, width):
         """A line with a switch at its right end. Return whether it was clicked."""
