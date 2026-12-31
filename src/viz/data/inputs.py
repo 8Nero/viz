@@ -1,6 +1,6 @@
 """Pynapple data together with how to draw it. Each option stands for a call of the viewer."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, fields
 from typing import ClassVar
 
@@ -180,7 +180,8 @@ class Intervals(_Colored):
     """An IntervalSet with its labels, as in `Viewer.group_intervals`.
 
     Without `label_by` viz chooses the field of the labels. To have none, call
-    `Viewer.group_intervals` with only the name of the view.
+    `Viewer.group_intervals` with only the name of the view. `labels` are all that can occur,
+    in their order, also those that no interval has yet.
     """
 
     takes = (nap.IntervalSet,)
@@ -189,9 +190,13 @@ class Intervals(_Colored):
     label_by: str | None = None
     separate: bool = False
     named: bool = True
+    labels: Sequence | None = None
 
     def _draw(self, viewer, name):
         field = self.label_by
         if field is None:
             field = viewer.views[name].track.usual_labels()
-        viewer.group_intervals(name, field, separate=self.separate, named=self.named)
+            if field is None and self.labels is not None:
+                field = "label"
+        options = {"separate": self.separate, "named": self.named, "labels": self.labels}
+        viewer.group_intervals(name, field, **options)

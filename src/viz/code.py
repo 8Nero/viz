@@ -212,6 +212,10 @@ def _named(field, code):
     return label if _is_plain(label) else field.groups[1][code]
 
 
+def _labeling(panel):
+    return panel.track.groups.name if panel.track.groups else None
+
+
 def _labels(panel):
     """The labels of the intervals."""
     groups, options = panel.track.groups, {}
@@ -219,6 +223,8 @@ def _labels(panel):
         options["separate"] = True
     if panel.track.kind == "intervals" and not panel.named:
         options["named"] = False
+    if groups and groups.field.reordered:
+        options["labels"] = [_named(groups.field, i) for i in range(len(groups.field.labels))]
     return _call("group_intervals", panel.name, *([groups.name] if groups else ()), **options)
 
 
@@ -226,8 +232,7 @@ def _intervals(viewer, panel):
     track, name, groups = panel.track, panel.name, panel.track.groups
     if (labels := _labels(panel)) != viewer.opened[name].labels:
         yield labels
-    # A label that an edit has used up waits for an undo. A new figure would not know it.
-    for code in np.flatnonzero(~groups.shown & _used(groups)) if groups else ():
+    for code in np.flatnonzero(~groups.shown) if groups else ():
         yield _call("set_category_visible", name, _named(groups.field, code), False)
     if track.lengths is not None:
         low, high = track.lengths
@@ -235,11 +240,6 @@ def _intervals(viewer, panel):
         yield _call("show_lengths", name, *ends)
     if panel.shades != (track is viewer.intervals[0]):
         yield _call("shade", name, panel.shades)
-
-
-def _used(groups):
-    """Which labels any interval has."""
-    return np.bincount(groups.codes, minlength=len(groups.names)) > 0
 
 
 def _contacts(link):
@@ -413,7 +413,8 @@ def _colors(viewer, view):
         yield _try(_own_rows, view, rows)
     if labels and view.paint.swatches is not None:  # else they wait for another map
         field = view.fields[by]
-        if view in viewer.panels and view.track.kind == "intervals":
+        if view in viewer.panels and field.defined and by != _labeling(view):
+            # A new figure would not know a label that an edit has used up.
             used = {*np.unique(field.codes).tolist()}
             labels = {i: q for i, q in labels.items() if i in used or i >= len(field.labels)}
         keys = [_named(field, code) for code in labels]

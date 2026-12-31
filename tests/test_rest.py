@@ -104,12 +104,14 @@ CHANGES |= {
     "move_interval": lambda v: v.move_interval("epochs", 0, stop=3),
     "label_interval": lambda v: v.label_interval("epochs", 0, "b"),
     "remove_interval": lambda v: v.remove_interval("epochs", 0),
+    "paint_interval": lambda v: v.paint_interval("epochs", 1, 6, "b"),
+    "clear_intervals": lambda v: v.clear_intervals("epochs", 1, 2),
     "undo": lambda v: v.undo(),
     "redo": lambda v: v.redo(),
 }
 STILL = {  # tell something, or end the figure
     *("close", "code", "error", "focused", "frame_indices", "maximized", "on_change"),
-    *("playing", "quit", "selected_contacts", "selection", "data", "edits", "save"),
+    *("playing", "quit", "selected_contacts", "selection", "data", "edits", "save", "unsaved"),
 }
 FILMED = {"show_pose"}  # needs a video, as in the next test
 

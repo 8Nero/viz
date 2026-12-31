@@ -207,3 +207,19 @@ def test_a_recording_arrives_once_and_is_checked(tmp_path):
     with pytest.raises(ValueError, match="Checksum mismatch"):
         fetch(path, source)
     assert path.read_bytes() == b"changed"
+
+
+@pytest.mark.parametrize("example", ["sleep_scoring"], indirect=True)
+def test_sleep_states_have_no_gaps_and_theta_stands_out_in_rem(example):
+    inputs = example.session()
+    states = inputs["states"].data
+    assert len(states) == 10 and np.all(np.diff(states.values.ravel())[1::2] < 1e-5)
+    ratio = inputs["theta / slow"]
+    rem, nrem = (ratio.restrict(states[states["state"] == q]).d for q in ("REM", "NREM"))
+    assert np.median(rem) > 1.5 * np.median(nrem)
+    with closing_viewer(example.demo()) as viewer:
+        draw(viewer)
+        assert viewer.editing == "states"
+        assert viewer.views["states"].track.groups.names == tuple(example.STATES)
+        viewer.paint_interval("states", 17725, 17732.5, "REM")
+        assert viewer.data("states").values[2] == pytest.approx([17725, 17746.5], abs=1e-3)

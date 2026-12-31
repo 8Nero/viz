@@ -52,7 +52,7 @@ viewer = viz.show(session)
 | `viz.Areas` | `TsdFrame` | `color`, `color_by`, `unit` | [`set_areas`](#probabilities) |
 | `viz.Path` | `TsdFrame` | `x`, `y`, `z`, `color`, `color_by`, `unit`, `trail`, `reference`, `equal_aspect`, `follow`, `angle` | [`set_state_space`](#paths) |
 | `viz.Raster` | `Ts`, `TsGroup` | `color`, `color_by`, `probe`, `sort_by`, `descending`, `scale` | [`sort_by`](#scale-and-row-order) |
-| `viz.Intervals` | `IntervalSet` | `color`, `color_by`, `label_by`, `separate`, `named` | [`group_intervals`](#interval-labels-and-lengths) |
+| `viz.Intervals` | `IntervalSet` | `color`, `color_by`, `label_by`, `separate`, `named`, `labels` | [`group_intervals`](#interval-labels-and-lengths) |
 
 - The options do what the calls of the viewer do, once, when the figure opens. `color`, `color_by`, `cmap` and `limits` are those of [`set_color`](#colors), where `color_by` is called `by`. Everything can be changed later, and **Auto** goes back to what viz chooses. Settings without an option here, such as [sizes](#sizes-and-shapes), have a call.
 - `units`, `probes` and `layout` of `viz.show` win over what an input brings.
@@ -198,10 +198,12 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | G | Keep the [guides](#guides) of the view clicked last on screen, or leave them to the pointer |
 | Shift G | The same for all views |
 | E | Begin or end to [edit the intervals](#edit-intervals) clicked last |
+| 1 … 9 | While you edit, label the measured time or the selected interval |
+| 0 | While you edit, clear the measured time or the selected interval |
 | A | While you edit, add the measured time as an interval |
 | Delete or Backspace | While you edit, delete the selected interval |
 | Cmd Z, Shift Cmd Z | Take back the last edit, or make it again |
-| Cmd S | Save the intervals under edit, or those clicked last, as a new file in the current folder |
+| Cmd S | [Save](#edit-intervals) the intervals under edit, or those clicked last |
 | R | Reset the window and all views. The cursor stays at its time. The window is the one that the figure opened with, or as long a one around the cursor if that lies elsewhere. The loop ends, and every view does what it does on a double-click, except that the contacts of a probe stay. The timeline shows the whole session again. The same as `viewer.reset()` |
 | Backspace | Go back to the view before the last jump. After **R** this brings back the window and the loop, but not the ranges |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
@@ -611,7 +613,7 @@ viewer.set_color("Behavior", by="location")
 
 | Call | Effect |
 |---|---|
-| `viewer.group_intervals("Behavior", "action")` | Label the bouts in one row. Pass `separate=True` for one row per action, `named=False` for no text on the intervals or `None` as the field for no labels. |
+| `viewer.group_intervals("Behavior", "action")` | Label the bouts in one row. Pass `separate=True` for one row per action, `named=False` for no text on the intervals, `labels=[...]` for [all that can occur](#edit-intervals) in their order or `None` as the field for no labels. |
 | `viewer.set_category_visible("Behavior", "Rest", False)` | Hide resting bouts. `None` stands for those without a label. Call `viewer.show_categories("Behavior")` to restore all actions. |
 | `viewer.show_lengths("Behavior", shortest=0.5, longest=10)` | Show only bouts of 0.5 to 10 s. Leave out a bound to have none. |
 | `viewer.replace("Behavior", found)` | Show another `IntervalSet` under this name, such as what a detector finds with a new threshold. Time, layout, labels, colors and filters stay. It has to lie within the session. |
@@ -643,23 +645,33 @@ Open the inspector of the video to switch **Points** and **Links** independently
 
 Click a set of intervals and press **E**, or turn on **Edit** in its inspector. Its name then says **editing**, and until **E** or **Esc** the pointer can change it. Without this nothing changes your data.
 
+- **Paint a label.** Measure a time with Shift + drag in any time plot, then press the number that the inspector shows beside a label. It replaces whatever was there: intervals that go beyond are cut, and a neighbor with the same label joins in. A border within 3 pixels is met exactly, so zoom in to end close to one. Without a measured time the number labels the selected interval, and **0** clears instead.
 - **Move an end.** Drag it, in the row of the intervals or in any plot that shows them as a layer or a tint. It stops at its neighbors and snaps to the cursor, such as at a frame of a video. The ends of two intervals that touch move together, unless you hold Alt.
-- **Add.** Measure a time with Shift + drag in any time plot, then press **A**. Neighbors cut off what they cover, so a rough drag fills a gap exactly. The new interval gets the label that you gave last.
+- **Add** without replacing anything. Measure a time, then press **A**. Neighbors cut off what they cover, so a rough drag fills a gap exactly. The new interval gets the label that you gave last.
 - **Label.** Select an interval and choose its label under **Selected** in the inspector, or type a new one.
 - **Delete** takes out the selected interval.
 - **Undo** with Cmd Z, up to 100 edits in a row.
-- **Save** with Cmd S. This writes a new `.npz` file for `pynapple.load_file` and never touches the file that the data came from. Closing the figure without it loses the edits.
+- **Save** with Cmd S. This writes an `.npz` file for `pynapple.load_file`, first a new one in the current folder and then the same one again. It never touches the file that the data came from. One call of `viewer.save("Behavior", path)` chooses another file for the key. A window with unsaved edits asks before it closes. `viewer.close()` does not.
+
+To choose the labels and their numbers, also those that no interval has yet, give them in order. This works without any intervals to begin with, such as `nap.IntervalSet([], [])`. The [sleep scoring example](examples.md#sleep-scoring) corrects states this way.
+
+```python
+viz.Intervals(states, label_by="state", labels=["Wake", "NREM", "REM"])
+```
 
 | Call | Effect |
 |---|---|
 | `viewer.editing = "Behavior"` | Begin to edit. `None` ends it. |
 | `viewer.add_interval("Behavior", 10.5, 12, "Rest")` | Add an interval. |
+| `viewer.paint_interval("Behavior", 10.5, 12, "Rest")` | Give that time one label, whatever was there. |
+| `viewer.clear_intervals("Behavior", 10.5, 12)` | Leave nothing there. |
 | `viewer.move_interval("Behavior", 0, stop=2.5)` | Give the first one another end. |
 | `viewer.label_interval("Behavior", 0, "Groom")` | Label it. |
 | `viewer.remove_interval("Behavior", 0)` | Take it out. |
 | `viewer.undo()`, `viewer.redo()` | Take back an edit, or make it again. |
 | `viewer.data("Behavior")` | The `IntervalSet` as it is now. |
 | `viewer.save("Behavior", "bouts.npz")` | Save it. |
+| `viewer.unsaved` | The names of the intervals with edits that no file has. |
 
 ## Embed a figure
 

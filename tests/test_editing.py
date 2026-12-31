@@ -1,8 +1,11 @@
 """Change intervals by hand, with the pointer, the keys, the inspector and from Python."""
 
 import numpy as np
+import pandas as pd
 import pynapple as nap
 import pytest
+
+import viz
 
 from ._offscreen import (
     draw,
@@ -46,7 +49,7 @@ def ends(v, name="stages"):
 
 
 def stage(v):
-    return [None if q != q or q is None else q for q in v.data("stages")["stage"]]
+    return [None if pd.isna(q) else str(q) for q in v.data("stages")["stage"]]
 
 
 def pull(v, name, start, stop, held=(), y=0.5):
@@ -216,7 +219,7 @@ def test_labels_keep_their_rows_and_colors_until_they_come_back(viewer):
     names = viewer.views["stages"].track.groups.names
     viewer.remove_interval("stages", 1)
     assert viewer.views["stages"].track.groups.names == names
-    assert "red" not in viewer.code()  # a figure with these intervals knows no REM
+    assert '"REM", "Wake"]' in viewer.code()  # a figure with these intervals knows no REM
     viewer.undo()
     draw(viewer)
     assert viewer.views["stages"].primary.paint.table[1].tolist() == [1, 0, 0, 1]
@@ -246,6 +249,7 @@ def test_all_intervals_can_go_and_come_again(viewer):
     viewer.add_interval("stages", 2, 3, "REM")
     draw(viewer)
     assert stage(viewer) == ["REM"]
+    assert viewer.data("stages").metadata_columns == ["stage", "score"]
     for _ in range(4):
         viewer.undo()
     assert stage(viewer) == ["Wake", "REM", "Wake"]
@@ -273,13 +277,19 @@ def test_the_result_can_be_saved_and_loaded(viewer, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     viewer.add_interval("stages", 5.5, 6)  # without a label
     viewer.editing = "stages"
-    strike(viewer, "s", modifiers=COMMAND)
-    strike(viewer, "s", modifiers=COMMAND)  # never over the first one
+    (tmp_path / "stages.npz").touch()
+    strike(viewer, "s", modifiers=COMMAND)  # never over a file of somebody else
+    viewer.remove_interval("stages", 1)
+    strike(viewer, "s", modifiers=COMMAND)  # but over its own
     assert sorted(p.name for p in tmp_path.iterdir()) == ["stages-1.npz", "stages.npz"]
-    loaded = nap.load_file(str(tmp_path / "stages.npz"))
+    assert not (tmp_path / "stages.npz").stat().st_size
+    loaded = nap.load_file(str(tmp_path / "stages-1.npz"))
     np.testing.assert_allclose(loaded.values, viewer.data("stages").values)
     assert loaded["stage"][0] == "Wake"
     assert viewer.save("stages", tmp_path / "mine").name == "mine.npz"
+    viewer.remove_interval("stages", 0)
+    strike(viewer, "s", modifiers=COMMAND)
+    assert len(nap.load_file(str(tmp_path / "mine.npz"))) == viewer.views["stages"].count
 
 
 def test_an_edit_is_told_once(viewer):
@@ -333,3 +343,248 @@ def test_an_edit_in_crowded_data_needs_a_closer_look(viewer):
     draw(viewer)
     pull(viewer, "stages", 5.0005, 5.0007)
     assert viewer.data("stages").end[5000] == pytest.approx(5.0007)
+
+
+# Labels that are painted over what is there.
+
+
+def test_painting_cuts_splits_and_replaces_what_was_there(viewer):
+    viewer.paint_interval("stages", 4, 8, "Drowsy")
+    assert ends(viewer) == [[1, 3], [3, 4], [4, 8], [8, 9]]
+    assert stage(viewer) == ["Wake", "REM", "Drowsy", "Wake"]
+    viewer.paint_interval("stages", 5, 6, "REM")
+    assert ends(viewer)[2:5] == [[4, 5], [5, 6], [6, 8]]
+    assert stage(viewer)[2:5] == ["Drowsy", "REM", "Drowsy"]
+    assert viewer.selection == ("stages", 3)
+    viewer.paint_interval("stages", 0, 10, "Wake")
+    assert ends(viewer) == [[0, 10]]
+    for _ in range(3):
+        viewer.undo()
+    assert ends(viewer) == [[1, 3], [3, 5], [7, 9]]
+
+
+def test_a_neighbor_with_the_same_label_joins_in(viewer):
+    viewer.paint_interval("stages", 5, 7, "Wake")
+    assert ends(viewer) == [[1, 3], [3, 5], [5, 9]]
+    viewer.paint_interval("stages", 3, 5, "Wake")
+    assert ends(viewer) == [[1, 9]] and stage(viewer) == ["Wake"]
+    assert viewer.data("stages")["score"].tolist() == [1]  # of the first one
+    viewer.paint_interval("stages", 2, 4, "Wake")  # says nothing new
+    assert ends(viewer) == [[1, 9]]
+
+
+def test_painted_parts_keep_what_else_is_known_and_its_type(viewer):
+    viewer.paint_interval("stages", 1.5, 2, "REM")
+    score = viewer.data("stages")["score"]
+    assert score[[0, 2, 3, 4]].tolist() == [1, 1, 2, 3] and np.isnan(score[1])
+    viewer.undo()
+    viewer.paint_interval("stages", 1, 3, "REM")  # one interval, only labeled anew
+    assert ends(viewer) == [[1, 5], [7, 9]]
+    viewer.undo()
+    viewer.paint_interval("stages", 7, 9, "REM")
+    score = viewer.data("stages")["score"]
+    assert score.tolist() == [1, 2, 3] and score.dtype.kind == "i"
+
+
+def test_a_cleared_time_holds_nothing(viewer):
+    viewer.clear_intervals("stages", 2, 8)
+    assert ends(viewer) == [[1, 2], [8, 9]] and stage(viewer) == ["Wake", "Wake"]
+    viewer.clear_intervals("stages", 4, 5)  # nothing is there
+    assert viewer.edits == 1
+    viewer.clear_intervals("stages", 0, 10)
+    draw(viewer)
+    assert not len(viewer.data("stages"))
+    viewer.paint_interval("stages", 2, 3, "REM")
+    assert stage(viewer) == ["REM"]
+
+
+def test_painting_is_what_a_vector_of_labels_would_give():
+    """As in editors that keep one label for each bin, against random edits."""
+    rng, count = np.random.default_rng(0), 60
+    names = np.array(["a", "b", "c"])
+    states = viz.Intervals(nap.IntervalSet([], []), label_by="state", labels=names)
+    objects = {"x": nap.Tsd(t=np.arange(count + 1.0), d=np.zeros(count + 1)), "states": states}
+    bins = np.full(count, -1)
+    with open_viewer(objects) as v:
+        for _ in range(150):
+            start, stop = np.sort(rng.choice(count + 1, 2, replace=False))
+            code = rng.integers(-1, 3)
+            bins[start:stop] = code
+            if code < 0:
+                v.clear_intervals("states", start, stop)
+            else:
+                v.paint_interval("states", start, stop, names[code])
+            edges = np.flatnonzero(np.diff(bins, prepend=-2, append=-2))
+            spans = [(a, b, bins[a]) for a, b in zip(edges, edges[1:]) if bins[a] >= 0]
+            found = v.data("states")
+            assert len(found) == len(spans)
+            if spans:
+                np.testing.assert_allclose(found.values, [q[:2] for q in spans], atol=1e-5)
+                assert list(found["state"]) == [names[q[2]] for q in spans]
+
+
+def test_a_number_labels_the_measured_time(viewer):
+    viewer.group_intervals("stages", "stage", labels=["Wake", "NREM", "REM"])
+    viewer.editing = "stages"
+    pull(viewer, "lfp", 2, 7.98, held=("Shift",))
+    strike(viewer, "2", "2")
+    assert ends(viewer) == [[1, 2], [2, 7.98], [7.98, 9]]
+    assert stage(viewer) == ["Wake", "NREM", "Wake"] and viewer.range is None
+    strike(viewer, "3", "3")  # the selected one
+    assert stage(viewer) == ["Wake", "REM", "Wake"]
+    strike(viewer, "7", "7")  # there is no such label
+    assert viewer.edits == 2
+    strike(viewer, "0", "0")
+    assert ends(viewer) == [[1, 2], [7.98, 9]]
+
+
+def test_a_painted_time_meets_a_border_that_was_aimed_at(viewer):
+    viewer.editing = "stages"
+    pull(viewer, "lfp", 5.02, 6.98, held=("Shift",))  # 3 pixels away
+    strike(viewer, "1", "1")
+    assert ends(viewer) == [[1, 3], [3, 7], [7, 9]]
+    assert stage(viewer) == ["Wake", "REM", "Wake"]
+
+
+def test_a_border_never_takes_back_what_was_painted_beyond_it(viewer):
+    viewer.editing = "stages"
+    viewer.group_intervals("stages", "stage", labels=["REM", "Wake"])
+    viewer.range = 7, 9.02
+    strike(viewer, "2", "2")  # it is Wake already up to 9 s
+    assert ends(viewer)[2:] == [[7, 9.02]]
+
+
+def test_numbers_do_nothing_without_an_edit_or_during_a_drag(viewer):
+    viewer.range = 5.5, 6
+    strike(viewer, "1", "1")
+    assert viewer.edits == 0
+    viewer.range, viewer.editing = None, "stages"
+    sweep(viewer, place(viewer, "stages", 9), place(viewer, "stages", 8))
+    draw(viewer)
+    strike(viewer, "1", "1")
+    strike(viewer, "Delete")
+    release(viewer, *place(viewer, "stages", 8))
+    assert viewer.edits == 1 and ends(viewer)[2] == [7, 8]
+
+
+def test_a_label_that_was_hidden_shows_once_it_is_painted(viewer):
+    viewer.set_category_visible("stages", "REM", False)
+    viewer.paint_interval("stages", 5.5, 6, "REM")
+    assert viewer.views["stages"].track.groups.shown.all()
+
+
+def test_scoring_can_begin_without_any_interval(widgets):
+    trace = nap.Tsd(t=np.arange(11.0), d=np.zeros(11))
+    states = viz.Intervals(nap.IntervalSet([], []), labels=["Wake", "REM"])
+    with open_viewer({"lfp": trace, "states": states}, center=5, span=10) as v:
+        draw(v)
+        assert v.views["states"].track.groups.names == ("Wake", "REM")
+        v.editing, v.range = "states", (2, 4)
+        strike(v, "2", "2")
+        assert v.data("states")["label"].tolist() == ["REM"]
+        inspect(v, widgets, "states")
+        assert {"show0", "show1"} <= widgets.keys()
+
+
+def test_defined_labels_keep_their_order_when_other_intervals_come(viewer):
+    viewer.group_intervals("stages", "stage", labels=["REM", "Wake", "NREM"])
+    names = "REM", "Wake", "NREM"
+    assert viewer.views["stages"].track.groups.names == names
+    viewer.set_color("stages", {"NREM": "red"})
+    found = nap.IntervalSet([2, 5], [3, 6], metadata={"stage": ["Odd", "NREM"]})
+    viewer.replace("stages", found)
+    draw(viewer)
+    assert viewer.views["stages"].track.groups.names == (*names, "Odd")
+    assert 'labels=["REM", "Wake", "NREM", "Odd"]' in viewer.code()
+    assert viewer.views["stages"].primary.paint.swatches[2].tolist() == [1, 0, 0, 1]
+
+
+def test_a_new_order_moves_colors_and_hidden_labels_with_their_labels(viewer):
+    viewer.set_color("stages", {"REM": "red"})
+    viewer.set_category_visible("stages", "Wake", False)
+    viewer.group_intervals("stages", "stage", labels=["Wake", "NREM", "REM"])
+    draw(viewer)
+    assert viewer.views["stages"].track.groups.shown.tolist() == [False, True, True]
+    assert viewer.views["stages"].primary.paint.swatches[2].tolist() == [1, 0, 0, 1]
+    assert viewer.edits == 0 and not viewer.unsaved
+
+
+@pytest.mark.parametrize("labels", [[], [None], [["a"]]])
+def test_wrong_labels_are_refused(viewer, labels):
+    before = viewer.views["stages"].track.groups.names
+    with pytest.raises(ValueError):
+        viewer.group_intervals("stages", "stage", labels=labels)
+    with pytest.raises(ValueError):
+        viewer.group_intervals("stages", "start", labels=["a"])
+    assert viewer.views["stages"].track.groups.names == before
+
+
+# What is not saved.
+
+
+def test_only_edits_that_no_file_has_are_unsaved(viewer, tmp_path):
+    assert viewer.unsaved == [] and viewer._on_want_close()
+    viewer.remove_interval("stages", 0)
+    assert viewer.unsaved == ["stages"]
+    viewer.undo()
+    assert viewer.unsaved == []
+    viewer.redo()
+    viewer.save("stages", tmp_path / "a")
+    assert viewer.unsaved == []
+    viewer.undo()  # the file has the other ones now
+    assert viewer.unsaved == ["stages"]
+    viewer.replace("stages", viewer.data("stages"))
+    assert viewer.unsaved == []
+
+
+@pytest.fixture
+def closing(viewer, tmp_path, monkeypatch):
+    """A figure with an edit whose window is asked to close, and whether it did."""
+    monkeypatch.chdir(tmp_path)
+    closed = []
+    monkeypatch.setattr(viewer, "quit", lambda: closed.append(True))
+    viewer.remove_interval("stages", 0)
+    assert not viewer._on_want_close()
+    return viewer, closed, tmp_path
+
+
+@pytest.mark.parametrize(
+    "role, closes, files", [("save", 1, 1), ("discard", 1, 0), ("stay", 0, 0)]
+)
+def test_a_window_with_edits_asks_before_it_closes(closing, widgets, role, closes, files):
+    viewer, closed, folder = closing
+    refresh(viewer, widgets)
+    menu(viewer, widgets, role)
+    draw(viewer)
+    assert len(closed) == closes and len(list(folder.iterdir())) == files
+
+
+@pytest.mark.parametrize("key, closes", [("Enter", 1), ("Escape", 0)])
+def test_the_question_answers_to_the_keys(closing, widgets, key, closes):
+    viewer, closed, folder = closing
+    refresh(viewer, widgets)
+    strike(viewer, "1", "1")  # the plots behind it do not listen
+    strike(viewer, key)
+    draw(viewer)
+    assert len(closed) == len(list(folder.iterdir())) == closes and viewer.edits == 1
+    refresh(viewer, widgets)
+    assert "stay" not in widgets
+
+
+def test_a_window_stays_when_saving_fails(closing, widgets, monkeypatch):
+    viewer, closed, _ = closing
+
+    def fail(*_):
+        raise OSError("The disk is full")
+
+    monkeypatch.setattr(viewer, "save", fail)
+    refresh(viewer, widgets)
+    menu(viewer, widgets, "save")
+    draw(viewer)
+    assert not closed and "disk is full" in viewer.controls._told[0]
+
+
+def test_a_figure_without_controls_closes_at_once():
+    with open_viewer({"stages": nap.IntervalSet([1], [2])}, controls=False) as v:
+        v.remove_interval("stages", 0)
+        assert v.unsaved and v._on_want_close()

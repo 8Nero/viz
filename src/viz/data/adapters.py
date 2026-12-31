@@ -751,7 +751,8 @@ class Track:
     def usual_labels(self):
         """The field that labels the intervals until the user chooses another, or None."""
         fields = self.fields.items()
-        named = [name for name, q in fields if name in ("label", "category") and q.labels]
+        named = [name for name, q in fields if q.defined]
+        named += [name for name, q in fields if name in ("label", "category") and q.labels]
         few = [name for name, q in fields if q.texts and 1 < q.values.nunique() <= FEW_LABELS]
         return next(iter(named + few), None)
 
@@ -759,18 +760,35 @@ class Track:
         """A new field changes the worker input. Visibility does not."""
         self.groups = None if field is None else IntervalGroups(field, self.field(field))
         codes = None if self.groups is None else self.groups.codes
-        self.read_key = ReadKey(id(self.source), self.kind, field)
+        # The labels can get another order while a read is under way.
+        order = self.groups and self.groups.field.defined and self.groups.field.labels
+        self.read_key = ReadKey(id(self.source), self.kind, (field, order or None))
         self.read = partial(interval_window, self.source, codes=codes)
         self._filter()
 
     def share_labels(self, names):
         """Give fields with no other labels than these their order, and so their colors."""
         for key, field in list(self.fields.items()):
-            used = set(field.values.dropna()) if field.texts else ()
+            used = set(field.values.dropna()) if field.texts and not field.defined else ()
             if used and used.issubset(names):
                 self.fields[key] = Field(key, field.values, labels=tuple(names))
         if self.groups is not None:
             self.group_intervals(self.groups.name)
+
+    def define(self, name, labels):
+        """Give a field these labels in this order. Any others that occur come after them.
+
+        A field that is not there yet has no values. Labels that no interval has wait for one.
+        """
+        field = self.fields.get(name)
+        if field is None:
+            field = Field(name, pd.Series([None] * len(self.source), dtype=object))
+            self.fields = {name: field, **self.fields}
+        elif field.own or not field.plain:
+            raise ValueError(f"The values of {name!r} cannot be labels")
+        others = Field(name, field.values).labels
+        labels = tuple(dict.fromkeys((*labels, *others)))
+        self.fields[name] = Field(name, field.values, labels=labels, defined=True)
 
     def follow(self, old, keep=False):
         """Take over what was chosen for the intervals that these replace, by name and label.
@@ -779,15 +797,21 @@ class Track:
         gone leaves its place, as if the figure had opened with these intervals. To `keep` all
         labels in their order is for edits by hand, where no row should jump or lose its color.
         """
-        for name, field in old.fields.items() if keep else ():
-            if field.kind == "label" and (new := self.fields.get(name)) and new.plain:
-                labels = dict.fromkeys((*field.labels, *new.labels))
-                self.fields[name] = Field(name, new.values, labels=tuple(labels))
+        for name, field in old.fields.items():
+            kept = field.defined or keep and field.kind == "label"
+            new = self.fields.get(name)
+            if kept and new and new.plain and not new.defined:
+                self.define(name, field.labels)
         if not len(self.source):
             # A detector that finds nothing has no labels to give. Keep them for the next ones.
             for name, field in old.fields.items():
                 labels = field.labels if field.kind == "label" else None
-                self.fields[name] = Field(name, field.values.iloc[:0], labels=labels)
+                if field.own:
+                    continue
+                if name not in self.fields or not self.fields[name].defined:
+                    self.fields[name] = Field(
+                        name, field.values.iloc[:0], labels=labels, defined=field.defined
+                    )
         groups, usual = old.groups, old.usual_labels()
         name = groups and groups.name
         if name in self.fields:

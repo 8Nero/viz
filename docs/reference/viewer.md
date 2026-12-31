@@ -135,6 +135,10 @@ The guide shows how to [edit intervals](../viewer.md#edit-intervals) by hand.
 
 ::: viz.Viewer.add_interval
 
+::: viz.Viewer.paint_interval
+
+::: viz.Viewer.clear_intervals
+
 ::: viz.Viewer.move_interval
 
 ::: viz.Viewer.label_interval
@@ -150,6 +154,8 @@ The guide shows how to [edit intervals](../viewer.md#edit-intervals) by hand.
 ::: viz.Viewer.data
 
 ::: viz.Viewer.save
+
+::: viz.Viewer.unsaved
 
 ## Contacts of a probe
 

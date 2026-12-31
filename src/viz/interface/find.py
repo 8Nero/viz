@@ -327,6 +327,7 @@ def gestures(viewer):
         if panels:
             yield "Shift + drag", "Measure a time"
         if viewer.editing is not None:
+            yield "Shift + drag, then 1 … 9", "Label that time. 0 clears it"
             yield "Drag an end", f"Move it in {viewer.editing}. Alt leaves a neighbor in place"
         if any(p.has_rows and p.count > 1 for p in panels):
             yield "An eye in the inspector", "Hide a row. Shift for a range, Alt for all others"

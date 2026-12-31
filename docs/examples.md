@@ -110,6 +110,18 @@ Data: 10884-03080402 of [Sargolini et al. 2006](https://doi.org/10.1126/science.
 
 Data: 14 minutes of Achilles_10252013 of [Grosmark & Buzsáki 2016](https://doi.org/10.1126/science.aad1935) from [DANDI 000044](https://doi.org/10.48324/dandi.000044/0.261106.0236), 75 MB of 9.75 GB. After the tutorial [Detecting sharp-wave ripples](https://pynapple.org/examples/tutorial_ripple_detection.html).
 
+## Sleep scoring
+
+![A spectrogram, the ratio of theta to slow waves and the LFP above a row of sleep states. A stretch of REM sleep is selected, and the inspector lists the states with the numbers 1 to 5.](images/example-sleep-scoring.png)
+
+[sleep_scoring.py](https://github.com/8Nero/viz/blob/main/examples/sleep_scoring.py) opens the sleep states of the same rat for [correction by hand](viewer.md#edit-intervals), as after a scoring algorithm. The spectrogram shows each frequency relative to its median. Theta stands out in REM sleep and slow waves in NREM sleep.
+
+- Hold Shift and drag over the rise of theta before the REM sleep at 17733 s, then press **5**. **Cmd Z** takes it back.
+- Drag the border between two states.
+- Press **Cmd S**. The new `states.npz` opens with `pynapple.load_file`.
+
+Data: the same 14 minutes, with the states of the original file.
+
 ## Theta
 
 ![One run on a track. From top to bottom a spectrogram with a bright band near 9 Hz, the LFP with its theta rhythm on top, the phase of theta, the spikes of 17 interneurons in the colors of the phase, and the position.](images/example-theta.png)

@@ -62,12 +62,16 @@ class Field:
 
     `values` can be a function that reads them. `labels` are all that can occur, in their
     order, and `ends` the lowest and the highest number, so that the shanks and contacts of a
-    probe have the same colors in every input. `cmap` names a map that is made for the labels.
+    probe have the same colors in every input. They are `defined` if the user gave them or an
+    edit has to keep them. `cmap` names a map that is made for the labels.
     """
 
-    def __init__(self, name, values, unit="", labels=None, ends=None, cmap=None):
+    def __init__(
+        self, name, values, unit="", labels=None, ends=None, cmap=None, *, defined=False
+    ):
         self.name = name
         self.cmap = cmap
+        self.defined = defined
         self._values = values
         self._unit = unit
         self._labels = labels
@@ -131,6 +135,8 @@ class Field:
                 return "label"
             low, high = self._ends or self._range
             return "signed" if low is not None and low < 0 < high else "number"
+        if self.defined:
+            return "label"
         present = self.values.dropna()
         if self.texts:
             long = len(present) > 8 and present.str.len().min() > 8
@@ -232,6 +238,11 @@ class Field:
             ranks[order] = np.arange(len(labels))
             codes, labels = ranks[codes], [labels[code] for code in order]
         return codes, tuple(labels)
+
+    @property
+    def reordered(self):
+        """Whether the labels are others than the values alone would give."""
+        return self.defined and self.labels != Field(self.name, self.values).labels
 
     @property
     def codes(self):

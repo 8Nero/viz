@@ -32,13 +32,14 @@ from .pickers import Pickers
 from .rulers import Rulers
 from .steps import Steps
 from .timeline import BAR, SPEEDS, Timeline
+from .unsaved import Unsaved, ask_before_closing
 
 
 class Shortcut(NamedTuple):
     label: str
     action: str
     description: str
-    events: list[str]  # two events call the action with -1 and +1
+    events: list[str]  # two call the action with -1 and +1, more with their number from 1
     available: Callable = lambda viewer: True
     both: tuple = ()  # what each of two keys does
 
@@ -60,7 +61,7 @@ def _has_intervals(viewer):
 
 
 def _edits(viewer):
-    return viewer.editing is not None
+    return viewer.editing is not None and not viewer.controls.editing.busy
 
 
 # One table feeds the key handler, the tooltips, the menus and Find.
@@ -147,6 +148,14 @@ KEYS = [
         lambda viewer: any(view.has_guides for view in viewer.views.values()),
     ),
     Shortcut("E", "edit", "Edit the intervals clicked last, or stop", ["e"], _has_intervals),
+    Shortcut(
+        "1 … 9",
+        "paint",
+        "Label the measured time or the selected interval under edit",
+        list("123456789"),
+        _edits,
+    ),
+    Shortcut("0", "clear", "Clear the measured time or the selected interval", ["0"], _edits),
     Shortcut("A", "add", "Add the measured time to the intervals under edit", ["a"], _edits),
     Shortcut("Delete", "remove", "Delete the selected interval under edit", ["Delete"], _edits),
     Shortcut(
@@ -271,6 +280,7 @@ class Controls(ImguiWindow):
         self.legends = Legends(self)
         self.moving = Moving(self)
         self.editing = Editing(self)
+        self.unsaved = Unsaved(self)
         self.rulers = Rulers(self)
         self.timeline = Timeline(self)
         self.find = Find(self)
@@ -281,7 +291,8 @@ class Controls(ImguiWindow):
             action = getattr(self, f"_{key.action}")
             self.commands[key.action] = action
             self.shortcuts[key.action] = key
-            signs = (-1, 1) if len(key.events) == 2 else (None,)
+            signs = (-1, 1) if len(key.events) == 2 else range(1, len(key.events) + 1)
+            signs = signs if len(key.events) > 1 else (None,)
             for event, sign in zip(key.events, signs):
                 callback = action if sign is None else partial(action, sign)
                 self._bindings[event] = key, callback
@@ -310,6 +321,7 @@ class Controls(ImguiWindow):
         )
         imgui.set_current_context(self._imgui)
         self._clipboard = glfw_clipboard(viewer.figure.canvas)
+        ask_before_closing(viewer)
         self.font, self.widgets.bold = map(_face, ("Regular", "Bold"))
         self.set_theme(viewer.palette)
         figure.add_imgui_window(self, location="bottom", size=BAR if shown else 0)
@@ -393,6 +405,12 @@ class Controls(ImguiWindow):
 
     def _edit(self):
         self.editing.toggle()
+
+    def _paint(self, number=None):
+        self.editing.paint(number)
+
+    def _clear(self):
+        self.editing.clear()
 
     def _add(self):
         self.editing.add()
@@ -743,6 +761,7 @@ class Controls(ImguiWindow):
             self.timeline.draw()
         self.legends.settle()
         self.menus.draw()
+        self.unsaved.draw()
         self.pickers.draw()
         self.widgets.settle()
         self.find.draw()

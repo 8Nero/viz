@@ -4,6 +4,7 @@ from functools import partial
 from time import perf_counter
 from typing import NamedTuple
 
+import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
@@ -14,6 +15,7 @@ from ..style.widgets import HEIGHT, drag_total
 from .pickers import Item, search
 
 REACH = 6  # pixels from an end within which a press takes it
+SNAP = 3  # pixels from a border within which a measured time is meant to end there
 CROWD = 50  # intervals under the pointer that are too many to tell their ends apart
 
 
@@ -173,6 +175,53 @@ class Editing:
         else:
             viewer.editing = view.name
 
+    def paint(self, number=None):
+        """Give the label with this number to what is measured or selected."""
+        view = self.viewer._editing
+        groups = view.track.groups
+        labels = groups.field.labels if groups else ()
+        if number is None:
+            self.ui.tell("Press the number beside a label in the inspector")
+        elif number > len(labels):
+            what = f"no label {number}" if labels else "no label yet. Give one in the inspector"
+            self.ui.tell(f"{view.name} has {what}")
+        elif (span := self._span(view)) is not None:
+            label = self._last[view.name] = labels[number - 1]
+            if self.viewer.range is not None and self._says(view, *span, label):
+                span = self.viewer.range  # the few pixels beyond the border were meant
+            self._try(self.viewer.paint_interval, *span, label)
+
+    def _says(self, view, start, stop, label):
+        """Whether one interval with this label covers the time already."""
+        i = view.track.support[:, 0].searchsorted(start + edits.TOUCH, side="right") - 1
+        if i < 0 or view.track.support[i, 1] < stop - 2 * edits.TOUCH:
+            return False
+        groups = view.track.groups
+        code = groups.codes[i]
+        return code < len(groups.field.labels) and groups.field.labels[code] == label
+
+    def clear(self):
+        if (span := self._span(self.viewer._editing)) is not None:
+            self._try(self.viewer.clear_intervals, *span)
+            self.viewer.range = None
+
+    def _span(self, view):
+        """The measured time, or that of the selected interval, or None after telling so."""
+        viewer = self.viewer
+        if viewer.range is None:
+            if self.picked is not None:
+                return tuple(map(float, view.track.support[self.picked]))
+            self.ui.tell("Measure a time with Shift + drag or click an interval first")
+            return None
+        # A border that was aimed at is meant exactly.
+        pixels = max(1, max(p.subplot.viewport.rect[2] for p in viewer.time_panels))
+        borders, reach = view.track.support.ravel(), SNAP * viewer.span / pixels
+        span = []
+        for t in viewer.range:
+            near = borders[np.abs(borders - t) <= reach]
+            span.append(float(near[np.abs(near - t).argmin()]) if len(near) else t)
+        return tuple(span) if span[0] < span[1] else viewer.range
+
     def add(self):
         viewer = self.viewer
         if viewer.range is None:
@@ -202,10 +251,16 @@ class Editing:
         if view is None:
             self.ui.tell("Click the intervals to save first")
             return
+        self.write(view.name)
+
+    def write(self, name):
+        """Save intervals and tell where. Return whether that worked."""
         try:
-            self.ui.tell(f"Saved {self.viewer.save(view.name)}")
+            self.ui.tell(f"Saved {self.viewer.save(name)}")
         except (OSError, TypeError) as reason:  # such as a field of arrays
-            self.ui.tell(f"Could not save {view.name}. {reason}")
+            self.ui.tell(f"Could not save {name}. {reason}")
+            return False
+        return True
 
     def inspect(self, inspector, view):
         """Begin to edit these intervals, then change the selected one."""
@@ -237,7 +292,8 @@ class Editing:
         labels = groups.field.labels if groups else ()
         for code, label in enumerate(labels):
             on = bool(groups.codes[i] == code)
-            items.append(Item(groups.names[code], partial(give, label), on))
+            hint = str(code + 1) if code < 9 else ""
+            items.append(Item(groups.names[code], partial(give, label), on, hint))
         found, new = search(items, typed), typed.strip()
         texts = not groups or groups.field.texts or not len(labels)
         if new and texts and new not in [item.text for item in items]:

@@ -880,12 +880,16 @@ class Inspector(ImguiWindow):
             color, alpha = swatches[k], 1.0 if shown else 0.35
             self.ui.pickers.swatch(view, name, f"label{k}", left, y, color, place, alpha)
         start = left + indent if indent else left - 6
+        number = ""
+        if view is self.viewer._editing and k < min(9, len(groups.field.labels)):
+            number, indent = str(k + 1), indent + 15  # the key that gives this label
         clicked, hot = w.target(name, f"show{k}", start, y, right + 6 - start)
         if hot:
             w.rect(start, y - 12, right + 6 - start, 24, colors.hover)
         imgui.set_item_tooltip(f"{'Hide' if shown else 'Show'}. Alt-click shows only this one")
         count = grouped(groups.counts[k])
         room = right - 34 - text_width(count) - left - indent
+        w.text(left + indent - 15, y, number, colors.hint)
         with w.font(size=NAME):
             w.text(left + indent, y, fit(name, room), colors.text if shown else colors.muted)
         w.text(right - 26, y, count, colors.hint, right=True)

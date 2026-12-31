@@ -35,6 +35,62 @@ def _labeled(known, name, i, label):
         known[name] = values.astype(kind)
 
 
+def _typed(known, track):
+    """Whole numbers turn into fractions beside a missing value. Take that back without one."""
+    for name, kind in track.source.metadata.dtypes.items():
+        if known[name].dtype != kind and not known[name].isna().any():
+            known[name] = known[name].astype(kind)
+    return known
+
+
+def painted(track, start, stop, name=None, label=None, clear=False):
+    """The set with one label from start to stop, whatever was there, and its position.
+
+    An interval that goes beyond is cut, and one that goes beyond on both sides becomes two. A
+    neighbor that touches and has the same label joins in and hands on what else is known about
+    it, as does an interval that is only labeled anew. To `clear` leaves nothing there.
+    """
+    if stop - start < SHORTEST:
+        raise ValueError(f"The time from {start:g} to {stop:g} s is too short")
+    starts, ends = track.support.T
+    known = _metadata(track)
+    over = (ends > start + TOUCH) & (starts < stop - TOUCH)
+    if clear and not over.any():
+        return track.source, None
+    # Too little to see or to take hold of would stay beside a border that was aimed at.
+    slim = over & (np.abs(starts - start) < SHORTEST), over & (np.abs(ends - stop) < SHORTEST)
+    start = min(start, starts[slim[0]].min(initial=np.inf))
+    stop = max(stop, ends[slim[1]].max(initial=-np.inf))
+    same = slim[0] & slim[1]
+    before, after = over & (starts < start), over & (ends > stop)
+    beside = np.zeros(len(starts), bool)
+    if not clear and label is not None and name in known:
+        alike = (known[name].astype(object) == label).to_numpy(bool)
+        low = alike & (np.abs(ends - start) < SHORTEST) | alike & before
+        high = alike & (np.abs(starts - stop) < SHORTEST) | alike & after
+        start = starts[low].min(initial=start)
+        stop = ends[high].max(initial=stop)
+        beside = low | high
+        before, after = before & ~alike, after & ~alike
+    rest = ~over & ~beside
+    if not clear:
+        start = max(start, ends[rest & (starts < start)].max(initial=-np.inf) + TOUCH)
+        stop = min(stop, starts[rest & (ends > stop)].min(initial=np.inf) - TOUCH)
+    parts = [(starts[rest], ends[rest], np.flatnonzero(rest))]
+    parts.append((starts[before], np.full(before.sum(), start - TOUCH), np.flatnonzero(before)))
+    parts.append((np.full(after.sum(), stop + TOUCH), ends[after], np.flatnonzero(after)))
+    if not clear:
+        heir = np.flatnonzero(beside if beside.any() else same)[:1]
+        parts.append(([start], [stop], heir if len(heir) else [len(starts)]))
+    starts, ends, rows = map(np.concatenate, zip(*parts))
+    order = np.argsort(starts, kind="stable")
+    known = known.reindex(rows[order]).reset_index(drop=True)
+    i = None if clear else int(np.flatnonzero(order == len(order) - 1)[0])
+    if i is not None and name is not None:
+        _labeled(known, name, i, label)
+    return _made(starts[order], ends[order], _typed(known, track)), i
+
+
 def added(track, start, stop, name=None, label=None):
     """The set with another interval, and its position. Neighbors cut off what they cover."""
     starts, ends = track.support.T
@@ -52,6 +108,7 @@ def added(track, start, stop, name=None, label=None):
     known = known.reset_index(drop=True)
     if label is not None:
         _labeled(known, name, i, label)
+    known = _typed(known, track)
     return _made(np.insert(starts, i, start), np.insert(ends, i, stop), known), i
 
 
