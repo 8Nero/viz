@@ -33,6 +33,10 @@
 
 ::: viz.Viewer.range
 
+::: viz.Viewer.selection
+
+::: viz.Viewer.on_change
+
 ::: viz.Viewer.reset
 
 ## Views and layout

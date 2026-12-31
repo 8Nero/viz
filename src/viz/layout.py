@@ -197,6 +197,7 @@ class Tree:
     """The present arrangement. Hidden views keep their place in it."""
 
     automatic = False  # whether this is still the default arrangement
+    ruled = True  # whether columns of time views have a ruler below them
 
     def __init__(self, views):
         self.views = views  # shapes by name
@@ -359,6 +360,8 @@ class Tree:
 
     def _ruled(self, node):
         """The last time view of each column."""
+        if not self.ruled:
+            return []
         if isinstance(node, str):
             return [node] if self.views[node].kind == "time" else []
         if node.across:

@@ -66,7 +66,8 @@ class Legends:
         """Write the name line. Return whether the pointer is where a click on it does something."""
         left, top, width, height = view.subplot.viewport.rect
         x, y = corner(view)
-        right = max(x, left + width - (TOOLS_WIDTH if view is self.ui.hovered else 8))
+        tools = self.ui.shown and view is self.ui.hovered
+        right = max(x, left + width - (TOOLS_WIDTH if tools else 8))
         imgui.push_font(None, NAME)
         name, *more = self._runs(view, hover, right - x)
         if view in self.viewer.probe_views and view.places.two:
@@ -105,7 +106,7 @@ class Legends:
                     draw.add_text(
                         (x + room, y), u32(run.ink or self.colors.hint), typeset(run.text)
                     )
-            if hover is not None and run.target is not None:
+            if hover is not None and run.target is not None and self.ui.shown:
                 place = x, min(x + size + run.gap, high[0], right), middle
                 over |= self._hit(view, run.target, *place)
             x += size + run.gap + run.spare

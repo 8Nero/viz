@@ -61,6 +61,7 @@ Placements with the same source and view settings share one result and keep sepa
 - **Pan.** An image takes over each pixel that still holds the same samples from the image on display, and reads only the others. This needs no cache, because the loader keeps that image until the next one arrives. A zoom, a jump beyond the window and the mean of angles read everything. The viewer cannot see that an array was edited in place, so `Viewer.reload` drops all results.
 - **Zoom and other controls.** ImGui handles them after the plots of a draw. Their read starts at the end of that draw, so that the next one can show it. Playback waits for the next draw, which samples its clock.
 - **Look.** Sorting, recoloring and resizing marks reuse the loaded window, and so does pointing. Only a path reads again when its colors start or stop following another trace, or when that trace turns to steps or back.
+- **Changes.** What `Viewer.on_change` tells comes from one comparison of the public state after each draw or call, not from the widgets. ImGui handles a click in the middle of a draw, so the loop calls the listeners only once that is over.
 - **Steps.** **←** and **→** search the loaded spikes of a unit first. If the next one lies beyond the window, the worker queries the original unit. A newer seek cancels the step.
 
 | View | Data read and retained |

@@ -5,6 +5,7 @@ import math
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
+from inspect import iscoroutinefunction
 from time import perf_counter
 from weakref import finalize
 
@@ -33,6 +34,8 @@ FPS = 60.0  # its own cap, used while anything moves
 IDLE_FPS = 20.0  # once the clock, the loader and the user have rested for a second
 COVERED_FPS = 4.0  # tries to draw while the window is covered or the display sleeps
 INPUT = "pointer_move", "pointer_down", "wheel", "key_down", "char", "resize"  # end a rest
+TOLD = "time", "center", "span", "playing", "range", "selection"  # what `on_change` follows
+TELLS = 0.1  # seconds between two times that it gets during playback
 SOURCES = {
     "trace": "a Tsd or TsdFrame",
     "events": "a Ts or TsGroup",
@@ -58,6 +61,7 @@ class Viewer:
         guides=False,
         probes=None,
         layout=None,
+        controls=True,
     ):
         session = Session(objects, probes=probes, units=units)
         if layout is not None:
@@ -69,7 +73,8 @@ class Viewer:
         viewport.share_labels(self.tracks)
         self._theme = theme
         self.palette = palette(theme)
-        _check_guides(guides)
+        _check_flag(guides, "guides")
+        _check_flag(controls, "controls")
         self.start, self.stop = session.bounds
         if span is None:
             span = min(10.0, self.stop - self.start) or 1.0
@@ -81,6 +86,10 @@ class Viewer:
         self._fault = None  # an unexpected error while drawing
         self._reported = set()  # unexpected errors that are already in the log
         self._closed = False
+        self._listeners = []  # what `on_change` was given
+        self._known = {}  # what they have been told last
+        self._noticing = False  # whether a look for changes is on its way
+        self._told_at = 0.0  # when that was
         self._touched = self._drawn = perf_counter()  # the last input or change, the last draw
         self._fps = FPS
         self._stalled = False  # whether an error has stopped the reads until the next seek
@@ -112,8 +121,9 @@ class Viewer:
         self._range = None
         self._focused = None  # the view that was clicked last
         self.layout = Tree(viewport.shapes(self.views))
+        self.layout.ruled = bool(controls)
         self.loader = WindowLoader(session.videos)
-        self.controls = Controls(self)
+        self.controls = Controls(self, bool(controls))
         try:
             for name, given in self.inputs.items():
                 given._apply(self, name)
@@ -156,7 +166,7 @@ class Viewer:
 
     @guides.setter
     def guides(self, visible):
-        _check_guides(visible)
+        _check_flag(visible, "guides")
         for view in self.views.values():
             view.guides = visible and view.has_guides
 
@@ -554,6 +564,8 @@ class Viewer:
         view = self._view(name)
         if not self._has_plot(view):
             raise ValueError(f"Show {view.name} before you inspect it")
+        if not self.controls.shown:
+            raise ValueError("A figure with controls=False has no inspector")
         self.controls.inspector.open(view)
 
     def _has_plot(self, view):
@@ -588,6 +600,7 @@ class Viewer:
             self._pick(before, None)
         if view is not None:
             self._pick(view, index)
+        self._notice()
 
     def _pick(self, view, index):
         view.picked = index
@@ -620,6 +633,79 @@ class Viewer:
             bounds = self._clock.checked(bounds, "range")
             self._select()
         self._range = bounds
+        self._notice()
+
+    @property
+    def selection(self):
+        """The name of a view and what is selected in it, or None.
+
+        That is the original label of a column or unit, the position of an event or interval in
+        its object, the ID of a contact or the name of a body part.
+        """
+        view = self.selected
+        if view is None or view.told is None or not self._in_sight(view):
+            return None
+        item = view.told
+        if view in self.probe_views:
+            item = view.link.probe.contact_ids[item]
+        elif view not in self.panels:
+            item = view.row_name(item)
+        elif view.has_rows:
+            item = view.track.labels[item]
+        return view.name, item.item() if isinstance(item, np.generic) else item
+
+    def on_change(self, function):
+        """Call a function with what has changed, whether by hand, by playback or from Python.
+
+        It gets a dictionary with the new values of `time`, `center`, `span`, `playing`, `range`
+        and `selection`, but only of those that differ from the last call. Changes that come
+        together make one call. During playback the time comes about ten times a second.
+
+        The call comes after a draw, on the thread that draws. So the function can use the
+        viewer, but should start long work elsewhere. Return a function that ends the calls.
+        """
+        if not callable(function) or iscoroutinefunction(function):
+            raise TypeError("on_change takes a function that is not async")
+        if not self._listeners:
+            self._known = self._state()
+        entry = [function]  # the same function can be given twice
+        self._listeners.append(entry)
+
+        def stop():
+            self._listeners = [other for other in self._listeners if other is not entry]
+
+        return stop
+
+    def _state(self):
+        return {name: getattr(self, name) for name in TOLD}
+
+    def _notice(self):
+        """Look for changes soon, outside of the draw or call that has made them."""
+        if self._listeners and not self._noticing:
+            import fastplotlib as fpl
+
+            self._noticing = True
+            fpl.loop.call_soon(self._tell)
+
+    def _tell(self):
+        """Tell the listeners what is new since the last time."""
+        self._noticing = False
+        if self._closed or not self._listeners:
+            return
+        state, now = self._state(), perf_counter()
+        changes = {name: new for name, new in state.items() if new != self._known[name]}
+        moves = changes.keys() <= {"time", "center"}
+        if not changes or self.playing and moves and now - self._told_at < TELLS:
+            return
+        self._known, self._told_at = state, now
+        for entry in tuple(self._listeners):
+            try:
+                entry[0](dict(changes))
+            except Exception as exc:  # it must stop neither the figure nor the others
+                fault = f"on_change: {describe_error(exc)}"
+                if fault not in self._reported:
+                    self._reported.add(fault)
+                    logger.error("A function given to on_change failed", exc_info=exc)
 
     @property
     def _picked_interval(self):
@@ -1135,6 +1221,7 @@ class Viewer:
         if self._closed:
             return
         self._closed = True
+        self._listeners.clear()
         self._clock.pause()
         self.loader.close()
         # fastplotlib keeps closed figures. Let go of the callbacks that hold the data.
@@ -1164,6 +1251,7 @@ class Viewer:
         self.loader.retry()
         self._fault = None
         self._stalled = False
+        self._notice()
 
     def seek(self, time, span=None):
         """Move the cursor to a session time, optionally changing the visible duration.
@@ -1270,6 +1358,7 @@ class Viewer:
             self.loader.retry()
         self._clock.pause()
         self.loader.cancel()
+        self._notice()
 
     def reset(self):
         """Pause, clear the loop, restore the window and refit all views. The cursor stays.
@@ -1451,10 +1540,10 @@ class Viewer:
                     self._pick(other, row)
 
 
-def _check_guides(visible):
+def _check_flag(value, name):
     """Refuse other values, such as a word, that would silently count as True."""
-    if not isinstance(visible, bool | np.bool_):
-        raise TypeError(f"guides must be True or False, not {visible!r}")
+    if not isinstance(value, bool | np.bool_):
+        raise TypeError(f"{name} must be True or False, not {value!r}")
 
 
 def _release(figure):
@@ -1486,6 +1575,7 @@ def show(
     guides=False,
     probes=None,
     layout=None,
+    controls=True,
 ):
     """Open a figure of named Pynapple objects and videos, and return its `Viewer`.
 
@@ -1500,6 +1590,11 @@ def show(
 
     The `theme` is "dark" or "light", and `guides=True` keeps row names, values and
     scale bars on screen, as with `Viewer.guides`.
+
+    For a small figure in an app of your own, `controls=False` leaves out the bar, the rulers,
+    the inspector, the menus and all keys. The plots still answer the pointer: a drag, a scroll
+    or a click. The app does the rest through the `Viewer` and hears of it with
+    `Viewer.on_change`.
     """
     return Viewer(
         objects,
@@ -1510,6 +1605,7 @@ def show(
         guides=guides,
         probes=probes,
         layout=layout,
+        controls=controls,
     )
 
 

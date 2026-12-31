@@ -201,9 +201,11 @@ def _face(weight):
 class Controls(ImguiWindow):
     """A fixed edge window that also draws over the views, where the pointer acts."""
 
-    def __init__(self, viewer):
+    def __init__(self, viewer, shown=True):
         super().__init__()
         self.viewer = viewer
+        # Without its controls a figure keeps the pan, zoom, clicks and readings of its plots.
+        self.shown = shown
         self.view_ids = {name: i for i, name in enumerate(viewer.views)}
         self._in_menu = False
         self._pressed = None  # a printable key still waiting for its character
@@ -265,9 +267,10 @@ class Controls(ImguiWindow):
         figure.canvas.add_event_handler(
             self._modifiers, "pointer_down", "wheel", "key_down", order=-100
         )
-        figure.canvas.add_event_handler(self._key, "key_down")
-        # Before ImGui, which keeps the characters of a text field to itself.
-        figure.canvas.add_event_handler(self._char, "char", order=-100)
+        if shown:
+            figure.canvas.add_event_handler(self._key, "key_down")
+            # Before ImGui, which keeps the characters of a text field to itself.
+            figure.canvas.add_event_handler(self._char, "char", order=-100)
         figure.canvas.add_event_handler(
             self._pointer, "pointer_enter", "pointer_leave", "pointer_move"
         )
@@ -275,7 +278,7 @@ class Controls(ImguiWindow):
         self._clipboard = glfw_clipboard(viewer.figure.canvas)
         self.font, self.widgets.bold = map(_face, ("Regular", "Bold"))
         self.set_theme(viewer.palette)
-        figure.add_imgui_window(self, location="bottom", size=BAR)
+        figure.add_imgui_window(self, location="bottom", size=BAR if shown else 0)
         figure.add_imgui_window(self.inspector, location="right", size=0)
 
     def set_theme(self, colors):
@@ -650,6 +653,7 @@ class Controls(ImguiWindow):
             io.config_error_recovery_enable_assert = True
             io.config_error_recovery_enable_debug_log = True
             self.viewer._report(exc)
+        self.viewer._notice()
 
     def _draw(self):
         self._late_key()
@@ -657,12 +661,14 @@ class Controls(ImguiWindow):
         imgui.push_font(self.font, FONT_SIZE)
         self._plots()
         self._link_rows()
-        self._tools()
+        if self.shown:
+            self._tools()
         self.moving.draw()
         # The rest can change what the plots show, so it comes after their picture.
         self.inspector.show()
         self.rulers.draw()
-        self.timeline.draw()
+        if self.shown:
+            self.timeline.draw()
         self.legends.settle()
         self.menus.draw()
         self.pickers.draw()
@@ -845,8 +851,10 @@ class Controls(ImguiWindow):
         if timed:
             if hover.row is not None and hovered.has_rows:
                 self._item = hover.item
-            if imgui.is_mouse_clicked(1) and (
-                hit := hovered.interval_hit(hover.time, io.mouse_pos.y)
+            if (
+                self.shown
+                and imgui.is_mouse_clicked(1)
+                and (hit := hovered.interval_hit(hover.time, io.mouse_pos.y))
             ):
                 self.menus.open_band(*hit)
         if twice:
@@ -890,7 +898,7 @@ class Controls(ImguiWindow):
                 self.timeline.pan(self._swipe * sideways)
             elif up:
                 self.timeline.zoom(2 ** (-up / 4))
-        elif io.key_alt and panel is not None:
+        elif io.key_alt and panel is not None and self.shown:
             # macOS turns the wheel sideways while Shift is held.
             self._resize_marks(panel, up or sideways, io.key_shift)
         elif flat:

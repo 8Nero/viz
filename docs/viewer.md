@@ -633,6 +633,31 @@ Omit `connections` for points alone. The viewer ignores extra columns such as li
 
 Open the inspector of the video to switch **Points** and **Links** independently, as `viewer.show_pose` does, or to color a body part. Click the video, then press **←** and **→** to step through its frames. The picture is from an [example](examples.md#a-tracked-mouse), which also leaves out unlikely points.
 
+## Embed a figure
+
+A figure can be a small part of an app of your own, which brings the buttons and sliders itself.
+
+```python
+viewer = viz.show(session, controls=False)
+
+
+def changed(change):
+    if "time" in change:
+        print(f"{change['time']:.2f} s")
+    if change.get("selection"):
+        name, item = change["selection"]
+        print(f"{item} of {name}")
+
+
+viewer.on_change(changed)
+```
+
+- **Without controls** the plots take the whole figure. The bar, the rulers, the inspector, the menus, the corner tools and all keys are gone, and so are drags of names and borders. Pointing, clicks, double-clicks, Shift + drag, scrolling and drags of the plots work as [always](#pointer), except for Alt + scroll.
+- **Your controls** call the viewer, such as `viewer.play()`, `viewer.seek(t)` or `viewer.span = 2`. The time of the cursor has no ruler to stand on, so show it yourself if it matters.
+- **Changes** by hand, by playback and from Python all come to `on_change`, with or without controls. It gets the new values of `time`, `center`, `span`, `playing`, `range` and `selection` that differ from the last call. Setting a value that the viewer already has tells nothing, so a slider and the viewer can follow each other.
+- **Long work** belongs in another thread or process, because the function runs on the thread that draws. `on_change` returns a function that ends the calls.
+- **Size.** In a notebook, `viewer.figure.canvas.set_logical_size(400, 200)` makes the figure small. `viewer.figure.canvas` is also the widget to put in a layout of `ipywidgets`.
+
 ## Python API
 
 This script starts playback at the first trial and loops it at half speed. Here `trials` is the `IntervalSet` that the session shows.

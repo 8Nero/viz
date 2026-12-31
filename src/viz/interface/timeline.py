@@ -95,7 +95,7 @@ class Timeline:
 
     def shows(self, name):
         """Whether the timestamps of an input are on screen."""
-        return self.open or name == self.bar
+        return self.ui.shown and (self.open or name == self.bar)
 
     def shows_picked(self, name):
         """Whether what is selected of an input stands out here, however it was selected.
@@ -110,7 +110,7 @@ class Timeline:
 
     def fit_size(self):
         """Take room for the rows, at most half of the window. The rest scrolls."""
-        size = BAR
+        size = BAR if self.ui.shown else 0
         if self.open:
             half = int(self.viewer.figure.canvas.get_logical_size()[1]) // 2
             size += min(half, len(self.viewer.views) * ROW + 8)

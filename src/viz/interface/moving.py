@@ -80,7 +80,7 @@ class Moving:
 
     def _pointed(self, x, y):
         ui = self.ui
-        if ui._blocked or ui._outside or self.view is not None:
+        if not ui.shown or ui._blocked or ui._outside or self.view is not None:
             return None
         for border in self.viewer.placed.borders:
             left, top, width, height = border.rect
@@ -98,8 +98,10 @@ class Moving:
             size = self.viewer.layout.size
             draw.add_rect_filled((0, 0), size, u32(colors.surface))
             if not self.viewer.layout.shown:
-                key = self.ui.shortcuts["session"].label
-                text = f"All views are hidden. The session brings them back ({key})"
+                text = "All views are hidden"
+                if self.ui.shown:
+                    key = self.ui.shortcuts["session"].label
+                    text += f". The session brings them back ({key})"
                 extent = imgui.calc_text_size(text)
                 place = (size[0] - extent.x) / 2, (size[1] - extent.y) / 2
                 draw.add_text(place, u32(colors.hint), text)

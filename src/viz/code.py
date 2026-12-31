@@ -138,6 +138,8 @@ def look(viewer):
     and so are limits and colors of labels that wait for another map.
     """
     lines = []
+    if not viewer.controls.shown:
+        lines.append("# Only viz.show(session, controls=False) leaves out the controls")
     if viewer.theme != "dark":
         lines.append(f"viewer.theme = {_write(viewer.theme)}")
     if viewer.guides:
