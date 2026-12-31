@@ -485,6 +485,7 @@ class Controls(ImguiWindow):
     def tell(self, text):
         """Say in a few words at the bottom what a key or a menu has done."""
         self._told = text, perf_counter() + 2.4
+        self.viewer._wake(2.5)  # until it is gone
 
     def tell_hidden(self):
         """Say why a key does nothing for the view clicked last, which can be a row below."""
@@ -996,6 +997,7 @@ class Controls(ImguiWindow):
             viewer._set_marks(panel, **{name: size})
             text = f"{name.capitalize()} {size:.2g}×"
         self._note = panel, text, perf_counter() + 1.4
+        viewer._wake(1.5)  # until it is gone
 
     def icon(self, label, tip):
         """A bare glyph with a tooltip."""

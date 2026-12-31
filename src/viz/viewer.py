@@ -29,11 +29,13 @@ from .views.probe_view import ProbeView
 
 logger = logging.getLogger(__name__)
 
-# fastplotlib redraws its ImGui figures on every tick, even when nothing has changed.
-FPS = 60.0  # its own cap, used while anything moves
-IDLE_FPS = 20.0  # once the clock, the loader and the user have rested for a second
-COVERED_FPS = 4.0  # tries to draw while the window is covered or the display sleeps
-INPUT = "pointer_move", "pointer_down", "wheel", "key_down", "char", "resize"  # end a rest
+AWAKE = 1.0  # seconds that the figure goes on to draw after an input or a change
+HEARTBEAT = 1.0  # frames per second at rest, for what changed without a word to the viewer
+COVERED_FPS = 4.0  # tries to draw while something moves but the window is covered or asleep
+INPUT = (  # each ends a rest
+    *("pointer_move", "pointer_down", "pointer_up", "pointer_enter", "pointer_leave"),
+    *("double_click", "wheel", "key_down", "key_up", "char", "resize"),
+)
 TOLD = "time", "center", "span", "playing", "range", "selection"  # what `on_change` follows
 TELLS = 0.1  # seconds between two times that it gets during playback
 SOURCES = {
@@ -90,8 +92,9 @@ class Viewer:
         self._known = {}  # what they have been told last
         self._noticing = False  # whether a look for changes is on its way
         self._told_at = 0.0  # when that was
-        self._touched = self._drawn = perf_counter()  # the last input or change, the last draw
-        self._fps = FPS
+        self._drawn = perf_counter()  # the last draw
+        self._awake = self._drawn + AWAKE  # until when to draw even if nothing seems to move
+        self._resting = False
         self._stalled = False  # whether an error has stopped the reads until the next seek
 
         # Import imgui-bundle before fastplotlib to select a single GLFW on macOS.
@@ -144,10 +147,10 @@ class Viewer:
         # Count input even when a divider drag consumes the event.
         self.figure.canvas.add_event_handler(self._on_input, *INPUT, order=-101)
         self.figure.add_animations(self._animate)
-        # Each frame asks for the next one, so the first that the system cancels would be the
-        # last. Try again until the window can be seen.
+        # A frame that the system cancels asks for no other. Try again until the window is seen.
         self.figure.canvas.set_update_mode("ondemand", min_fps=COVERED_FPS)
         self.figure.show(autoscale=False, axes_visible=False)
+        self.figure.canvas.request_draw(self._draw)
 
     def _repr_mimebundle_(self, **options):
         """Show the live canvas where a notebook cell ends with this viewer."""
@@ -169,6 +172,7 @@ class Viewer:
         _check_flag(visible, "guides")
         for view in self.views.values():
             view.guides = visible and view.has_guides
+        self._wake()
 
     def show_guides(self, name, visible=True):
         """Keep the row names, values and scale bar of one view on screen, or stop with False."""
@@ -176,6 +180,7 @@ class Viewer:
         if not view.has_guides:
             raise ValueError(f"{view.name} has no rows or values to name")
         view.guides = bool(visible)
+        self._wake()
 
     @property
     def theme(self):
@@ -189,6 +194,7 @@ class Viewer:
         for view in self.views.values():
             view.set_theme(self.palette)
         self.controls.set_theme(self.palette)
+        self._wake()
 
     @property
     def maximized(self):
@@ -474,6 +480,7 @@ class Viewer:
 
     def _repaint(self, view):
         """Follow a new choice in every place that draws this input."""
+        self._wake()
         if view not in self.panels:
             view.repaint()
             return
@@ -530,6 +537,7 @@ class Viewer:
         self._set_marks(view, **usual | chosen)
 
     def _set_marks(self, view, **changes):
+        self._wake()
         shape, view.marks = view.marks.shape, replace(view.marks, **changes)
         view.resize()
         reshaped = view.marks.shape != shape
@@ -555,9 +563,11 @@ class Viewer:
                 names = f", only {', '.join(map(repr, known))}" if known else ""
                 raise ValueError(f"{view.name} has no field {field!r}{names}")
         view.chosen_fields = tuple(dict.fromkeys(fields)) or None
+        self._wake()
 
     def inspect(self, name=None):
         """Open the inspector for an input by name. Without a name close it."""
+        self._wake()
         if name is None:
             self.controls.inspector.close()
             return
@@ -600,6 +610,7 @@ class Viewer:
             self._pick(before, None)
         if view is not None:
             self._pick(view, index)
+        self._wake()
         self._notice()
 
     def _pick(self, view, index):
@@ -633,6 +644,7 @@ class Viewer:
             bounds = self._clock.checked(bounds, "range")
             self._select()
         self._range = bounds
+        self._wake()
         self._notice()
 
     @property
@@ -723,6 +735,7 @@ class Viewer:
         if layer.track not in dest.jump_targets:
             raise ValueError(f"{layer.name} is no visible interval set on {dest.name}")
         dest.selected = layer.name
+        self._wake()
 
     def group_intervals(self, name, field=None, *, separate=False, named=True):
         """Label the intervals by a metadata field. With only a name they lose their labels.
@@ -790,6 +803,7 @@ class Viewer:
         if view.look != "points" or view.points is None:
             raise ValueError(f"{view.name} has no body parts")
         view.show_points, view.show_connections = bool(points), bool(links)
+        self._wake()
 
     def set_state_space(
         self,
@@ -989,6 +1003,7 @@ class Viewer:
         dest.set_scale(mode, bool(locked), limits)
         if gain is not None:
             dest.set_gain(gain)
+        self._wake()
 
     def refit(self, name):
         """Fit a video or path, the traces or the colors of an image to what is visible.
@@ -998,6 +1013,7 @@ class Viewer:
         view = self._view(name)
         if not view.fits:
             raise ValueError(f"{view.name} has no range to fit")
+        self._wake()
         if view not in self.panels:
             view.reset()  # a video
             return
@@ -1026,6 +1042,7 @@ class Viewer:
             if field is None or not dest.track.field(field).measured:
                 raise ValueError(f"{field!r} has no numbers for a scale")
         dest.sort_by(field, descending, scale)
+        self._wake()
 
     def _present(self, refresh=True):
         # Drop results for views that changed, including late completions.
@@ -1034,11 +1051,11 @@ class Viewer:
         loader.retain(configured)
         for panel in self.panels:
             panel.present(loader.results, loader.failures, refresh)
+        self._wake()
 
     def _relayout(self):
         self._arrange()
         self._tint()
-        self._touched = perf_counter()
         self._present()
 
     def hide(self, name):
@@ -1124,6 +1141,7 @@ class Viewer:
     @speed.setter
     def speed(self, speed):
         self._clock.speed = speed
+        self._wake()
 
     @property
     def loop(self):
@@ -1133,6 +1151,7 @@ class Viewer:
     @loop.setter
     def loop(self, bounds):
         self._clock.loop = bounds
+        self._wake()
 
     @property
     def _pixels(self):
@@ -1215,7 +1234,39 @@ class Viewer:
         self._arrange()
 
     def _on_input(self, event):
-        self._touched = perf_counter()
+        self._wake()
+
+    def _wake(self, seconds=AWAKE):
+        """Draw for a while. Whatever changes the picture calls this, or it shows a second late."""
+        self._awake = max(self._awake, perf_counter() + seconds)
+        self.figure.canvas.request_draw()
+
+    @property
+    def _moving(self):
+        """Whether the next frame can differ from the last one."""
+        if self.playing or self.loader.busy or perf_counter() < self._awake:
+            return True
+        # A held key repeats in a text field, and its caret blinks.
+        return self.figure.imgui_renderer.backend.io.want_text_input
+
+    def _draw(self):
+        """Draw one frame, and ask for the next only while something moves.
+
+        The figure of fastplotlib asks after every frame, so this does the same without that.
+        """
+        figure = self.figure
+        super(type(figure), figure)._render(draw=False)
+        figure.imgui_renderer.render()
+        if self._closed:
+            return
+        moving = self._moving
+        if moving:
+            figure.canvas.request_draw()
+        if moving == self._resting:
+            self._resting = not moving
+            figure.canvas.set_update_mode(
+                "ondemand", min_fps=COVERED_FPS if moving else HEARTBEAT
+            )
 
     def _on_close(self, event):
         if self._closed:
@@ -1251,6 +1302,7 @@ class Viewer:
         self.loader.retry()
         self._fault = None
         self._stalled = False
+        self._wake()
         self._notice()
 
     def seek(self, time, span=None):
@@ -1358,6 +1410,7 @@ class Viewer:
             self.loader.retry()
         self._clock.pause()
         self.loader.cancel()
+        self._wake()
         self._notice()
 
     def reset(self):
@@ -1384,7 +1437,6 @@ class Viewer:
         """
         self.loader.reload()
         self._after_seek()
-        self._touched = perf_counter()
 
     def _reset_view(self, view):
         """Take back what scrolling and dragging changed in one view. Time belongs to all."""
@@ -1475,12 +1527,6 @@ class Viewer:
         if not loader.busy and not self._stalled:
             self._read()
         self._sync_views()
-        # Draw less often while idle. The first frame after a rest is up to 50 ms late.
-        busy = self.playing or loader.busy or perf_counter() - self._touched < 1
-        fps = FPS if busy else IDLE_FPS
-        if fps != self._fps:
-            self._fps = fps
-            self.figure.canvas.set_update_mode("ondemand", max_fps=fps)
 
     def _read(self):
         """Start to read what is missing, or show the window at once if nothing is."""

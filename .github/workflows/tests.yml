@@ -60,7 +60,8 @@ jobs:
           - part: 4
             tests: >-
               tests/test_code.py tests/test_cursor.py tests/test_embedding.py
-              tests/test_find.py tests/test_layers.py tests/test_state_space.py tests/test_state_space_3d.py
+              tests/test_find.py tests/test_layers.py tests/test_rest.py
+              tests/test_state_space.py tests/test_state_space_3d.py
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2

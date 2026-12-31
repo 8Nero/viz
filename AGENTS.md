@@ -35,7 +35,7 @@ Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard 
 - Slice only what visible layers need. Share matching window results and reference epochs. Reuse graphics per placement. Profile before adding a bounded cache.
 - Snapshot read settings for the worker. Keep I/O, decoding and expensive reductions there. Let `asyncvideo` buffer frames and keep one decode in flight per camera.
 - Coalesce seeks but present each completed result at its own time so continuous scrubbing keeps updating the display. Apply results only to placements that still match.
-- Update graphics only on the render thread. Wait 0.4 s before marking a view as loading. Throttle idle draws, but keep a lowest rate, or a covered window never draws again. Surface read errors and release readers on close. Call `Viewer.quit()` from draw callbacks so the surface survives the frame.
+- Update graphics only on the render thread. Wait 0.4 s before marking a view as loading. Draw only while something moves. Call `Viewer._wake` where the picture changes, and keep a lowest rate, or a covered window never draws again. Surface read errors and release readers on close. Call `Viewer.quit()` from draw callbacks so the surface survives the frame.
 
 ## Interface
 

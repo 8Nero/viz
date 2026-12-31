@@ -656,6 +656,8 @@ viewer.on_change(changed)
 - **Your controls** call the viewer, such as `viewer.play()`, `viewer.seek(t)` or `viewer.span = 2`. The time of the cursor has no ruler to stand on, so show it yourself if it matters.
 - **Changes** by hand, by playback and from Python all come to `on_change`, with or without controls. It gets the new values of `time`, `center`, `span`, `playing`, `range` and `selection` that differ from the last call. Setting a value that the viewer already has tells nothing, so a slider and the viewer can follow each other.
 - **Long work** belongs in another thread or process, because the function runs on the thread that draws. `on_change` returns a function that ends the calls.
+- **Rest.** While nothing moves the figure draws once a second. Input and every call of the viewer wake it. After a change that you make to `viewer.figure` itself, call `viewer.figure.canvas.request_draw()` to see it at once.
+- **In a web page** the figure is drawn in Python and sent as pictures. The [example](examples.md#inside-a-web-page) shows it in NiceGUI. One Python process can show one figure there, and only the first page that opens it can move it.
 - **Size.** In a notebook, `viewer.figure.canvas.set_logical_size(400, 200)` makes the figure small. `viewer.figure.canvas` is also the widget to put in a layout of `ipywidgets`.
 
 ## Python API

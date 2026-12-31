@@ -8,6 +8,7 @@ After [setup](../README.md#run-locally), run any script from the repository root
 | [frames.py](frames.py) | Every way to draw a `TsdFrame`, and which one it opens as | Synthetic |
 | [linked_probe.py](linked_probe.py) | LFP and units that follow the contacts of a probe | Synthetic |
 | [flight.py](flight.py) | A flight in 3D and the places where units fire | Synthetic |
+| [embed.py](embed.py) | A small figure without controls in a NiceGUI page that has its own. Run it with `uv run --with nicegui examples/embed.py` | Synthetic |
 | [head_direction.py](head_direction.py) | Where a mouse faces, decoded from its spikes awake and in REM sleep | 26 MB |
 | [ring.py](ring.py) | The ring that the activity of head-direction cells runs around, awake and in REM sleep | That of `head_direction.py` |
 | [grid_cells.py](grid_cells.py) | Where grid cells fire in an arena, and which tell most about the place | 16 MB |

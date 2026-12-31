@@ -49,7 +49,6 @@ from viz.data.reductions import Abandoned, Window
 from viz.interface.timeline import Spot
 from viz.style.theme import palette
 from viz.style.widgets import text_width
-from viz.viewer import FPS, IDLE_FPS
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -139,38 +138,6 @@ def test_a_closed_figure_can_go_while_another_one_draws(monkeypatch):
         material.depth_test = not material.depth_test  # so that pygfx prepares it anew
         draw(viewer)
         assert alive() is None  # and the fixture finds no error
-
-
-def test_the_figure_draws_again_after_a_frame_that_was_lost(monkeypatch):
-    """A covered window cancels its frame, and only a finished one asks for the next."""
-    rates = []
-    canvas = "rendercanvas.offscreen.OffscreenRenderCanvas.set_update_mode"
-    monkeypatch.setattr(canvas, lambda self, mode, **limits: rates.append((mode, limits)))
-    with open_viewer({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2) as viewer:
-        draw(viewer)
-    (mode, limits), *_ = [q for q in rates if "min_fps" in q[1]]
-    assert mode == "ondemand" and limits["min_fps"] > 0
-
-
-def test_figure_draws_less_often_at_rest(monkeypatch, wall):
-    monkeypatch.setattr("viz.viewer.perf_counter", lambda: wall[0])
-    with open_viewer({"epochs": nap.IntervalSet(0, 10)}, center=1, span=2) as viewer:
-        canvas = viewer.figure.canvas
-        rates = []
-        monkeypatch.setattr(canvas, "set_update_mode", lambda _, max_fps: rates.append(max_fps))
-        draw(viewer)
-        assert not rates  # the full rate lasts for a second after opening
-        wall[0] += 2
-        draw(viewer)
-        assert rates == [IDLE_FPS]
-        send(viewer, "wheel", x=5, y=5, dx=0, dy=0)
-        assert rates == [IDLE_FPS, FPS]
-        wall[0] += 2
-        draw(viewer)
-        viewer.play()  # playback needs no input to hold the full rate
-        wall[0] += 2
-        draw(viewer)
-        assert rates == [IDLE_FPS, FPS, IDLE_FPS, FPS] and viewer.playing
 
 
 def test_a_view_comes_back_with_the_range_it_had():
