@@ -772,6 +772,41 @@ class Track:
         if self.groups is not None:
             self.group_intervals(self.groups.name)
 
+    def follow(self, old, keep=False):
+        """Take over what was chosen for the intervals that these replace, by name and label.
+
+        A label that viz took itself it chooses again if these have no such field. One that is
+        gone leaves its place, as if the figure had opened with these intervals. To `keep` all
+        labels in their order is for edits by hand, where no row should jump or lose its color.
+        """
+        for name, field in old.fields.items() if keep else ():
+            if field.kind == "label" and (new := self.fields.get(name)) and new.plain:
+                labels = dict.fromkeys((*field.labels, *new.labels))
+                self.fields[name] = Field(name, new.values, labels=tuple(labels))
+        if not len(self.source):
+            # A detector that finds nothing has no labels to give. Keep them for the next ones.
+            for name, field in old.fields.items():
+                labels = field.labels if field.kind == "label" else None
+                self.fields[name] = Field(name, field.values.iloc[:0], labels=labels)
+        groups, usual = old.groups, old.usual_labels()
+        name = groups and groups.name
+        if name in self.fields:
+            self.group_intervals(name)
+        elif groups and (name != usual or groups.separate or not groups.shown.all()):
+            raise ValueError(f"The labels of {self.name} need the field {name!r}")
+        elif not groups and usual is not None:
+            self.group_intervals(None)  # they were turned off
+        if self.groups and groups and name == self.groups.name:
+            self.groups.separate = groups.separate
+            for code in np.flatnonzero(~groups.shown):
+                if (new := self.groups.field.code_of(groups.field, code)) is not None:
+                    self.groups.set_visible(new, False)
+        self.show_lengths(old.lengths)
+
+    def become(self, new):
+        """Hold the data of another track, for all views and layers that refer to this one."""
+        self.__dict__ = new.__dict__
+
     def show_label(self, code, visible):
         """Show or hide the intervals with one label, or all of them with None."""
         self.groups.set_visible(code, visible)

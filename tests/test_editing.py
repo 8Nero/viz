@@ -1,0 +1,335 @@
+"""Change intervals by hand, with the pointer, the keys, the inspector and from Python."""
+
+import numpy as np
+import pynapple as nap
+import pytest
+
+from ._offscreen import (
+    draw,
+    inspect,
+    menu,
+    on_ruler,
+    open_viewer,
+    place,
+    point,
+    pull_to,
+    refresh,
+    release,
+    send,
+    strike,
+    sweep,
+    told,
+    write,
+)
+
+pytestmark = pytest.mark.usefixtures("offscreen")
+COMMAND = ("Control",)
+
+
+@pytest.fixture
+def viewer():
+    """Sleep stages, of which the first two touch, below a trace of 10 s."""
+    t = np.linspace(0, 10, 1001)
+    stages = nap.IntervalSet(
+        [1, 3 + 1e-6, 7],
+        [3, 5, 9],
+        metadata={"stage": ["Wake", "REM", "Wake"], "score": [1, 2, 3]},
+    )
+    objects = {"lfp": nap.Tsd(t=t, d=np.sin(t)), "stages": stages}
+    with open_viewer(objects, center=5, span=10) as v:
+        draw(v)
+        yield v
+
+
+def ends(v, name="stages"):
+    return np.round(v.data(name).values, 2).tolist()
+
+
+def stage(v):
+    return [None if q != q or q is None else q for q in v.data("stages")["stage"]]
+
+
+def pull(v, name, start, stop, held=(), y=0.5):
+    """Drag from one time to another in a plot."""
+    x, y = place(v, name, start, y)
+    for key in held:
+        send(v, "key_down", key=key, modifiers=held)
+    fields = {"y": y, "modifiers": held}
+    send(v, "pointer_move", x=x, button=0, buttons=(), **fields)
+    send(v, "pointer_down", x=x, button=1, buttons=(1,), **fields)
+    end = place(v, name, stop)[0]
+    for at in (x + (end - x) / 2, end):
+        send(v, "pointer_move", x=at, button=0, buttons=(1,), **fields)
+    send(v, "pointer_up", x=end, button=1, buttons=(), **fields)
+    for key in held:
+        send(v, "key_up", key=key)
+    draw(v)
+
+
+def choose(v, t, name="stages"):
+    x, y = place(v, name, t)
+    sweep(v, (x, y))
+    release(v, x, y)
+
+
+def test_nothing_changes_before_editing_begins(viewer):
+    before = viewer.data("stages")
+    pull(viewer, "stages", 9, 8)  # moves the window as ever
+    assert viewer.data("stages") is before and viewer.center > 5
+    choose(viewer, 8)
+    strike(viewer, "Delete")
+    strike(viewer, "a", "a")
+    assert viewer.data("stages") is before and viewer.edits == 0
+
+
+@pytest.mark.parametrize("plot", ["stages", "lfp"])
+def test_an_end_can_be_dragged_in_every_plot_that_shows_it(viewer, plot):
+    """The trace has the intervals as a tint."""
+    strike(viewer, "e", "e")
+    assert viewer.editing == "stages"
+    pull(viewer, plot, 9, 8)
+    assert ends(viewer) == [[1, 3], [3, 5], [7, 8]]
+    assert viewer.center == 5 and viewer.edits == 1
+    assert viewer.selection == ("stages", 2)
+    pull(viewer, plot, 7, 6)
+    assert ends(viewer)[2] == [6, 8]
+    pull(viewer, plot, 4, 3.5)  # the middle of an interval is no end
+    assert viewer.center > 5 and viewer.edits == 2
+
+
+def test_an_end_on_a_layer_can_be_dragged(viewer):
+    viewer.add_layer("lfp", source="stages")
+    viewer.editing = "stages"
+    draw(viewer)
+    pull(viewer, "lfp", 9, 8)
+    assert ends(viewer)[2] == [7, 8]
+
+
+def test_neighbors_that_touch_move_together_unless_alt_is_down(viewer):
+    viewer.editing = "stages"
+    pull(viewer, "stages", 3, 2)
+    assert ends(viewer)[:2] == [[1, 2], [2, 5]]
+    viewer.undo()
+    pull(viewer, "stages", 3.02, 4, held=("Alt",))
+    assert ends(viewer)[:2] == [[1, 3], [3.98, 5]]  # as far as the pointer went
+
+
+def test_an_end_stops_at_its_neighbor_at_its_other_end_and_at_the_data(viewer):
+    viewer.editing = "stages"
+    pull(viewer, "stages", 7, 4)
+    assert ends(viewer)[1:] == [[3, 5], [5, 9]]
+    pull(viewer, "stages", 9, 1)
+    start, stop = viewer.data("stages").values[2]
+    assert 0 < stop - start < 1e-3
+    viewer.undo()
+    viewer.seek(9, span=4)
+    draw(viewer)
+    pull(viewer, "stages", 9, 10.9)
+    assert ends(viewer)[2] == [5, 10]
+
+
+def test_an_end_snaps_to_the_cursor(viewer):
+    viewer.editing = "stages"
+    viewer.seek(8.123456)
+    draw(viewer)
+    pull(viewer, "stages", 9, 8.14)
+    assert viewer.data("stages").end[2] == pytest.approx(8.123456, abs=1e-9)
+
+
+def test_one_undo_takes_back_a_whole_drag_and_escape_drops_it(viewer):
+    viewer.editing = "stages"
+    before = viewer.data("stages")
+    pull(viewer, "stages", 9, 8)
+    strike(viewer, "z", modifiers=COMMAND)
+    assert viewer.data("stages") is before
+    strike(viewer, "z", modifiers=("Control", "Shift"))
+    assert ends(viewer)[2] == [7, 8]
+    strike(viewer, "z", modifiers=COMMAND)
+    sweep(viewer, place(viewer, "stages", 9), place(viewer, "stages", 8))
+    draw(viewer)  # ImGui takes the pointer a frame later after a key
+    assert ends(viewer)[2] == [7, 8]  # while it is held
+    strike(viewer, "Escape")
+    assert viewer.data("stages") is before
+    pull_to(viewer, *place(viewer, "stages", 6))
+    release(viewer, *place(viewer, "stages", 6))
+    assert viewer.data("stages") is before and viewer.center == 5
+    assert not viewer._done and viewer.editing == "stages"
+
+
+def test_a_measured_time_becomes_an_interval_with_the_last_label(viewer, widgets):
+    viewer.editing = "stages"
+    pull(viewer, "lfp", 5.5, 6.5, held=("Shift",))
+    strike(viewer, "a", "a")
+    assert ends(viewer)[2] == [5.5, 6.5] and stage(viewer)[2] is None
+    assert viewer.selection == ("stages", 2) and viewer.range is None
+    inspect(viewer, widgets, "stages")
+    menu(viewer, widgets, "give", "REM")
+    assert stage(viewer) == ["Wake", "REM", "REM", "Wake"]
+    viewer.range = 9.2, 9.8
+    strike(viewer, "a", "a")
+    assert stage(viewer)[-1] == "REM"
+    strike(viewer, "a", "a")  # without a measured time it only tells what to do
+    assert viewer.data("stages").shape == (5, 2)
+
+
+def test_a_new_interval_fills_the_room_between_its_neighbors(viewer):
+    viewer.add_interval("stages", 4, 8, "REM")
+    assert ends(viewer) == [[1, 3], [3, 5], [5, 7], [7, 9]]
+    for taken in ((1.5, 2), (0, 10), (4, 6)):
+        with pytest.raises(ValueError, match="interval"):
+            viewer.add_interval("stages", *taken)
+    assert viewer.edits == 1
+
+
+@pytest.mark.parametrize("key", ["Delete", "Backspace"])
+def test_a_key_deletes_the_selected_interval(viewer, key):
+    viewer.editing = "stages"
+    choose(viewer, 4)
+    strike(viewer, key)
+    assert ends(viewer) == [[1, 3], [7, 9]] and viewer.selection is None
+    strike(viewer, key)  # nothing is selected any more
+    assert viewer.data("stages").shape == (2, 2)
+
+
+def test_the_inspector_edits_and_offers_a_new_label(viewer, widgets):
+    inspect(viewer, widgets, "stages")
+    assert "give" not in widgets
+    menu(viewer, widgets, "edit")
+    assert viewer.editing == "stages"
+    choose(viewer, 8)
+    refresh(viewer, widgets)
+    menu(viewer, widgets, "give")
+    write(viewer, "Drowsy")
+    strike(viewer, "Enter")
+    draw(viewer)
+    assert stage(viewer) == ["Wake", "REM", "Drowsy"]
+    refresh(viewer, widgets)
+    menu(viewer, widgets, "remove")
+    assert stage(viewer) == ["Wake", "REM"]
+    menu(viewer, widgets, "edit")
+    assert viewer.editing is None
+
+
+def test_labels_keep_their_rows_and_colors_until_they_come_back(viewer):
+    viewer.group_intervals("stages", "stage", separate=True)
+    viewer.set_color("stages", {"REM": "red"})
+    names = viewer.views["stages"].track.groups.names
+    viewer.remove_interval("stages", 1)
+    assert viewer.views["stages"].track.groups.names == names
+    assert "red" not in viewer.code()  # a figure with these intervals knows no REM
+    viewer.undo()
+    draw(viewer)
+    assert viewer.views["stages"].primary.paint.table[1].tolist() == [1, 0, 0, 1]
+    assert "REM" in viewer.code()
+
+
+def test_the_other_fields_stay_with_their_intervals(viewer):
+    viewer.add_interval("stages", 5.5, 6, "REM")
+    viewer.move_interval("stages", 0, start=0.5)
+    viewer.remove_interval("stages", 1)
+    score = viewer.data("stages")["score"]
+    assert score[[0, 2]].tolist() == [1, 3] and np.isnan(score[1])
+
+
+def test_intervals_without_labels_get_a_field_for_them(viewer):
+    viewer.replace("stages", nap.IntervalSet([1, 4], [2, 5]))
+    viewer.label_interval("stages", 1, "good")
+    assert viewer.views["stages"].track.groups.name == "label"
+    assert viewer.data("stages")["label"][1] == "good"
+
+
+def test_all_intervals_can_go_and_come_again(viewer):
+    for _ in range(3):
+        viewer.remove_interval("stages", 0)
+        draw(viewer)
+    assert not len(viewer.data("stages"))
+    viewer.add_interval("stages", 2, 3, "REM")
+    draw(viewer)
+    assert stage(viewer) == ["REM"]
+    for _ in range(4):
+        viewer.undo()
+    assert stage(viewer) == ["Wake", "REM", "Wake"]
+
+
+def test_labels_of_numbers_stay_numbers():
+    stages = nap.IntervalSet(np.arange(8), np.arange(8) + 0.5, metadata={"label": [1, 2] * 4})
+    with open_viewer({"stages": stages}) as v:
+        v.label_interval("stages", 0, 2)
+        assert v.data("stages")["label"].dtype == stages["label"].dtype
+        assert v.data("stages")["label"][0] == 2
+
+
+@pytest.mark.parametrize("change", [{"start": 4}, {"stop": 3.5}, {"start": float("nan")}])
+def test_a_wrong_move_changes_nothing(viewer, change):
+    before = viewer.data("stages")
+    with pytest.raises(ValueError):
+        viewer.move_interval("stages", 0, **change)
+    with pytest.raises(ValueError, match="none at"):
+        viewer.remove_interval("stages", 3)
+    assert viewer.data("stages") is before and viewer.edits == 0
+
+
+def test_the_result_can_be_saved_and_loaded(viewer, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    viewer.add_interval("stages", 5.5, 6)  # without a label
+    viewer.editing = "stages"
+    strike(viewer, "s", modifiers=COMMAND)
+    strike(viewer, "s", modifiers=COMMAND)  # never over the first one
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["stages-1.npz", "stages.npz"]
+    loaded = nap.load_file(str(tmp_path / "stages.npz"))
+    np.testing.assert_allclose(loaded.values, viewer.data("stages").values)
+    assert loaded["stage"][0] == "Wake"
+    assert viewer.save("stages", tmp_path / "mine").name == "mine.npz"
+
+
+def test_an_edit_is_told_once(viewer):
+    import fastplotlib as fpl
+
+    calls = []
+    viewer.editing = "stages"
+    fpl.loop._process_tasks()
+    viewer.on_change(calls.append)
+    pull(viewer, "stages", 9, 8)
+    fpl.loop._process_tasks()
+    assert [call["edits"] for call in calls if "edits" in call] == [1]
+
+
+def test_python_can_replace_what_the_pointer_holds(viewer):
+    viewer.editing = "stages"
+    sweep(viewer, place(viewer, "stages", 9), place(viewer, "stages", 8))
+    viewer.replace("stages", nap.IntervalSet([2], [3], metadata={"stage": ["REM"]}))
+    pull_to(viewer, *place(viewer, "stages", 6))
+    release(viewer, *place(viewer, "stages", 6))
+    assert ends(viewer) == [[2, 3]] and not viewer._done
+
+
+def test_the_view_tells_that_it_is_under_edit_and_escape_ends_it(viewer):
+    assert "editing" not in told(viewer, "stages")
+    viewer.editing = "stages"
+    assert "editing" in told(viewer, "stages")
+    point(viewer, *on_ruler(viewer, "stages", 5))
+    strike(viewer, "Escape")
+    assert viewer.editing is None
+
+
+def test_the_text_of_a_selection_runs_after_an_edit(viewer):
+    viewer.remove_interval("stages", 0)
+    viewer._select(viewer.views["stages"], 1)
+    from viz.code import selection
+
+    found = eval(selection(viewer), {"viewer": viewer, "session": {}, "nap": nap})
+    assert found.start[0] == 7
+
+
+def test_an_edit_in_crowded_data_needs_a_closer_look(viewer):
+    starts = np.arange(10_000) / 1000
+    viewer.replace("stages", nap.IntervalSet(starts, starts + 0.0005))
+    viewer.editing = "stages"
+    draw(viewer)
+    before = viewer.data("stages")
+    pull(viewer, "stages", 9, 8)
+    assert viewer.data("stages") is before and viewer.center > 5  # it moves the window
+    viewer.seek(5, span=0.01)
+    draw(viewer)
+    pull(viewer, "stages", 5.0005, 5.0007)
+    assert viewer.data("stages").end[5000] == pytest.approx(5.0007)

@@ -64,7 +64,7 @@ uv run --with nicegui examples/embed.py
 
 - Click a row to go to its burst, and **All** to see the whole minute again.
 - Click a band in the figure. The table ticks its row.
-- Move the threshold. The page looks again and the figure keeps its place.
+- Drag the threshold. The bands and the table follow, and the figure keeps its place, even while it plays.
 - Scroll and drag in the figure while it plays. The time below it follows.
 
 ## Head direction

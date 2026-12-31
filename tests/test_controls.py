@@ -657,6 +657,8 @@ def test_shortcuts_wait_while_a_field_or_a_list_has_the_keyboard(widgets):
             lambda: menu(v, widgets, "source"),  # has none
             lambda: corner_menu(v, widgets, signals),
         ):
+            while imgui.get_current_context().input_events_queue.size():
+                draw(v)  # ImGui spreads keys that come at once over several frames
             refresh(v, widgets)
             open_it()
             for _ in range(2):

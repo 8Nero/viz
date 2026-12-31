@@ -41,6 +41,12 @@ class Find(Lines):
     def close(self):
         self.opened = False
 
+    def forget(self, view):
+        """Look again through the rows of a view, which are others now."""
+        self._known.pop(view.name, None)
+        if self.opened:
+            self._search(self._text)
+
     def _search(self, text):
         self._text = text
         words = text.lower().split()
@@ -320,6 +326,8 @@ def gestures(viewer):
             yield "Alt + scroll", "Size what is drawn. With Shift its width"
         if panels:
             yield "Shift + drag", "Measure a time"
+        if viewer.editing is not None:
+            yield "Drag an end", f"Move it in {viewer.editing}. Alt leaves a neighbor in place"
         if any(p.has_rows and p.count > 1 for p in panels):
             yield "An eye in the inspector", "Hide a row. Shift for a range, Alt for all others"
         if any(probe.visible for probe in viewer.probe_views):

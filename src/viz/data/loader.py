@@ -229,6 +229,9 @@ class WindowLoader:
             clock.playing,
             previous,
         )
+        # They keep their data alive until the result is in. A key has only its identity, which
+        # a new object could get once the old one is gone.
+        self.pending.requests = requests
         return None
 
     def poll(self, source_name):

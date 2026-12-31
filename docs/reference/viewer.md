@@ -125,6 +125,32 @@ The guide tells more about [labels and lengths](../viewer.md#interval-labels-and
 
 ::: viz.Viewer.show_lengths
 
+::: viz.Viewer.replace
+
+### Edit
+
+The guide shows how to [edit intervals](../viewer.md#edit-intervals) by hand.
+
+::: viz.Viewer.editing
+
+::: viz.Viewer.add_interval
+
+::: viz.Viewer.move_interval
+
+::: viz.Viewer.label_interval
+
+::: viz.Viewer.remove_interval
+
+::: viz.Viewer.undo
+
+::: viz.Viewer.redo
+
+::: viz.Viewer.edits
+
+::: viz.Viewer.data
+
+::: viz.Viewer.save
+
 ## Contacts of a probe
 
 The guide tells more about [shared probes](../viewer.md#shared-probes).

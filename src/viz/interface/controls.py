@@ -22,6 +22,7 @@ from ..style.overlays import PLATE, sample_dots, time_marks, wrapped_text
 from ..style.scales import between, bounded
 from ..style.theme import u32
 from ..style.widgets import COMMAND, FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
+from .editing import Editing
 from .find import Find
 from .inspector import SIZES, Inspector
 from .legends import Legends
@@ -52,6 +53,14 @@ class Shortcut(NamedTuple):
         *held, first, second = self.label.split()
         keys = "  ".join([*held, first]), "  ".join([*held, second])
         return zip(self.both, keys, (partial(action, -1), partial(action, 1)))
+
+
+def _has_intervals(viewer):
+    return bool(viewer.intervals)
+
+
+def _edits(viewer):
+    return viewer.editing is not None
 
 
 # One table feeds the key handler, the tooltips, the menus and Find.
@@ -136,6 +145,30 @@ KEYS = [
         "Guides of all views, on or off",
         ["Shift+g"],
         lambda viewer: any(view.has_guides for view in viewer.views.values()),
+    ),
+    Shortcut("E", "edit", "Edit the intervals clicked last, or stop", ["e"], _has_intervals),
+    Shortcut("A", "add", "Add the measured time to the intervals under edit", ["a"], _edits),
+    Shortcut("Delete", "remove", "Delete the selected interval under edit", ["Delete"], _edits),
+    Shortcut(
+        f"{COMMAND} Z",
+        "undo",
+        "Take back the last edit",
+        ["Control+z"],
+        lambda viewer: bool(viewer._done),
+    ),
+    Shortcut(
+        f"Shift {COMMAND} Z",
+        "redo",
+        "Make that edit again",
+        ["Shift+Control+z"],
+        lambda viewer: bool(viewer._undone),
+    ),
+    Shortcut(
+        f"{COMMAND} S",
+        "save",
+        "Save the intervals under edit or clicked last",
+        ["Control+s"],
+        _has_intervals,
     ),
     Shortcut("R", "reset", "Reset the window and all views", ["r"]),
     Shortcut("Backspace", "back", "Go back to the view before the last jump", ["Backspace"]),
@@ -237,6 +270,7 @@ class Controls(ImguiWindow):
         self.inspector = Inspector(self)
         self.legends = Legends(self)
         self.moving = Moving(self)
+        self.editing = Editing(self)
         self.rulers = Rulers(self)
         self.timeline = Timeline(self)
         self.find = Find(self)
@@ -351,7 +385,30 @@ class Controls(ImguiWindow):
         self.viewer.reset()
 
     def _back(self):
-        self.viewer.back()
+        # The key that deletes on a Mac has this name.
+        if self.editing.picked is not None:
+            self.editing.remove()
+        else:
+            self.viewer.back()
+
+    def _edit(self):
+        self.editing.toggle()
+
+    def _add(self):
+        self.editing.add()
+
+    def _remove(self):
+        self.editing.remove()
+
+    def _undo(self):
+        self.editing.cancel()
+        self.viewer.undo()
+
+    def _redo(self):
+        self.viewer.redo()
+
+    def _save(self):
+        self.editing.save()
 
     def _rate(self, sign):
         # The nearest listed speed on that side of any speed set from Python.
@@ -403,6 +460,8 @@ class Controls(ImguiWindow):
 
         Return whether there was a drag over the plots.
         """
+        if self.editing.cancel():
+            return True
         grab, box, picture = self._grab, self._box, self._pressed_view
         self._grab = self._box = self._pressed_view = None
         if box is not None:
@@ -428,6 +487,8 @@ class Controls(ImguiWindow):
         selected = viewer.selected is not None and viewer._in_sight(viewer.selected)
         if selected or viewer.range is not None:
             self.steps.release()
+        elif viewer.editing is not None:
+            viewer.editing = None
         elif viewer.maximized:
             viewer.maximize()
         elif self.inspector.view is not None:
@@ -481,6 +542,15 @@ class Controls(ImguiWindow):
         else:  # the browser of a notebook keeps its clipboard to itself
             shown = text if lines == 1 else f"print(viewer.code()) shows the {lines} lines"
             self.tell(f"No clipboard here. {shown}")
+
+    def forget(self, view, fields):
+        """Drop what is kept about a view and the fields that it had, after new data."""
+        self.menus.close()
+        self.editing.forget(view)
+        self.pickers.forget(view)
+        self.inspector.forget(view, fields)
+        self.find.forget(view)
+        self.timeline.renew(view)
 
     def tell(self, text):
         """Say in a few words at the bottom what a key or a menu has done."""
@@ -580,7 +650,8 @@ class Controls(ImguiWindow):
             key = key.lower()
         key = SAME.get(key, key)
         binding = self._bindings.get(key)
-        if self._shifted and len(key) == 1:  # by the key, because Caps Lock types capitals too
+        # By the key, because Caps Lock types capitals too.
+        if self._shifted and (len(key) == 1 or key.startswith("Control+")):
             binding = self._bindings.get(f"Shift+{key}", binding)
         if binding is None:
             return False
@@ -739,6 +810,7 @@ class Controls(ImguiWindow):
         if imgui.is_mouse_clicked(0):
             self._pressed_view = hovered
         grabbed = (self._grab or self._box) is not None and imgui.is_mouse_dragging(0)
+        grabbed |= self.editing.busy and imgui.is_mouse_dragging(0)
         hover = None if hovered is None or grabbed else self._aim(hovered)
         self.pointer = self.rulers.pointed if hover is None else hover.time
         for view in viewer.tiles:
@@ -759,6 +831,8 @@ class Controls(ImguiWindow):
                 # A drag of the name moves the view and not the picture. The wheel still zooms.
                 controller.let(not over_name)
         over_name = self._time_plots(hovered, hover)
+        if not over_name:
+            self.editing.draw(hovered)
         self._gestures(hovered, hover, twice, over_name)
 
     def _aim(self, view):
@@ -818,7 +892,9 @@ class Controls(ImguiWindow):
         # began in a spatial view must not move time.
         if imgui.is_mouse_clicked(0):
             since = hover.time if timed and io.key_shift else None
-            self._grab = (hovered, since) if timed and not over_name else None
+            free = timed and not over_name
+            held = free and since is None and self.editing.press(hovered)
+            self._grab = (hovered, since) if free and not held else None
             self._panned = 0.0, 0.0
             if over_name:
                 self._pressed_view = None
@@ -826,6 +902,7 @@ class Controls(ImguiWindow):
             # The name of a view has taken its press already.
             if hovered in viewer.probe_views and self._pressed_view is hovered:
                 self._box = hovered, tuple(io.mouse_pos), hovered.subplot.viewport.rect
+        self.editing.drag()
         total = drag_total()
         if self._box is not None:
             self._drag_box(*self._box)
@@ -858,6 +935,8 @@ class Controls(ImguiWindow):
                 and (hit := hovered.interval_hit(hover.time, io.mouse_pos.y))
             ):
                 self.menus.open_band(*hit)
+        if self.editing.busy:
+            return  # a second press soon after the first one takes the end again
         if twice:
             self._fit(hovered, hover)
         elif self._clicked(hovered):

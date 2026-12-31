@@ -263,6 +263,14 @@ class Field:
             return len(self.labels)  # a missing value
         raise ValueError(f"{self.name} has no label {label!r}")
 
+    def code_of(self, other, code):
+        """The group here of a group of another field, or None if no row can have it."""
+        missing = code >= len(other.labels)
+        if missing:
+            return len(self.labels) if len(self.groups[1]) > len(self.labels) else None
+        label = other.labels[code]
+        return self.labels.index(label) if label in self.labels else None
+
     @cached_property
     def names(self):
         """A distinct text for each code, even for 1 and "1" in one field."""

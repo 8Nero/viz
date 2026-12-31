@@ -197,11 +197,16 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | F | Fill the window with the view clicked last, and back |
 | G | Keep the [guides](#guides) of the view clicked last on screen, or leave them to the pointer |
 | Shift G | The same for all views |
+| E | Begin or end to [edit the intervals](#edit-intervals) clicked last |
+| A | While you edit, add the measured time as an interval |
+| Delete or Backspace | While you edit, delete the selected interval |
+| Cmd Z, Shift Cmd Z | Take back the last edit, or make it again |
+| Cmd S | Save the intervals under edit, or those clicked last, as a new file in the current folder |
 | R | Reset the window and all views. The cursor stays at its time. The window is the one that the figure opened with, or as long a one around the cursor if that lies elsewhere. The loop ends, and every view does what it does on a double-click, except that the contacts of a probe stay. The timeline shows the whole session again. The same as `viewer.reset()` |
 | Backspace | Go back to the view before the last jump. After **R** this brings back the window and the loop, but not the ranges |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
 | / or Cmd K | [Find](#find) anything, or see all keys. **?** works too |
-| Esc | Close or let go, one thing at a time: a list or menu, a drag, the selection or the measured time, a view that fills the window, the inspector, the view that the arrows step through and the session rows. Letting go of a selection also gives the arrows back to time |
+| Esc | Close or let go, one thing at a time: a list or menu, a drag, the selection or the measured time, the edit of intervals, a view that fills the window, the inspector, the view that the arrows step through and the session rows. Letting go of a selection also gives the arrows back to time |
 
 Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever its layout. Hold an arrow, `+` or `-` to repeat it. In an open menu or list the arrows and Enter move and choose.
 
@@ -609,6 +614,7 @@ viewer.set_color("Behavior", by="location")
 | `viewer.group_intervals("Behavior", "action")` | Label the bouts in one row. Pass `separate=True` for one row per action, `named=False` for no text on the intervals or `None` as the field for no labels. |
 | `viewer.set_category_visible("Behavior", "Rest", False)` | Hide resting bouts. `None` stands for those without a label. Call `viewer.show_categories("Behavior")` to restore all actions. |
 | `viewer.show_lengths("Behavior", shortest=0.5, longest=10)` | Show only bouts of 0.5 to 10 s. Leave out a bound to have none. |
+| `viewer.replace("Behavior", found)` | Show another `IntervalSet` under this name, such as what a detector finds with a new threshold. Time, layout, labels, colors and filters stay. It has to lie within the session. |
 
 ### Video pose overlays
 
@@ -633,6 +639,28 @@ Omit `connections` for points alone. The viewer ignores extra columns such as li
 
 Open the inspector of the video to switch **Points** and **Links** independently, as `viewer.show_pose` does, or to color a body part. Click the video, then press **←** and **→** to step through its frames. The picture is from an [example](examples.md#a-tracked-mouse), which also leaves out unlikely points.
 
+### Edit intervals
+
+Click a set of intervals and press **E**, or turn on **Edit** in its inspector. Its name then says **editing**, and until **E** or **Esc** the pointer can change it. Without this nothing changes your data.
+
+- **Move an end.** Drag it, in the row of the intervals or in any plot that shows them as a layer or a tint. It stops at its neighbors and snaps to the cursor, such as at a frame of a video. The ends of two intervals that touch move together, unless you hold Alt.
+- **Add.** Measure a time with Shift + drag in any time plot, then press **A**. Neighbors cut off what they cover, so a rough drag fills a gap exactly. The new interval gets the label that you gave last.
+- **Label.** Select an interval and choose its label under **Selected** in the inspector, or type a new one.
+- **Delete** takes out the selected interval.
+- **Undo** with Cmd Z, up to 100 edits in a row.
+- **Save** with Cmd S. This writes a new `.npz` file for `pynapple.load_file` and never touches the file that the data came from. Closing the figure without it loses the edits.
+
+| Call | Effect |
+|---|---|
+| `viewer.editing = "Behavior"` | Begin to edit. `None` ends it. |
+| `viewer.add_interval("Behavior", 10.5, 12, "Rest")` | Add an interval. |
+| `viewer.move_interval("Behavior", 0, stop=2.5)` | Give the first one another end. |
+| `viewer.label_interval("Behavior", 0, "Groom")` | Label it. |
+| `viewer.remove_interval("Behavior", 0)` | Take it out. |
+| `viewer.undo()`, `viewer.redo()` | Take back an edit, or make it again. |
+| `viewer.data("Behavior")` | The `IntervalSet` as it is now. |
+| `viewer.save("Behavior", "bouts.npz")` | Save it. |
+
 ## Embed a figure
 
 A figure can be a small part of an app of your own, which brings the buttons and sliders itself.
@@ -654,7 +682,8 @@ viewer.on_change(changed)
 
 - **Without controls** the plots take the whole figure. The bar, the rulers, the inspector, the menus, the corner tools and all keys are gone, and so are drags of names and borders. Pointing, clicks, double-clicks, Shift + drag, scrolling and drags of the plots work as [always](#pointer), except for Alt + scroll.
 - **Your controls** call the viewer, such as `viewer.play()`, `viewer.seek(t)` or `viewer.span = 2`. The time of the cursor has no ruler to stand on, so show it yourself if it matters.
-- **Changes** by hand, by playback and from Python all come to `on_change`, with or without controls. It gets the new values of `time`, `center`, `span`, `playing`, `range` and `selection` that differ from the last call. Setting a value that the viewer already has tells nothing, so a slider and the viewer can follow each other.
+- **Changes** by hand, by playback and from Python all come to `on_change`, with or without controls. It gets the new values of `time`, `center`, `span`, `playing`, `range`, `selection`, `editing` and `edits` that differ from the last call. Setting a value that the viewer already has tells nothing, so a slider and the viewer can follow each other.
+- **New results** of your own computation go in with `viewer.replace("bursts", found)`, so far for intervals only. The figure stays open and keeps its place.
 - **Long work** belongs in another thread or process, because the function runs on the thread that draws. `on_change` returns a function that ends the calls.
 - **Rest.** While nothing moves the figure draws once a second. Input and every call of the viewer wake it. After a change that you make to `viewer.figure` itself, call `viewer.figure.canvas.request_draw()` to see it at once.
 - **In a web page** the figure is drawn in Python and sent as pictures. The [example](examples.md#inside-a-web-page) shows it in NiceGUI. One Python process can show one figure there, and only the first page that opens it can move it.

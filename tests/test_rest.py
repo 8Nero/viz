@@ -50,7 +50,9 @@ CHANGES = {
     "guides": lambda v: setattr(v, "guides", True),
     "show_guides": lambda v: v.show_guides("lfp"),
     "theme": lambda v: setattr(v, "theme", "light"),
-    "set_layout": lambda v: v.set_layout(["lfp", "units", "states", "speed", "epochs", "probe"]),
+    "set_layout": lambda v: v.set_layout(
+        ["lfp", "units", "states", "speed", "epochs", "probe"]
+    ),
     "reset_layout": lambda v: v.reset_layout(),
     "reset_style": lambda v: v.reset_style(),
     "maximize": lambda v: (v.maximize("lfp"), v.maximize()),
@@ -94,10 +96,20 @@ CHANGES = {
     "pause": lambda v: v.pause(),
     "reset": lambda v: v.reset(),
     "reload": lambda v: v.reload(),
+    "replace": lambda v: v.replace("epochs", nap.IntervalSet(2, 4, metadata={"label": ["a"]})),
+}
+CHANGES |= {
+    "editing": lambda v: setattr(v, "editing", "epochs"),
+    "add_interval": lambda v: v.add_interval("epochs", 5, 6, "b"),
+    "move_interval": lambda v: v.move_interval("epochs", 0, stop=3),
+    "label_interval": lambda v: v.label_interval("epochs", 0, "b"),
+    "remove_interval": lambda v: v.remove_interval("epochs", 0),
+    "undo": lambda v: v.undo(),
+    "redo": lambda v: v.redo(),
 }
 STILL = {  # tell something, or end the figure
     *("close", "code", "error", "focused", "frame_indices", "maximized", "on_change"),
-    *("playing", "quit", "selected_contacts", "selection"),
+    *("playing", "quit", "selected_contacts", "selection", "data", "edits", "save"),
 }
 FILMED = {"show_pose"}  # needs a video, as in the next test
 

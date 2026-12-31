@@ -24,6 +24,10 @@ class Menus:
         """What can be done with one interval, by its source position."""
         self._entries, self._asked = lambda: self._interval(layer, index), True
 
+    def close(self):
+        """Close the open menu in the next draw."""
+        self._entries, self._asked = lambda: False, False
+
     def draw(self):
         if self._asked:
             self._asked = False

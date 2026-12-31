@@ -76,7 +76,9 @@ def source(viewer, view, index=None):
                 return source(viewer, panel, row)
         raise Unwritable(f"No input shows a row on contact {view.row_name(index)}")
     whole = f"session[{_write(viewer.keys[view.name])}]"
-    if view.name in viewer.inputs:
+    if view.name in viewer._exchanged:
+        whole = _call("data", view.name)
+    elif view.name in viewer.inputs:
         whole += ".data"
     if index is None:
         return whole
@@ -224,7 +226,8 @@ def _intervals(viewer, panel):
     track, name, groups = panel.track, panel.name, panel.track.groups
     if (labels := _labels(panel)) != viewer.opened[name].labels:
         yield labels
-    for code in np.flatnonzero(~groups.shown) if groups else ():
+    # A label that an edit has used up waits for an undo. A new figure would not know it.
+    for code in np.flatnonzero(~groups.shown & _used(groups)) if groups else ():
         yield _call("set_category_visible", name, _named(groups.field, code), False)
     if track.lengths is not None:
         low, high = track.lengths
@@ -232,6 +235,11 @@ def _intervals(viewer, panel):
         yield _call("show_lengths", name, *ends)
     if panel.shades != (track is viewer.intervals[0]):
         yield _call("shade", name, panel.shades)
+
+
+def _used(groups):
+    """Which labels any interval has."""
+    return np.bincount(groups.codes, minlength=len(groups.names)) > 0
 
 
 def _contacts(link):
@@ -405,8 +413,13 @@ def _colors(viewer, view):
         yield _try(_own_rows, view, rows)
     if labels and view.paint.swatches is not None:  # else they wait for another map
         field = view.fields[by]
+        if view in viewer.panels and view.track.kind == "intervals":
+            used = {*np.unique(field.codes).tolist()}
+            labels = {i: q for i, q in labels.items() if i in used or i >= len(field.labels)}
         keys = [_named(field, code) for code in labels]
         named = dict(zip(keys, map(color_name, labels.values())))
+        if not named:
+            return
         yield _call("set_color", name, named, **({} if rule.by is None else {"by": by}))
 
 

@@ -212,6 +212,10 @@ def test_the_empty_list_has_every_key_that_does_something_now(widgets, mp4_path)
     camera = viz.Video(mp4_path, t=[10, 11])
     with open_viewer(session() | {"camera": camera}) as v:
         v.hide("camera")
+        v.editing = "laps"
+        v.remove_interval("laps", 0)
+        v.remove_interval("laps", 0)
+        v.undo()  # one edit is left to take back and one to make again
         draw(v)
 
         def listed():

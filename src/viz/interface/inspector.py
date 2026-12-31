@@ -102,6 +102,12 @@ class Inspector(ImguiWindow):
         self._bars = None, None, None  # the last histogram: its data, its axis and the counts
         self._lengths = {}  # the histogram of the lengths of each interval set
 
+    def forget(self, view, fields):
+        """Drop what is known about the intervals and fields that a view had until now."""
+        self._about.pop(view.name, None)
+        self._lengths.pop(view.name, None)
+        self._facts.forget(view, fields)
+
     def draw(self):
         """The bar draws this window too, in the order that gestures and lists need."""
 
@@ -338,6 +344,7 @@ class Inspector(ImguiWindow):
         elif view.track.kind == "trace" and not view.areas and own:
             shown.append(self._range)
         elif view.track.kind == "intervals":
+            shown.append(partial(self.ui.editing.inspect, self))
             shown += self._labels, self._length, self._label_list
             links.append(self._elsewhere)
         shown.append(self._order)

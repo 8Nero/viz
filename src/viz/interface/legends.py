@@ -138,6 +138,8 @@ class Legends:
         else:
             key = self._key(view, hover)
         runs = [Run(view.name, ink, 10, True, target=view)]
+        if view is self.viewer._editing:
+            runs.append(Run("editing", self.colors.bright))
         extent = sum(self._width(run) + run.gap for run in (*runs, *key))
         if extent - 14 <= room:  # a part of the colors explains nothing
             runs += key

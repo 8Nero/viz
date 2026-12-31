@@ -8,12 +8,15 @@ from .probe_view import ProbeView
 FEW_STATES = 12  # more shares of one than this are an image, because their areas get too thin
 
 
-def share_labels(tracks):
-    """Give a state one color in its stack and as the label of an interval or unit."""
+def share_labels(tracks, among=None):
+    """Give a state one color in its stack and as the label of an interval or unit.
+
+    That holds for the tracks `among` these, by default all of them.
+    """
     for stack in tracks:
         few = stack.shares and len(stack.labels) <= FEW_STATES
         if few and all(isinstance(name, str) for name in stack.labels):
-            for track in tracks:
+            for track in tracks if among is None else among:
                 track.share_labels(stack.labels)
 
 

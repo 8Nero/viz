@@ -1,0 +1,245 @@
+"""Change intervals by hand: drag an end, and add, remove or label one."""
+
+from functools import partial
+from time import perf_counter
+from typing import NamedTuple
+
+from imgui_bundle import icons_fontawesome_6 as icons
+from imgui_bundle import imgui
+
+from ..data import edits
+from ..style.scales import lasting
+from ..style.theme import u32
+from ..style.widgets import HEIGHT, drag_total
+from .pickers import Item, search
+
+REACH = 6  # pixels from an end within which a press takes it
+CROWD = 50  # intervals under the pointer that are too many to tell their ends apart
+
+
+class Grip(NamedTuple):
+    """The end of an interval that the pointer holds."""
+
+    panel: object  # the plot where the press was
+    view: object
+    before: object  # the intervals at the press
+    index: int
+    end: int  # 0 for the start and 1 for the end
+    time: float
+    together: bool  # whether a neighbor that touches comes along
+
+
+class Editing:
+    """What the pointer and the keys do to the intervals that `Viewer.editing` names."""
+
+    def __init__(self, ui):
+        self.ui = ui
+        self.viewer = ui.viewer
+        self._grip = None
+        self._last = {}  # the label that was given last in each view, for the next interval
+
+    @property
+    def busy(self):
+        return self._grip is not None
+
+    # An end in a plot.
+
+    def _aim(self, panel):
+        """The visible end next to the pointer, as the position of its interval and 0 or 1."""
+        viewer, view = self.viewer, self.viewer._editing
+        if view is None or panel not in viewer.time_panels:
+            return None
+        layer = panel.layers.get(view.name) or panel.tints.get(view.name)
+        if layer is None or not layer.enabled or layer.data is None:
+            return None
+        x, y = imgui.get_io().mouse_pos
+        _, top, width, height = panel.subplot.viewport.rect
+        t, pixel, track = self.ui._time_at(panel, x), viewer.span / max(1, width), view.track
+        first = track.support[:, 1].searchsorted(t - REACH * pixel)
+        stop = track.support[:, 0].searchsorted(t + REACH * pixel, side="right")
+        if stop - first > CROWD:
+            return None
+        found = []
+        for i in range(first, stop):
+            if not track.interval_visible(i):
+                continue
+            if hasattr(layer, "edges_at"):  # a tint has the height of the plot
+                low, high = layer.edges_at(i)
+                if not low <= (y - top) / max(1, height) <= high:
+                    continue
+            ends = track.support[i]
+            for end, edge in enumerate(ends):
+                away = abs(edge - t)
+                if away <= REACH * pixel:
+                    # Of two that touch, the one that the pointer is in.
+                    outside = not ends[0] <= t <= ends[1]
+                    found.append((round(away / pixel), outside, i, end))
+        return min(found)[2:] if found else None
+
+    def press(self, panel):
+        """Take the end under the pointer. Return whether there is one."""
+        found = self._aim(panel)
+        if found is None:
+            return False
+        view, (i, end) = self.viewer._editing, found
+        time, together = float(view.track.support[i, end]), not imgui.get_io().key_alt
+        self._grip = Grip(panel, view, view.track.source, i, end, time, together)
+        return True
+
+    def drag(self):
+        """Move the end that is held. All plots show it, and one undo takes all of it back."""
+        if self._grip is None:
+            return
+        grip, viewer, total = self._grip, self.viewer, drag_total()
+        if total is not None:
+            if viewer.playing:
+                viewer.pause()  # else the plot moves on under the pointer
+            pixel = viewer.span / max(1, grip.panel.subplot.viewport.rect[2])
+            t = grip.time + total.x * pixel
+            if abs(t - viewer.time) <= REACH * pixel:
+                t = viewer.time  # exactly, such as at a frame of a video
+            self._move(grip, t)
+        if not imgui.is_mouse_down(0):
+            self._grip = None
+            if grip.view.track.source is not grip.before:
+                viewer._remember(grip.view, grip.before)
+
+    def _move(self, grip, t):
+        """Start from the intervals at the press, so that a neighbor comes back too."""
+        viewer, view = self.viewer, grip.view
+        source = edits.dragged(
+            grip.before, grip.index, grip.end, t, (viewer.start, viewer.stop), grip.together
+        )
+        viewer._exchange(view, source, keep=True)
+        viewer._select(view, grip.index)
+        viewer._focus(view)
+        self._grip = grip
+        start, stop = map(float, view.track.support[grip.index])
+        text = f"{(start, stop)[grip.end]:.3f} s, {lasting(stop - start)} long"
+        self.ui._note = grip.panel, text, perf_counter() + 1.4
+        viewer._wake(1.5)
+
+    def cancel(self):
+        """Put an end that is held back to its place. Return whether there was one."""
+        grip, self._grip = self._grip, None
+        if grip is None:
+            return False
+        if grip.view.track.source is not grip.before:
+            self.viewer._exchange(grip.view, grip.before, keep=True)
+            self.viewer._select(grip.view, grip.index)
+        return True
+
+    def forget(self, view):
+        """Let go of an end after the intervals of its view are others."""
+        if self._grip is not None and self._grip.view is view:
+            self._grip = None
+
+    def draw(self, panel):
+        """Show which end the pointer holds or would take."""
+        viewer, grip = self.viewer, self._grip
+        found = self._aim(panel) if grip is None else (grip.index, grip.end)
+        if found is None:
+            return
+        view = viewer._editing if grip is None else grip.view
+        imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
+        panel = panel if grip is None else grip.panel
+        left, top, width, height = panel.subplot.viewport.rect
+        x = round(panel.x(view.track.support[found], viewer._window))
+        if left <= x <= left + width:
+            draw, ink = imgui.get_background_draw_list(), u32(self.ui.colors.bright)
+            draw.add_rect_filled((x - 1, top), (x + 2, top + height), ink)
+
+    # What the keys and the inspector do.
+
+    @property
+    def picked(self):
+        """The selected interval of the view under edit, or None."""
+        view = self.viewer._editing
+        return view.told if view is not None and view is self.viewer.selected else None
+
+    def candidate(self):
+        """The intervals that the key begins to edit: those clicked last, or the only ones."""
+        viewer = self.viewer
+        views = [view for view in viewer.panels if view.track.kind == "intervals"]
+        view = viewer.focused
+        return view if view in views else views[0] if len(views) == 1 else None
+
+    def toggle(self):
+        viewer, view = self.viewer, self.candidate()
+        if viewer.editing is not None and view in (None, viewer._editing):
+            viewer.editing = None
+        elif view is None:
+            self.ui.tell("Click the intervals to edit first")
+        else:
+            viewer.editing = view.name
+
+    def add(self):
+        viewer = self.viewer
+        if viewer.range is None:
+            self.ui.tell("Measure the time of the new interval first, with Shift + drag")
+            return
+        self._try(viewer.add_interval, *viewer.range, self._last.get(viewer.editing))
+
+    def remove(self):
+        if self.picked is None:
+            self.ui.tell("Click the interval to delete first")
+        else:
+            self._try(self.viewer.remove_interval, self.picked)
+
+    def label(self, view, i, label):
+        self._last[view.name] = label
+        self._try(self.viewer.label_interval, i, label)
+
+    def _try(self, call, *args):
+        try:
+            call(self.viewer.editing, *args)
+        except ValueError as reason:
+            self.ui.tell(str(reason))
+
+    def save(self):
+        """Save the intervals under edit, or those that the key would edit."""
+        view = self.viewer._editing or self.candidate()
+        if view is None:
+            self.ui.tell("Click the intervals to save first")
+            return
+        try:
+            self.ui.tell(f"Saved {self.viewer.save(view.name)}")
+        except (OSError, TypeError) as reason:  # such as a field of arrays
+            self.ui.tell(f"Could not save {view.name}. {reason}")
+
+    def inspect(self, inspector, view):
+        """Begin to edit these intervals, then change the selected one."""
+        viewer, w = self.viewer, self.ui.widgets
+        on = viewer._editing is view
+        if inspector._switch("Edit", "edit", on):
+            viewer.editing = None if on else view.name
+        i = self.picked
+        if not on or viewer._editing is not view or i is None:
+            return
+        groups = view.track.groups
+        text = groups.names[groups.codes[i]] if groups else "None"
+        x, y, width = inspector._row("Selected")
+        opened = self.ui.pickers.opened("give", view.name)
+        if w.field(text, "give", x, y, width - 30, opened=opened):
+            rect = x, y - HEIGHT / 2, width - 30, HEIGHT
+            find = partial(self._labels, view, i)
+            self.ui.pickers.list(
+                ("give", view.name), view, rect, find, hint="Label or a new one", typed=True
+            )
+        tip = self.ui.shortcuts["remove"].tip
+        if w.icon(icons.ICON_FA_TRASH, tip, "remove", inspector.right - 9, y):
+            self.remove()
+
+    def _labels(self, view, i, typed):
+        """The labels to give to an interval, and the typed text as a new one."""
+        groups, give = view.track.groups, partial(self.label, view, i)
+        items = [Item("None", partial(give, None), not groups)]
+        labels = groups.field.labels if groups else ()
+        for code, label in enumerate(labels):
+            on = bool(groups.codes[i] == code)
+            items.append(Item(groups.names[code], partial(give, label), on))
+        found, new = search(items, typed), typed.strip()
+        texts = not groups or groups.field.texts or not len(labels)
+        if new and texts and new not in [item.text for item in items]:
+            found.append(Item(new, partial(give, new), hint="new label"))
+        return found

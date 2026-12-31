@@ -86,6 +86,13 @@ class Timeline:
         self._spot = None
         self._grip = None  # pixels from the pointer to the middle of the window in a drag
 
+    def renew(self, view):
+        """Count and draw the intervals of a view again, which are others now."""
+        whole = self.viewer.start, self.viewer.start + self.whole
+        stamps = self.stamps[view.name] = Timestamps(view.track, *whole)
+        stamps.look(self.start, self.start + self.length)
+        self._marks.pop(view.name, None)
+
     # Its state.
 
     def take(self, view):

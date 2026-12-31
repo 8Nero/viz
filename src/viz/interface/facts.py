@@ -36,6 +36,14 @@ class Facts:
         self._last = None  # the view and the row of the last eye that was clicked
         self._listed = ()  # source positions of the rows in the table, as they lie there
 
+    def forget(self, view, fields):
+        """Drop what was worked out from the rows and fields that a view had until now."""
+        for known in (self._orders, self._words, self._seen):
+            known.pop(view.name, None)
+        for field in fields:
+            self._widths.pop(field, None)
+        self._kept = self._last = None
+
     def draw(self, view, x, y, width, bottom):
         """Fill the rest of the inspector and return where the content ends."""
         if view in self.viewer.probe_views:

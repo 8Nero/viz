@@ -28,8 +28,8 @@ FIGURE = """<!doctype html>
 <script type="module" src="renderview-client.js"></script>"""
 
 
-def session(threshold=3.0):
-    """The step of a pipeline: find where the envelope of the 150 Hz band is high."""
+def signals():
+    """A synthetic LFP and how far the envelope of its 150 Hz band is above the usual."""
     rng = np.random.default_rng(3)
     t = np.arange(0, 60, 0.001)
     lfp = np.cumsum(rng.normal(0, 4, len(t)))
@@ -39,11 +39,20 @@ def session(threshold=3.0):
     band = nap.apply_bandpass_filter(nap.Tsd(t=t, d=lfp), (100, 200), fs=1000)
     envelope = gaussian_filter1d(np.abs(band.d), 10)
     score = nap.Tsd(t=t, d=(envelope - np.median(envelope)) / envelope.std())
-    bursts = score.threshold(threshold).time_support.drop_short_intervals(0.015)
+    return nap.Tsd(t=t, d=lfp), score
+
+
+def detect(score, threshold=3.0):
+    """The step of a pipeline that the slider repeats: find where the score is high."""
+    return score.threshold(threshold).time_support.drop_short_intervals(0.015)
+
+
+def session(threshold=3.0):
+    lfp, score = signals()
     return {
-        "lfp": viz.Traces(nap.Tsd(t=t, d=lfp), unit="µV"),
+        "lfp": viz.Traces(lfp, unit="µV"),
         "score": viz.Traces(score, unit="SD"),
-        "bursts": bursts,
+        "bursts": detect(score, threshold),
     }
 
 
@@ -56,9 +65,12 @@ def page():
     """The app around the figure. Everything here is NiceGUI except for the calls of `viewer`."""
     from nicegui import run, ui
 
-    async def detect():
-        """Run the pipeline beside the page, then open a figure in place of the last one."""
+    score = None  # what the slider looks through, once the figure is there
+
+    async def start():
+        """Open a figure for this page in place of the last one. It stays until a reload."""
         global viewer
+        nonlocal score
         found = await run.io_bound(session, threshold.value)
         view = {"center": 5, "span": 10}
         if viewer is not None:
@@ -66,15 +78,30 @@ def page():
             viewer.close()
         viewer = viz.show(found, controls=False, **view)
         viewer.on_change(changed)
-        bursts = found["bursts"]
+        frame.props(f'src="/viz/?{id(viewer)}"')
+        fill(found["bursts"])
+        score = found["score"].data
+
+    def look():
+        """Find the bursts again while the slider moves. This takes a few milliseconds."""
+        if score is None:
+            return
+        bursts = detect(score, threshold.value)
+        viewer.replace("bursts", bursts)
+        fill(bursts)
+
+    def fill(bursts):
         table.rows = [
             {"id": i, "start": f"{start:.3f}", "length": f"{1000 * (end - start):.0f}"}
             for i, (start, end) in enumerate(bursts.values)
         ]
-        table.selected = []
+        tick(viewer.selection)
         count.text = f"{len(bursts)} bursts"
-        play.icon = "play_arrow"
-        frame.props(f'src="/viz/?{id(viewer)}"')
+
+    def tick(selection):
+        """Select the row of what is selected in the figure."""
+        name, item = selection or (None, None)
+        table.selected = [row for row in table.rows if name == "bursts" and row["id"] == item]
 
     def changed(change):
         """Follow the figure, whoever moved it: the pointer, playback or this page."""
@@ -83,8 +110,7 @@ def page():
         if "playing" in change:
             play.icon = "pause" if change["playing"] else "play_arrow"
         if change.get("selection"):
-            name, item = change["selection"]
-            table.selected = [row for row in table.rows if name == "bursts" and row["id"] == item]
+            tick(change["selection"])
 
     def go(row):
         """Show the burst of a row, with a tenth of a second on each side."""
@@ -97,7 +123,7 @@ def page():
 
     with ui.row().classes("items-center"):
         threshold = ui.slider(min=1, max=8, step=0.5, value=3).classes("w-48")
-        threshold.on("change", detect)
+        threshold.on("update:model-value", look, throttle=0.1)
         ui.label().bind_text_from(threshold, "value", "Threshold {} SD".format)
         count = ui.label()
     with ui.row().classes("items-start"):
@@ -115,7 +141,7 @@ def page():
         table.on_select(lambda event: event.selection and go(event.selection[0]))
         table.on("rowClick", lambda event: go(event.args[1])).style("height: 330px").props("virtual-scroll hide-bottom")
         table.props(':rows-per-page-options="[0]"')
-    ui.timer(0, detect, once=True)
+    ui.timer(0, start, once=True)
 
 
 def main():

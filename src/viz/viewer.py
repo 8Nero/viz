@@ -3,9 +3,11 @@
 import logging
 import math
 from collections.abc import Mapping
+from collections import deque
 from copy import deepcopy
 from dataclasses import replace
 from inspect import iscoroutinefunction
+from pathlib import Path
 from time import perf_counter
 from weakref import finalize
 
@@ -13,12 +15,23 @@ import numpy as np
 
 from . import code
 from .clock import Clock
-from .data.adapters import StateReader, neighbor
+from .data import edits
+from .data.adapters import StateReader, Track, neighbor
 from .data.loader import WindowLoader, describe_error
 from .data.reductions import Window
 from .data.session import Session
 from .layout import Tree, leaves, parse
-from .style.coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
+from .style.coloring import (
+    AUTOMATIC,
+    EACH,
+    ONE,
+    ROWS,
+    TIME,
+    VALUE,
+    ColorRule,
+    Paint,
+    check_paint,
+)
 from .style.colormaps import colormap, hex_color
 from .style.scales import increasing
 from .style.theme import palette
@@ -36,8 +49,13 @@ INPUT = (  # each ends a rest
     *("pointer_move", "pointer_down", "pointer_up", "pointer_enter", "pointer_leave"),
     *("double_click", "wheel", "key_down", "key_up", "char", "resize"),
 )
-TOLD = "time", "center", "span", "playing", "range", "selection"  # what `on_change` follows
+TOLD = (  # what `on_change` follows
+    *("time", "center", "span", "playing", "range", "selection"),
+    *("editing", "edits"),
+)
 TELLS = 0.1  # seconds between two times that it gets during playback
+UNDOS = 100  # changes by hand that can be taken back
+ROUNDING = 1e-6  # seconds that new intervals may lie beyond the ends of the session
 SOURCES = {
     "trace": "a Tsd or TsdFrame",
     "events": "a Ts or TsGroup",
@@ -123,6 +141,10 @@ class Viewer:
         self.selected = None  # the view with a selected row, interval, event or body part
         self._range = None
         self._focused = None  # the view that was clicked last
+        self._editing = None  # the view whose intervals the pointer can change
+        self._edits = 0
+        self._undone, self._done = [], deque(maxlen=UNDOS)  # views and their former intervals
+        self._exchanged = set()  # names of inputs that are not those of the session any more
         self.layout = Tree(viewport.shapes(self.views))
         self.layout.ruled = bool(controls)
         self.loader = WindowLoader(session.videos)
@@ -669,8 +691,8 @@ class Viewer:
     def on_change(self, function):
         """Call a function with what has changed, whether by hand, by playback or from Python.
 
-        It gets a dictionary with the new values of `time`, `center`, `span`, `playing`, `range`
-        and `selection`, but only of those that differ from the last call. Changes that come
+        It gets a dictionary with the new values of `time`, `center`, `span`, `playing`, `range`,
+        `selection`, `editing` and `edits`, but only of those that differ from the last call. Changes that come
         together make one call. During playback the time comes about ten times a second.
 
         The call comes after a draw, on the thread that draws. So the function can use the
@@ -1437,6 +1459,193 @@ class Viewer:
         """
         self.loader.reload()
         self._after_seek()
+
+    def replace(self, name, source):
+        """Show another IntervalSet in place of the one called `name`, wherever it is drawn.
+
+        Time, layout, labels, colors and filters stay. What was chosen for a label goes with it,
+        and is gone once the intervals have no such label. A selected interval stays selected if
+        one with the same start and end is there. New intervals must lie within the session. A
+        call that fails changes nothing.
+
+        A loop, and a path that was given the old intervals as its reference, keep their times.
+        `undo` does not go back beyond this.
+        """
+        view = self._panel(name, "intervals")
+        self._exchange(view, source)
+        self._done = deque((q for q in self._done if q[0] is not view), maxlen=UNDOS)
+        self._undone = [q for q in self._undone if q[0] is not view]
+        self._count_edit()
+
+    def _count_edit(self):
+        self._edits += 1
+        self._notice()
+
+    def _exchange(self, view, source, keep=False):
+        """Put other intervals into a view. To `keep` all labels is for edits by hand."""
+        track, chosen = view.track, view.rules.get("rows", AUTOMATIC)
+        new = Track(track.name, source)
+        if new.kind != "intervals":
+            raise TypeError(f"{track.name} needs an IntervalSet, not {type(source).__name__}")
+        low, high = new.bounds or (self.start, self.stop)
+        if low < self.start - ROUNDING or high > self.stop + ROUNDING:
+            raise ValueError(
+                f"The intervals from {low:g} to {high:g} s do not lie within the session, "
+                f"which goes from {self.start:g} to {self.stop:g} s"
+            )
+        viewport.share_labels(self.tracks, (new,))
+        new.follow(track, keep)
+        rule = self._moved_rule(chosen, track, new, view.colors)
+        index = None
+        if view.picked is not None:
+            same = (new.support == track.support[view.picked]).all(axis=1)
+            index = next(iter(np.flatnonzero(same).tolist()), None)
+
+        fields = tuple(track.fields.values())
+        for layer in self._layers(view):
+            layer.clear()  # its bands have the positions of the intervals before
+        track.become(new)
+        self._exchanged.add(view.name)
+        if rule is not chosen:
+            view.rules["rows"] = rule
+        if self.loader.loaded is not None:
+            # A slice of an array in memory. Waiting for the worker would let the plot blink.
+            self.loader.results[track.read_key] = track.read(self.loader.loaded)
+        if view.picked is not None:
+            self._select(view, index)
+        self._repaint(view)
+        self.controls.forget(view, fields)  # an open search lists the new ones in their colors
+        self._relayout()
+
+    @property
+    def editing(self):
+        """The name of the intervals that the pointer and the keys can change, or None.
+
+        Assign a name to begin and None to end. Meanwhile a drag of an end moves it in every
+        plot that shows these intervals.
+        """
+        return self._editing and self._editing.name
+
+    @editing.setter
+    def editing(self, name):
+        view = None if name is None else self._panel(name, "intervals")
+        self.controls.editing.cancel()
+        self._editing = view
+        self._wake()
+        self._notice()
+
+    @property
+    def edits(self):
+        """How often intervals have changed since the figure opened, by hand or from Python."""
+        return self._edits
+
+    def data(self, name):
+        """The input called `name` as it is now, with all changes to its intervals."""
+        view = self._view(name)
+        if view in self.probe_views:
+            raise ValueError(f"{view.name} is a probe and has no data of its own")
+        return view.track.source if view in self.panels else view.video
+
+    def add_interval(self, name, start, stop, label=None):
+        """Add an interval and select it. Its neighbors cut off what they cover.
+
+        The `label` belongs to the field that labels these intervals. Without such a field it
+        makes a new one called "label". Other fields have no value.
+        """
+        view = self._panel(name, "intervals")
+        start, stop = self._clock.checked((start, stop), "new interval")
+        field = self._label_field(view)
+        self._edit(view, *edits.added(view.track, start, stop, field, label))
+
+    def remove_interval(self, name, position):
+        """Take out the interval at a position, counted from zero."""
+        view, i = self._interval(name, position)
+        self._edit(view, edits.removed(view.track, i))
+
+    def move_interval(self, name, position, start=None, stop=None):
+        """Give the interval at a position another start, another end or both."""
+        view, i = self._interval(name, position)
+        ends = view.track.support[i]
+        start, stop = (
+            float(old if new is None else new) for old, new in zip(ends, (start, stop))
+        )
+        self._edit(view, edits.moved(view.track, i, start, stop), i)
+
+    def label_interval(self, name, position, label):
+        """Label the interval at a position, also with a new label. None takes its label away."""
+        view, i = self._interval(name, position)
+        self._edit(view, edits.labeled(view.track, i, self._label_field(view), label), i)
+
+    def undo(self):
+        """Take back the last change to an interval, up to 100 in a row."""
+        self._go_back(self._done, self._undone)
+
+    def redo(self):
+        """Make the change again that `undo` has taken back."""
+        self._go_back(self._undone, self._done)
+
+    def save(self, name, path=None):
+        """Save the intervals `name` as they are now for `pynapple.load_file`. Return the path.
+
+        Without a `path` it is a new file in the current folder, called after them. A file at a
+        `path` of your own is replaced.
+        """
+        source = self._panel(name, "intervals").track.source
+        if path is None:
+            stem = "".join(c if c.isalnum() or c in "-_ " else "_" for c in str(name))
+            tries = (f"{stem}{f'-{i}' if i else ''}.npz" for i in range(10_000))
+            path = next(file for file in map(Path, tries) if not file.exists())
+        path = Path(path).with_suffix(".npz").absolute()
+        source.save(str(path))
+        return path
+
+    def _interval(self, name, position):
+        view = self._panel(name, "intervals")
+        if not 0 <= position < view.count:
+            raise ValueError(f"{view.name} has {view.count} intervals and none at {position}")
+        return view, int(position)
+
+    def _label_field(self, view):
+        """The field that a new label belongs to."""
+        return view.track.groups.name if view.track.groups else "label"
+
+    def _edit(self, view, source, index=None):
+        """Show changed intervals, select one of them and remember those from before."""
+        before = view.track.source
+        self._exchange(view, source, keep=True)
+        self._remember(view, before)
+        self._select(view, index)
+
+    def _remember(self, view, before):
+        self._done.append((view, before))
+        self._undone.clear()
+        self._count_edit()
+
+    def _go_back(self, past, future):
+        if past:
+            view, source = past.pop()
+            now = view.track.source
+            self._exchange(view, source, keep=True)
+            future.append((view, now))
+            self._count_edit()
+
+    def _moved_rule(self, rule, old, new, colors):
+        """The color choice for the intervals of one track, with the label codes of another."""
+        by = rule.by or (new.groups.name if new.groups else ONE)
+        field = new.fields.get(by)
+        if by != ONE and not (field and field.plain):
+            raise ValueError(f"The colors of {new.name} need the field {by!r}")
+        own = {}
+        for (name, code), color in rule.own.items():
+            if name in new.fields and new.fields[name].plain:
+                moved = new.fields[name].code_of(old.fields[name], code)
+                if moved is not None:
+                    own[name, moved] = color
+        if own != rule.own:
+            rule = replace(rule, own=own)
+        paint = Paint(rule, by, len(new.source), colors.stack, colors, field)
+        check_paint(paint, rule, None)
+        return rule
 
     def _reset_view(self, view):
         """Take back what scrolling and dragging changed in one view. Time belongs to all."""

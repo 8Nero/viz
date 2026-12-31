@@ -233,6 +233,7 @@ class _List(Lines, _Popup):
         several=False,
         foot=None,
         foot_height=FOOT,
+        typed=False,
         **options,
     ):
         _Popup.__init__(self, ui, key, view, rect, **options)
@@ -242,7 +243,7 @@ class _List(Lines, _Popup):
         self._hint = hint
         self._text = ""
         items = find("")
-        self._searches = len(items) > SHORT_LIST
+        self._searches = typed or len(items) > SHORT_LIST  # `typed` if a text can be new
         Lines.__init__(self, ui, next((i for i, item in enumerate(items) if item.on), -1))
         self._head = SEARCH if self._searches else 5
         self._low = foot_height if foot else 5
@@ -497,6 +498,11 @@ class Pickers:
     def close(self):
         self.preview(None, None)
         self._popup = None
+
+    def forget(self, view):
+        """Close a list about a view whose labels are others now."""
+        if self._popup is not None and self._popup.view is view:
+            self.close()
 
     def preview(self, name, rule):
         """Try a rule in the plots until the pointer goes on. None shows the chosen one."""
