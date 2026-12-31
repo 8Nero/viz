@@ -56,7 +56,7 @@ The [viewer](https://github.com/8Nero/viz/blob/main/src/viz/viewer.py) snapshots
 Placements with the same source and view settings share one result and keep separate graphics. A read depends on the window or on the cursor, and its result stays until that changes.
 
 - **Cursor.** When it moves in a still window, the worker reads only the frames, the current point and the trail of a path, and the values of an image at the cursor.
-- **Window.** It includes the width of the widest time plot in pixels. So every time plot reads again when the inspector opens or closes.
+- **Window.** It includes the width of the widest time plot in pixels. So every time plot reads again when the inspector opens or closes. A path keeps all its samples and does not.
 - **Zoom and other controls.** ImGui handles them after the plots of a draw. Their read starts at the end of that draw, so that the next one can show it. Playback waits for the next draw, which samples its clock.
 - **Look.** Sorting, recoloring and resizing marks reuse the loaded window, and so does pointing. Only a path reads again when its colors start or stop following another trace, or when that trace turns to steps or back.
 - **Steps.** **←** and **→** search the loaded spikes of a unit first. If the next one lies beyond the window, the worker queries the original unit. A newer seek cancels the step.
@@ -91,9 +91,10 @@ asyncvideo 0.1.2 has no decoder thread setting, so [video.py](https://github.com
 - **Pending frames.** Each camera keeps one decode in flight, then requests the latest cursor position. While waiting within coverage, the previous frame stays visible and `frame_indices` reports `None`. A late frame that is further from the cursor than the one on display, as after a pause, is not shown.
 - **Errors.** A failed source does not stop the others. A frame that has not come after 30 s counts as failed too. The next seek or pause tries it once more. Playback does so after a second, or after ten times as long as the failed attempt took if that is longer. A movie that is damaged or has the wrong number of frames is not opened again. viz logs the first failure of a source and stays quiet until it works, while asyncvideo prints each frame that fails.
 - **Rest.** fastplotlib redraws an ImGui figure on every tick. After one second with no input, playback or pending read, the figure drops from 60 to 20 frames per second. Any input restores the full rate, so the first frame after a rest can be up to 50 ms late. While the window is covered or the display sleeps, playback goes on without drawing.
+- **Pointer.** The [renderer](https://github.com/8Nero/viz/blob/main/src/viz/views/renderer.py) skips hidden views. It asks the GPU which graphic is hit only for a press and a release, because the answer takes a millisecond or two and viz does without it. So a handler that you add to a graphic gets clicks, but no `pointer_move`, `pointer_enter`, `pointer_leave` or `wheel`.
 - **Close.** The worker releases every reader after any in-flight work exits. No decode or process join runs on the render thread. fastplotlib keeps a list of all graphics, so the figure deletes its own once nothing refers to the closed viewer any more. Then the garbage collector can free both.
 
-Videos with a limited range, such as those of IBL and DLC, use native YUV planes. The full-range head-direction video uses RGB conversion on the worker because fastplotlib 0.7 assumes limited range for YUV. See [recording preparation and timing](https://github.com/8Nero/viz/blob/main/tests/data/README.md#timing-and-provenance) for the video conversions and frame clocks.
+Videos with a limited range, such as those of IBL and DLC, use native YUV planes. The full-range head-direction video is converted to RGBA on the worker, because fastplotlib 0.7 assumes limited range for YUV and pygfx would have to pad RGB for the GPU. See [recording preparation and timing](https://github.com/8Nero/viz/blob/main/tests/data/README.md#timing-and-provenance) for the video conversions and frame clocks.
 
 ## Testing
 

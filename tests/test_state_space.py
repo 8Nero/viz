@@ -15,6 +15,7 @@ from tests._offscreen import (
     draw,
     enter,
     inspect,
+    log_reads,
     menu,
     middle,
     open_viewer,
@@ -229,6 +230,19 @@ def test_reference_and_window_reads_share_by_pair_and_skip_hidden(features, monk
         draw(v)
         assert calls[2:] == [(7, 10), (8, 9)] and two.cloud is cloud
         assert two.current == (8, -8, 64)
+
+
+def test_the_inspector_reads_no_path_again(features, widgets):
+    objects = {"path": features, "speed": features["first"]}
+    with open_viewer(objects, center=5, span=4) as v:
+        v.set_state_space("path", "first", "second")
+        draw(v)
+        width, reads = v._pixels, log_reads(v)
+        inspect(v, widgets, "path")
+        assert v._pixels < width and reads == ["speed"]
+        v.center = 6
+        draw(v)
+        assert "path" in reads
 
 
 def test_old_read_cannot_overwrite_a_new_coordinate_pair(features):

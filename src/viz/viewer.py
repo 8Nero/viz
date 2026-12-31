@@ -87,14 +87,17 @@ class Viewer:
 
         # Import imgui-bundle before fastplotlib to select a single GLFW on macOS.
         from .interface.controls import Controls
+        from .views.renderer import Renderer
         from .views.turntable import Turntable
 
         # isort: split
         import fastplotlib as fpl
 
+        renderer = Renderer(size=(1280, 800))
         self.figure = fpl.Figure(
             rects=[(0, 0, 1, 1)] * len(session.names),
-            size=(1280, 800),
+            canvas=renderer.target,
+            renderer=renderer,
             controllers=[Turntable() for _ in session.names],
         )
         self.figure.canvas.set_title("viz  |  " + "  /  ".join(self.keys))

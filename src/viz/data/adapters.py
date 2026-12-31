@@ -34,6 +34,7 @@ class ReadKey:
     """Identify a selection shared by placements, independently of display style.
 
     A result depends on the window, on the cursor, on both or, as a reference, on neither.
+    One that keeps every sample does not depend on the width of the window in pixels.
     """
 
     source: int
@@ -41,12 +42,15 @@ class ReadKey:
     settings: object = None
     window: bool = True
     cursor: bool = False
+    pixels: bool = True
 
     def holds(self, old, new):
         """Whether what was read for one window is still right for another."""
-        return (not self.window or old.view == new.view) and (
-            not self.cursor or old.time == new.time
-        )
+        if self.cursor and old.time != new.time:
+            return False
+        if self.window and self.pixels:
+            return old.view == new.view
+        return not self.window or old.bounds == new.bounds
 
 
 @dataclass(frozen=True)
@@ -206,12 +210,14 @@ class StateReader:
         shaded = None if shade is None else (id(shade), stepped)
         trails = trail is not None  # up to the cursor
         settings = self.indices, self.trail, shaded
-        self.read_key = ReadKey(id(frame), "state", settings, window=not trails, cursor=trails)
+        self.read_key = ReadKey(
+            id(frame), "state", settings, window=not trails, cursor=trails, pixels=False
+        )
         self.point_key = ReadKey(id(frame), "point", self.indices, window=False, cursor=True)
         # A trail holds too few values for the ends of a map, so they come from the window.
         self.ends_key = None
         if trails and shade is not None:
-            self.ends_key = ReadKey(id(frame), "ends", shaded)
+            self.ends_key = ReadKey(id(frame), "ends", shaded, pixels=False)
         self.reference_key = None
         if reference is not None:
             self.reference_key = ReadKey(
@@ -333,7 +339,7 @@ class PathSpikes:
     @property
     def read_key(self):
         settings = self.path.indices, id(self.track.source), self.unit
-        return ReadKey(id(self.path.frame), "spikes", settings)
+        return ReadKey(id(self.path.frame), "spikes", settings, pixels=False)
 
     @cached_property
     def times(self):

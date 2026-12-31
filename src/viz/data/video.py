@@ -197,10 +197,13 @@ class Decoder:
                 raise ValueError("Movies of RGB pixels cannot be read. Convert it to yuv420p")
             return frames[0]
         if fmt == "yuvj420p":
-            # fastplotlib 0.7 assumes limited range for YUV. Pack these planes
-            # so asyncvideo preserves full range when converting them to RGB.
+            import av
+
+            # fastplotlib 0.7 assumes limited range for YUV, so convert these planes here. The
+            # GPU has no RGB textures, and pygfx would take long to add the fourth channel.
             packed = np.concatenate([plane.ravel() for plane in frames])
-            return self.reader.to_rgb(packed.reshape(-1, frames[0].shape[-1]))
+            packed = packed.reshape(-1, frames[0].shape[-1])
+            return av.VideoFrame.from_ndarray(packed, format=fmt).to_ndarray(format="rgba")
         return tuple(plane[0] for plane in frames)
 
     def close(self, wait=True):

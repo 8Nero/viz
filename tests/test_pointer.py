@@ -5,7 +5,10 @@ from time import perf_counter
 import numpy as np
 import pynapple as nap
 import pytest
+from imgui_bundle import imgui  # noqa: F401, before pygfx, see AGENTS.md
+from pygfx import WgpuRenderer
 
+import viz
 from tests._offscreen import (
     click,
     double_click,
@@ -19,6 +22,7 @@ from tests._offscreen import (
     point,
     pull_to,
     release,
+    rgb,
     send,
     strike,
     sweep,
@@ -360,3 +364,48 @@ def test_a_move_that_comes_late_neither_ends_a_drag_nor_brings_the_pointer_back(
     send(v, "pointer_leave")
     send(v, "pointer_move", **late)
     assert v.controls.hovered is None and v.controls.pointer is None
+
+
+def test_only_a_press_asks_the_gpu_what_it_hits(monkeypatch):
+    """Moves and the wheel come often. A handler of the user still gets its clicks."""
+    asked, clicks = [], []
+    pick = WgpuRenderer.get_pick_info
+    monkeypatch.setattr(
+        WgpuRenderer, "get_pick_info", lambda *args: asked.append(args) or pick(*args)
+    )
+    t = np.arange(0, 10, 0.01)
+    with open_viewer({"image": viz.Image(nap.TsdFrame(t=t, d=np.ones((1000, 2))))}) as v:
+        draw(v)
+        v.views["image"].primary.graphic.add_event_handler(clicks.append, "click")
+        x, y = place(v, "image", v.center + 1)
+        point(v, x, y)
+        send(v, "wheel", x=x, y=y, dx=0, dy=-10, buttons=())
+        assert not asked
+        click(v, ((x, y), (x, y)))
+        assert len(asked) == 2 and len(clicks) == 1  # the press and the release
+
+
+def test_a_hidden_view_is_not_rendered(monkeypatch):
+    scenes = []
+    render = WgpuRenderer.render
+
+    def record(renderer, scene, *args, **options):
+        scenes.append(scene)
+        render(renderer, scene, *args, **options)
+
+    monkeypatch.setattr(WgpuRenderer, "render", record)
+    t = np.arange(0, 10, 0.01)
+    trace = nap.Tsd(t=t, d=np.sin(t))
+    with open_viewer({"one": trace, "two": trace}) as v:
+        draw(v)
+        one, two = (v.views[name].subplot.scene for name in ("one", "two"))
+        for hidden in (False, True, False):
+            (v.hide if hidden else v.show)("two")
+            draw(v)
+            scenes.clear()
+            image = np.asarray(v.figure.canvas.draw())
+            assert one in scenes and (two in scenes) != hidden
+            if not hidden:
+                left, top, width, height = map(int, v.views["two"].subplot.viewport.rect)
+                shown = image[top : top + height, left : left + width, :3]
+                assert np.any(np.all(shown == rgb(v.palette.trace), axis=2))

@@ -14,6 +14,7 @@ KEYS = {
     "cursor": ReadKey(1, "cursor", window=False, cursor=True),
     "both": ReadKey(1, "both", cursor=True),
     "reference": ReadKey(1, "reference", window=False),
+    "samples": ReadKey(1, "samples", pixels=False),
 }
 FIRST = Window(10, 4, 100, time=10)
 
@@ -72,10 +73,10 @@ def now(monkeypatch):
     "window, read",
     [
         (Window(10, 4, 100, time=11), {"cursor", "both"}),
-        (Window(11, 4, 100, time=10), {"window", "both"}),
-        (Window(10, 5, 100, time=10), {"window", "both"}),
+        (Window(11, 4, 100, time=10), {"window", "both", "samples"}),
+        (Window(10, 5, 100, time=10), {"window", "both", "samples"}),
         (Window(10, 4, 200, time=10), {"window", "both"}),
-        (Window(11, 4, 100, time=11), {"window", "cursor", "both"}),
+        (Window(11, 4, 100, time=11), {"window", "cursor", "both", "samples"}),
         (FIRST, set()),
     ],
     ids=["cursor", "center", "span", "pixels", "center and cursor", "nothing"],

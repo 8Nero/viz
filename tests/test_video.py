@@ -98,6 +98,29 @@ def test_a_movie_of_rgb_pixels_is_right_or_refused(tmp_path):
         decoder.close()
 
 
+def test_a_movie_of_full_range_keeps_black_white_and_colors(tmp_path):
+    path = tmp_path / "movie.mov"
+    picture = np.zeros((32, 64, 3), dtype=np.uint8)
+    picture[:, 16:32], picture[:, 32:48], picture[:, 48:] = 255, 8, (200, 60, 30)
+    with av.open(path, "w") as movie:
+        stream = movie.add_stream("mjpeg", rate=10)
+        codec = stream.codec_context
+        codec.width, codec.height, codec.pix_fmt = 64, 32, "yuvj420p"
+        for _ in range(3):
+            movie.mux(stream.encode(av.VideoFrame.from_ndarray(picture, format="rgb24")))
+        movie.mux(stream.encode())
+    decoder = Decoder(Video(path, t=[0, 0.1, 0.2]))
+    try:
+        decoder.want(1)
+        _, pixels, _ = decoder.take(Event(), wait=True)
+        assert str(decoder.reader.colorspace) == "yuvj420p"
+    finally:
+        decoder.close()
+    assert pixels.shape == (32, 64, 4) and (pixels[:, :, 3] == 255).all()
+    for x in (8, 24, 40, 56):  # in the middle of each stripe
+        np.testing.assert_allclose(pixels[16, x, :3], picture[16, x], atol=4)
+
+
 def test_a_stream_without_a_decoder_does_not_stop_the_others(monkeypatch):
     streams = [SimpleNamespace(codec_context=codec) for codec in (SimpleNamespace(), None)]
     movie = SimpleNamespace(streams=SimpleNamespace(video=streams))
