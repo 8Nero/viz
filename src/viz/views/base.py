@@ -90,6 +90,8 @@ class View:
         self.rules = {}  # what the user chose for the colors of each look
         self.preview = None  # a look and its rule while a list only points at one
         self.picked = None  # source position of the selected row, interval, event or body part
+        self.pointed = None  # source position of the row that the inspector points at
+        self.pointed_label = None  # or the code of a label of intervals
         self.chosen_fields = None  # the ones to show, None leaves them to viz
         self.set_theme(colors)
 

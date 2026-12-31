@@ -711,9 +711,7 @@ class Timeline:
         ink = colors.text
         if ui.steps.stops:
             clicked, hot = w.target("", "stepped", 62, y, size)
-            imgui.set_item_tooltip(
-                "What the arrows step through. Click for the next view (Tab)"
-            )
+            imgui.set_item_tooltip("Next view (Tab)")
             if clicked:
                 act["cycle"](1)
             ink = colors.bright if hot else ink
@@ -726,7 +724,7 @@ class Timeline:
                 act["loop"]()
         right = self.right - 6
         clicked, hot = w.target("", "speed", right - 92, y, 34)
-        imgui.set_item_tooltip(f"Playback speed. {keys['rate'].tip}")
+        imgui.set_item_tooltip(f"Playback speed ({keys['rate'].label})")
         rate = f"{viewer.speed:g}×"
         ink = colors.bright if hot or viewer.speed != 1 else colors.hint
         w.middle(right - 92, y, 34, rate, ink)
@@ -737,5 +735,5 @@ class Timeline:
         if w.icon(chevron, tip, "session", right - 44, y, ink=colors.text, size=10, width=28):
             self.toggle()
         lens = icons.ICON_FA_MAGNIFYING_GLASS
-        if w.icon(lens, keys["find"].tip, "find", right - 15, y, ink=colors.text, width=28):
+        if w.icon(lens, f"Find ({keys['find'].label})", "find", right - 15, y, ink=colors.text, width=28):
             act["find"]()

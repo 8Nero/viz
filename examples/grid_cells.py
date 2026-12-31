@@ -40,7 +40,7 @@ def session():
 
 def demo():
     # A window over the whole session puts every spike of a selected unit on the path.
-    return viz.show(session(), center=300, span=600, guides=True)
+    return viz.show(session(), center=300, span=600)
 
 
 if __name__ == "__main__":

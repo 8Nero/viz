@@ -46,8 +46,17 @@ class Editing:
 
     # An end in a plot.
 
+    def away(self, panel):
+        """Pixels from the pointer to the end that a press would take, or None."""
+        found = self._nearest(panel)
+        return None if found is None else found[0]
+
     def _aim(self, panel):
         """The visible end next to the pointer, as the position of its interval and 0 or 1."""
+        found = self._nearest(panel)
+        return None if found is None else found[2:]
+
+    def _nearest(self, panel):
         viewer, view = self.viewer, self.viewer._editing
         if view is None or panel not in viewer.time_panels:
             return None
@@ -76,7 +85,7 @@ class Editing:
                     # Of two that touch, the one that the pointer is in.
                     outside = not ends[0] <= t <= ends[1]
                     found.append((round(away / pixel), outside, i, end))
-        return min(found)[2:] if found else None
+        return min(found) if found else None
 
     def press(self, panel):
         """Take the end under the pointer. Return whether there is one."""

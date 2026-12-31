@@ -191,7 +191,7 @@ def test_guides_are_the_marks_that_pointing_shows_and_move_nothing(labels):
             with pytest.raises(ValueError, match=f"{name} has no rows or values"):
                 v.show_guides(name)
         v.guides = True
-        assert {text for text, *_ in written("trace", *away)} >= {"-10 V", "0 V", "10 V"}
+        assert {text for text, *_ in written("trace", *away)} >= {"-10", "0", "10 V"}
         assert {text for text, *_ in written("areas", *away)} >= {"0.5"}
         assert rects == {name: view.subplot.viewport.rect for name, view in v.views.items()}
         assert v._window == window and not reads
@@ -433,7 +433,7 @@ def test_the_pointer_finds_the_cell_of_an_image_and_the_spike_of_a_sparse_unit(l
         assert len(v.panels[1].primary.data.times) == 4
 
 
-def test_every_tick_has_the_unit_of_what_it_measures(labels):
+def test_one_tick_of_each_axis_has_its_unit(labels):
     t = np.arange(0, 10, 0.1)
     pose = nap.TsdFrame(t=t, d=np.column_stack((t, np.sin(t))), columns=["x", "y"])
     objects = {"raw": nap.Tsd(t=t, d=np.sin(t)), "pose": pose}
@@ -443,7 +443,14 @@ def test_every_tick_has_the_unit_of_what_it_measures(labels):
         draw(v)
         labels.clear()
         v.figure.canvas.draw()
-        assert {text.partition(" ")[2] for text, _, _ in labels} == {"mV", "cm"}
+        told = [text.partition(" ")[2] for text, _, _ in labels]
+        assert sorted(filter(None, told)) == ["cm", "cm", "mV"] and "" in told
+        left, top, width, height = v.views["pose"].subplot.viewport.rect
+        pose = [(text, x, y) for text, x, y in labels if x < left + width]
+        # The one at the right and the one on top.
+        below = [(x, text) for text, x, y in pose if y > top + height - 20]
+        beside = [(y, text) for text, x, y in pose if y < top + height - 20]
+        assert max(below)[1].endswith(" cm") and min(beside)[1].endswith(" cm")
 
 
 def test_the_cursor_passes_behind_a_long_name():

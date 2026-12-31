@@ -42,7 +42,7 @@ def session():
 
 def demo():
     layout = ["LFP", "ripple band + envelope", 2, "units", "ripples", "sleep"]
-    viewer = viz.show(session(), center=17918.95, span=1, layout=layout, guides=True)
+    viewer = viz.show(session(), center=17918.95, span=1, layout=layout)
     viewer.set_marks("units", width=3)  # single spikes of 137 units are small
     return viewer
 

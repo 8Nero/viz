@@ -454,6 +454,25 @@ def test_a_border_never_takes_back_what_was_painted_beyond_it(viewer):
     assert ends(viewer)[2:] == [[7, 9.02]]
 
 
+def test_after_painting_a_drag_moves_the_interval_and_not_the_measured_time(viewer):
+    viewer.editing = "stages"
+    pull(viewer, "lfp", 5.5, 6.5, held=("Shift",))
+    strike(viewer, "1", "1")
+    assert [5.5, 6.5] in ends(viewer)
+    pull(viewer, "lfp", 6.5, 6.8)
+    assert [5.5, 6.8] in ends(viewer)
+
+
+def test_the_closer_end_of_a_measured_time_goes_before_that_of_an_interval(viewer):
+    viewer.editing = "stages"
+    viewer.range = 5.04, 6  # 5 pixels beside the end at 5 s
+    draw(viewer)
+    before = ends(viewer)
+    pull(viewer, "lfp", 5.04, 5.5)
+    assert ends(viewer) == before
+    assert viewer.range == pytest.approx((5.5, 6), abs=0.02)
+
+
 def test_numbers_do_nothing_without_an_edit_or_during_a_drag(viewer):
     viewer.range = 5.5, 6
     strike(viewer, "1", "1")

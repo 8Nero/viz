@@ -204,6 +204,12 @@ class Widgets:
         clicked = imgui.invisible_button(widget_label(text, role), (max(1, width), height))
         return clicked, imgui.is_item_hovered() or imgui.is_item_active()
 
+    def points_at(self, y, height):
+        """Whether the pointer is on this line of the window, also while a button there is held."""
+        held = imgui.HoveredFlags_.allow_when_blocked_by_active_item
+        away = imgui.get_io().mouse_pos.y - y
+        return imgui.is_window_hovered(held) and -height / 2 <= away < height / 2
+
     def face(self, x, y, width, hot):
         """The background of a control."""
         ink = self.colors.hover if hot else self.colors.surface
@@ -277,8 +283,7 @@ class Widgets:
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
         if imgui.is_item_hovered():
             io = imgui.get_io()
-            command = "Cmd" if io.config_mac_osx_behaviors else "Ctrl"
-            tip = f"Drag to change, {command}-click to type, double-click for auto"
+            tip = "Drag to change"
             imgui.set_item_tooltip(tip if name or cut == text else f"{text}\n{tip}")
             if imgui.is_mouse_double_clicked(0):
                 self._held = None
@@ -373,7 +378,7 @@ class Widgets:
         new = limits
         if handles and (active or hovered):
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
-        drag, whole = "Drag an end, double-click for auto", "An angle spans its whole turn"
+        drag, whole = "Drag an end", "An angle spans its whole turn"
         imgui.set_item_tooltip(drag if handles else whole)
         if handles and imgui.is_item_activated():
             upper = abs(mouse - left) > abs(mouse - left - room)  # which handle is closer

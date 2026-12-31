@@ -19,7 +19,7 @@ def demo(recording="ibl"):
             manifold, *manifold.columns[:2], reference=manifold.time_support
         )
         session["units"] = viz.Raster(session["units"], sort_by=direction, color_by=direction)
-    return viz.show(session, guides=True, **PRESETS[recording])
+    return viz.show(session, **PRESETS[recording])
 
 
 if __name__ == "__main__":
