@@ -8,7 +8,9 @@ import pynapple as nap
 import pytest
 
 from viz import Probe, Traces, Video
+from viz.data import reductions
 from viz.data.adapters import (
+    FrameReader,
     PoseReader,
     StateReader,
     Track,
@@ -716,3 +718,61 @@ def test_heatmap_pixel_ties_keep_regular_samples():
     frame = nap.TsdFrame(t=t, d=np.arange(len(t))[:, None])
     data = Track("a", frame).frame_reader(None, "mean").read(Window(1e6 + 0.5, 1, 1000))
     np.testing.assert_array_equal(data.pixels[:-1], np.arange(1, 1001))
+
+
+def _pans(frame, statistic, windows, indices=None, turn=None):
+    """Read each window with the image before it, and compare it with a full read."""
+    reader = FrameReader(frame, indices, statistic, turn)
+    last = None
+    for window in windows:
+        want = reader.read(window)
+        kept = None if last is None else (last.values.copy(), last.counts)
+        data = reader.read(window, last)
+        for name in ("values", "counts", "cuts", "valid", "bounds", "pixels", "times"):
+            np.testing.assert_array_equal(getattr(data, name), getattr(want, name), name)
+        assert (data.limits, data.origin) == (want.limits, want.origin)
+        if kept is not None:  # the image before may still be on display
+            np.testing.assert_array_equal(last.values, kept[0])
+        last = data
+
+
+@pytest.mark.parametrize("statistic, turn", [("mean", None), ("rms", None), ("mean", 360)])
+@pytest.mark.parametrize("indices", [None, (0, 2)])
+def test_a_pan_gives_the_same_image_as_a_full_read(statistic, turn, indices):
+    rng = np.random.default_rng(0)
+    t = np.sort(rng.uniform(0, 60, 60_000).round(3))  # many samples share a timestamp
+    d = rng.normal(0, 100, (len(t), 3))
+    d[rng.random(d.shape) < 0.05] = np.nan
+    d[(t > 24) & (t < 25), 1] = np.nan
+    support = nap.IntervalSet([0, 21.3, 30.05], [20, 30, 60])
+    frame = nap.TsdFrame(t=t, d=d).restrict(support)
+    steps = [0, 0.03, -0.03, 0.0123, 0.1, 5, -9.9, 10, 25, -20, 1e-9, -40, 70]
+    windows = [Window(center, 10, 100) for center in 15 + np.cumsum(steps)]
+    zooms = [Window(15, 10, 100), Window(15, 9, 100), Window(15, 9, 90), Window(15, 0.01, 90)]
+    _pans(frame, statistic, [*windows, *zooms, *zooms[::-1]], indices, turn)
+
+
+def test_a_pan_reads_only_new_samples_and_no_chunk_twice(tmp_path, monkeypatch):
+    t = np.arange(20_000) / 1000
+    d = np.random.default_rng(0).normal(size=(len(t), 2))
+    rows, read = [], reductions.values_for
+
+    def logged(frame, wanted, indices):
+        rows.append((wanted.start, wanted.stop))
+        return read(frame, wanted, indices)
+
+    first, second = Window(5, 8, 100), Window(5.2, 8, 100)
+    with h5py.File(tmp_path / "signals.h5", "w") as file:
+        chunks = file.create_dataset("d", data=d, chunks=(10_000, 2), compression="gzip")
+        plain = nap.TsdFrame(t=t, d=d)
+        stored = nap.TsdFrame(t=t, d=chunks, load_array=False)
+        for frame, most, reads in ((plain, 500, 2), (stored, 8001, 1)):
+            last = read_heatmap(frame, first, None, "mean")
+            want = read_heatmap(frame, second, None, "mean")
+            with monkeypatch.context() as patch:
+                patch.setattr(reductions, "values_for", logged)
+                data = read_heatmap(frame, second, None, "mean", None, last)
+            np.testing.assert_allclose(data.values, want.values, atol=1e-12)
+            assert len({start // 10_000 for start, _ in rows}) <= len(rows) <= reads
+            assert sum(stop - start for start, stop in rows) <= most
+            rows.clear()

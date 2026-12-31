@@ -143,6 +143,8 @@ The guide tells more about [shared probes](../viewer.md#shared-probes).
 
 ::: viz.Viewer.frame_indices
 
+::: viz.Viewer.reload
+
 ::: viz.Viewer.error
 
 ## Close

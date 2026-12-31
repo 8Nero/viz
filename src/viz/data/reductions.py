@@ -58,10 +58,14 @@ class Window:
     def pixel(self):
         return self.span / self.pixels
 
+    @property
+    def first_bin(self):
+        """The number of the bin at the left edge, counted from session time zero."""
+        return math.floor(self.bounds[0] / self.pixel)
+
     def bin_edges(self):
         """Whole multiples of a pixel in session seconds, including both partial bins."""
-        first = math.floor(self.bounds[0] / self.pixel)
-        return self.pixel * (first + np.arange(self.pixels + 2))
+        return self.pixel * (self.first_bin + np.arange(self.pixels + 2))
 
 
 def _finite_mask(values):
@@ -492,6 +496,7 @@ class HeatmapData(Ranges):
     pixels: np.ndarray | None = None  # texture column to native cell, -1 in gaps
     edges: np.ndarray | None = None  # native values at both ends of the window, NaN if unknown
     counts: np.ndarray | None = None  # finite samples behind each cell, absent if it is one
+    cuts: np.ndarray | None = None  # first sample of each bin and the end of the last one
 
     def mean(self):
         """The mean of all samples in the window for each row, NaN without any.
@@ -575,18 +580,16 @@ def _native_cells(frame, window, first, stop):
     return slice(start + a, start + b), bounds, before, after
 
 
-def _bin_values(frame, indices, edges, first, stop, statistic, window, turn):
-    """The statistic and the finite samples of each bin, even if a read ends inside of one."""
+def _bin_values(frame, indices, cuts, statistic, window, turn):
+    """The statistic and the number of finite samples between each two cuts."""
     channels = len(indices) if indices is not None else len(frame.columns)
-    cuts = bin_starts(frame.t, edges).clip(first, stop)
-    cuts[0], cuts[-1] = first, stop
     # The mean of angles has the direction of the sum of their vectors.
     circular = turn and statistic == "mean"
     kind = np.complex128 if circular else np.float64
     lowest = 0.0  # angle of each column, or zero if none is negative
-    sums = np.zeros((len(edges) - 1, channels), dtype=kind)
+    sums = np.zeros((len(cuts) - 1, channels), dtype=kind)
     counts = np.broadcast_to(np.diff(cuts)[:, None], sums.shape).copy()
-    for start, values in _blocks(frame, slice(first, stop), indices, window):
+    for start, values in _blocks(frame, slice(cuts[0], cuts[-1]), indices, window):
         local = cuts.clip(start, start + len(values))
         bins = np.flatnonzero(np.diff(local))
         starts = local[bins] - start
@@ -613,6 +616,50 @@ def _bin_values(frame, indices, edges, first, stop, statistic, window, turn):
     if statistic == "rms":
         np.sqrt(sums, out=sums)
     return sums, counts
+
+
+def _chunk_rows(frame):
+    """The most rows that a file decodes at once, or 1 if it can read each by itself."""
+    chunks = getattr(frame.d, "chunks", None)
+    return int(np.max(chunks[0])) if chunks else 1  # Dask has a tuple for each axis
+
+
+def _update_bins(frame, indices, cuts, statistic, window, turn, previous):
+    """The same as `_bin_values`, with the bins that an earlier image already has.
+
+    A bin has the same number in all windows with pixels of one length. It keeps its value for
+    as long as it holds the same samples, which the partial bins at the edges rarely do.
+    """
+    old, count = previous, len(cuts) - 1
+    # The side on which angles start over depends on the lowest one of the whole window.
+    usable = old is not None and old.cuts is not None and not (turn and statistic == "mean")
+    if usable and (old.window.span, old.window.pixels) == (window.span, window.pixels):
+        shift = window.first_bin - old.window.first_bin
+    else:
+        shift = count
+    if abs(shift) >= count:
+        return _bin_values(frame, indices, cuts, statistic, window, turn)
+    here = slice(max(0, -shift), min(count, count - shift))
+    there = slice(here.start + shift, here.stop + shift)
+    starts, stops = cuts[:-1], cuts[1:]
+    fresh = np.ones(count, dtype=bool)
+    fresh[here] = (starts[here] != old.cuts[:-1][there]) | (stops[here] != old.cuts[1:][there])
+    # The render thread still draws the earlier image, so never write to its arrays.
+    values = np.empty((count, old.values.shape[1]))
+    counts = np.empty_like(old.counts)
+    values[here], counts[here] = old.values[there], old.counts[there]
+    # Runs of bins to read. Two of them in one chunk of a file would decode it twice.
+    runs, chunk = [], _chunk_rows(frame)
+    for a, b in np.flatnonzero(np.diff(fresh, prepend=False, append=False)).reshape(-1, 2):
+        if runs and cuts[a] - cuts[runs[-1][1]] < chunk:
+            runs[-1][1] = b
+        else:
+            runs.append([a, b])
+    for a, b in runs:
+        values[a:b], counts[a:b] = _bin_values(
+            frame, indices, cuts[a : b + 1], statistic, window, turn
+        )
+    return values, counts
 
 
 def read_now(frame, window, indices):
@@ -651,8 +698,12 @@ def usual_limits(values, valid, low, high):
     return first if first - low > far else low, last if high - last > far else high
 
 
-def read_heatmap(frame, window, indices, statistic, turn=None):
-    """A cell for each sample where they are regular and resolved, else one for each pixel."""
+def read_heatmap(frame, window, indices, statistic, turn=None, previous=None):
+    """A cell for each sample where they are regular and resolved, else one for each pixel.
+
+    An image of the same columns and statistic from before, as `previous`, saves reading the
+    pixels that both windows have in common.
+    """
     lo, hi = window.bounds
     first = frame.t.searchsorted(lo)
     stop = frame.t.searchsorted(hi, side="right")
@@ -678,10 +729,12 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
         pixels = bounds[:, 0].searchsorted(centers + rounding, side="right") - 1
         pixels[centers > bounds[pixels, 1] + rounding] = -1
         origin = (window.pixel - window.span) / 2
-        counts = None
+        counts = cuts = None
     else:
         bins = window.bin_edges()
-        values, counts = _bin_values(frame, indices, bins, first, stop, statistic, window, turn)
+        cuts = bin_starts(frame.t, bins).clip(first, stop)
+        cuts[0], cuts[-1] = first, stop
+        values, counts = _update_bins(frame, indices, cuts, statistic, window, turn, previous)
         bounds = np.column_stack((bins[:-1], bins[1:])).clip(lo, hi)
         origin = bins[0] - window.center + window.pixel / 2
         times = pixels = edges = None
@@ -693,7 +746,18 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
     low, high = extent[0].min(initial=np.inf), extent[1].max(initial=-np.inf)
     limits = usual_limits(values, valid, float(low), float(high))
     return HeatmapData(
-        window, bounds, values, valid, extent, limits, origin, times, pixels, edges, counts
+        window,
+        bounds,
+        values,
+        valid,
+        extent,
+        limits,
+        origin,
+        times,
+        pixels,
+        edges,
+        counts,
+        cuts,
     )
 
 

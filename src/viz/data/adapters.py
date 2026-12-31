@@ -44,6 +44,11 @@ class ReadKey:
     cursor: bool = False
     pixels: bool = True
 
+    @property
+    def continues(self):
+        """Whether a read takes over what the last result has in common with its window."""
+        return self.kind == "heatmap"
+
     def holds(self, old, new):
         """Whether what was read for one window is still right for another."""
         if self.cursor and old.time != new.time:
@@ -71,10 +76,12 @@ class FrameReader:
     def now_key(self):
         return ReadKey(id(self.frame), "now", self.indices, window=False, cursor=True)
 
-    def read(self, window):
+    def read(self, window, previous=None):
         if self.statistic is None:
             return read_trace(self.frame, window, self.indices, self.turn)
-        return read_heatmap(self.frame, window, self.indices, self.statistic, self.turn)
+        return read_heatmap(
+            self.frame, window, self.indices, self.statistic, self.turn, previous
+        )
 
     def read_now(self, window):
         """The sample at the cursor, whatever a cell of an image stands for."""

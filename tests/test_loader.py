@@ -161,3 +161,40 @@ def test_playback_tries_a_failed_source_again_after_a_rest(loader, now, caplog):
     assert loader.start(FIRST) == FIRST and not loader.reads
     now[0] += 0.02
     assert loader.load(FIRST) == {"cursor"}
+
+
+def test_an_image_continues_the_last_one_until_a_reload(loader):
+    key, given = ReadKey(1, "heatmap"), []
+
+    def read(window, previous=None):
+        given.append(previous)
+        return window
+
+    def load(window):
+        loader.schedule(window, {key: read}, {}, loader.clock)
+        loader.pending.exception(timeout=5)
+        loader.poll(lambda key: key.kind)
+
+    windows = [Window(center, 4, 100) for center in (10, 11, 12)]
+    for window in windows[:2]:
+        load(window)
+    loader.reload()
+    assert loader.outdated and loader.loaded == windows[1]  # it is still on display
+    load(windows[1])
+    load(windows[2])
+    assert given == [None, windows[0], None, windows[1]] and not loader.outdated
+
+
+def test_a_reload_drops_the_read_under_way(loader):
+    release, key = Event(), KEYS["window"]
+
+    def before(window):
+        assert release.wait(5)
+        return "before"
+
+    loader.schedule(FIRST, {key: before}, {}, loader.clock)
+    loader.reload()
+    release.set()
+    loader.schedule(FIRST, {key: lambda window: "after"}, {}, loader.clock)
+    loader.finish()
+    assert loader.results == {key: "after"}

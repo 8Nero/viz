@@ -192,9 +192,9 @@ def log_reads(viewer):
     reads, names = [], {id(track.source): track.name for track in viewer.tracks}
     requests = viewer._requests
 
-    def logged(name, read, window):
+    def logged(name, read, *args):
         reads.append(name)
-        return read(window)
+        return read(*args)
 
     # Images, angles, paths and chosen rows have readers of their own.
     viewer._requests = lambda: {

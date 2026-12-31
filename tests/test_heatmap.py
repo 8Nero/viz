@@ -55,9 +55,9 @@ def reads(monkeypatch):
     """The statistic and the columns of every read of cells."""
     reads, read = [], FrameReader.read
 
-    def logged(reader, window):
+    def logged(reader, *args):
         reads.append((reader.statistic, reader.indices))
-        return read(reader, window)
+        return read(reader, *args)
 
     monkeypatch.setattr(FrameReader, "read", logged)
     return reads
@@ -923,3 +923,23 @@ def test_a_heading_wraps_with_the_bins_of_its_decoder():
         drawn = np.isfinite(y)
         heights = -90 - 10 * (0.5 - y[drawn])
         np.testing.assert_allclose(heights, 18 * (x[drawn] + v.center) - 360, atol=0.01)
+
+
+def test_a_reload_shows_an_array_that_changed_in_place():
+    t = np.arange(20_000) / 1000
+    d = np.random.default_rng(0).normal(size=(len(t), 2))
+    with open_viewer({"signals": nap.TsdFrame(t=t, d=d)}, span=8) as v:
+        v.set_heatmap("signals")
+        v.center = 8
+        draw(v)
+        image = v.views["signals"].primary
+        d += 100
+        v.center = 8.1
+        draw(v)
+        assert np.nanmin(image.data.values) < 50  # taken over from the image before
+        v.reload()
+        v.refit("signals")
+        draw(v)
+        draw(v)
+        assert np.nanmin(image.data.values) > 50
+        assert image.paint.limits[0] > 50

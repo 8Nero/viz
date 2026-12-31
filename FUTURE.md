@@ -6,23 +6,21 @@ where it can eliminate a GPU read, a draw or a copy.
 
 ## Architecture
 
-**Start with overlapping windows.** The [loader](src/viz/data/loader.py)
-shares identical reads across plots, but a 30 ms pan across 10 s recomputes
-the whole window. About 99.5% of bins could be reused in these trials.
+**Overlapping windows.** A pan of a mean or RMS image now
+[reuses the bins](src/viz/data/reductions.py) of the image on display. Only
+partial and newly exposed bins are read. These trials came before that:
 
-| Median seek time (ms) | Current | Reuse bins | Also reuse colors |
+| Median seek time (ms) | Full read | Reuse bins | Also reuse colors |
 |---|---:|---:|---:|
 | 384-channel mean image | 14.7 | 8.5 | 6.3 |
 | 384-channel RMS image | 14.7 | 8.5 | 6.3 |
 | 128-channel traces | 22.5 | 16.9 | — |
 
-1. Let the worker reuse the previous [reduction](src/viz/data/reductions.py)
-   for each active read key, with a memory cap. Start with image values and
-   counts. Recompute partial and newly exposed bins. Use a full read after
-   zooms, jumps without overlap or when source changes cannot be ruled out.
-2. Reuse [RGBA columns](src/viz/style/coloring.py) on the render thread
+Next steps:
+
+1. Reuse [RGBA columns](src/viz/style/coloring.py) on the render thread
    only while the corresponding bins, palette, limits and row order match.
-3. For dense traces, retain the source indices of extrema. Match exact sample
+2. For dense traces, retain the source indices of extrema. Match exact sample
    ranges and recenter in float64. Keep original samples for inspection.
 
 Keep one worker and one animation callback. Skipping idle scheduling and
@@ -32,6 +30,7 @@ Batching setup barely changed median startup time.
 Offscreen prototypes at `088c6de` on Apple M4 Pro used synthetic in-memory
 data. All 46 seeks per workload matched the original data and pixels.
 Before shipping, check cancellation, source edits, gaps and disk-backed reads.
+Two reads from one chunk of a compressed file cost more than one full read.
 
 ## Dependency optimizations
 

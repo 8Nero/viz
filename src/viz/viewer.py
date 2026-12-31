@@ -917,7 +917,8 @@ class Viewer:
             return
         view.refit()
         self._repaint(view)
-        if self.loader.busy or self.loader.loaded != self._window:
+        loader = self.loader
+        if loader.busy or loader.outdated or loader.loaded != self._window:
             self._fits[view] = True  # again when the last samples have arrived
 
     def sort_by(self, name, field, *, descending=None, scale=False):
@@ -1285,6 +1286,17 @@ class Viewer:
         for view in (*self.panels, *self.cameras.values()):
             self._reset_view(view)
 
+    def reload(self):
+        """Read the visible data again, after the values of an array changed in place.
+
+        The viewer cannot notice such a change. Until a reload or a zoom, an image keeps the
+        pixels that it has while the window moves. Scales and colors keep their range, which
+        `refit` fits to the new values.
+        """
+        self.loader.reload()
+        self._after_seek()
+        self._touched = perf_counter()
+
     def _reset_view(self, view):
         """Take back what scrolling and dragging changed in one view. Time belongs to all."""
         if view.marks.height != 1:
@@ -1357,7 +1369,8 @@ class Viewer:
         self._finish_step()
         self._poll()
         # A read of another window that still runs would widen the ranges again.
-        if self._fits and not loader.busy and loader.loaded == self._window:
+        settled = not (loader.busy or loader.outdated) and loader.loaded == self._window
+        if self._fits and settled:
             fits, self._fits = self._fits, {}
             for panel, everything in fits.items():
                 if everything:  # but limits that were set in the meantime hold

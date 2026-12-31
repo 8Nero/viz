@@ -1,6 +1,7 @@
 """Check that views follow the cursor inside a window that holds still."""
 
 from collections import Counter
+from functools import partial
 
 import numpy as np
 import pynapple as nap
@@ -58,13 +59,12 @@ def every(camera):
         draw(v)
         kinds, requests = [], v._requests
 
-        def logged(kind, read, window):
+        def logged(kind, read, *args):
             kinds.append(kind)
-            return read(window)
+            return read(*args)
 
         v._requests = lambda: {
-            key: lambda window, key=key, read=read: logged(key.kind, read, window)
-            for key, read in requests().items()
+            key: partial(logged, key.kind, read) for key, read in requests().items()
         }
         yield v, kinds
 

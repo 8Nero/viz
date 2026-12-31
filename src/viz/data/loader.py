@@ -35,13 +35,14 @@ class EventLookup:
     future: Future
 
 
-def _read(requests, decoders, indices, window, cancelled, playing):
+def _read(requests, decoders, indices, window, cancelled, playing, previous):
     """Start all cameras before slicing signals. Only this worker waits for I/O.
 
     Playback waits for its frames. A newer seek stops that but keeps everything already done:
     the signals and any frame that has arrived are still drawn at their true times.
     Otherwise a slow frame holds up nothing and arrives with a later read.
     A source that fails is reported by itself, so everything else still arrives.
+    What is in `previous` goes to the reader of its key, which can take over parts of it.
     """
     failures = {}  # message, seconds that the attempt took, and traceback
 
@@ -57,7 +58,10 @@ def _read(requests, decoders, indices, window, cancelled, playing):
 
     for name, index in indices.items():
         attempt(name, decoders[name].want, index)
-    data = {key: attempt(key, read, window) for key, read in requests.items()}
+    data = {
+        key: attempt(key, read, window, *([previous[key]] if key in previous else []))
+        for key, read in requests.items()
+    }
     if not playing and not requests:
         # Most frames take only a moment, so those of all cameras still arrive together.
         futures = [decoders[name].inflight[1] for name in indices if decoders[name].inflight]
@@ -87,6 +91,7 @@ class WindowLoader:
         self.pending = self.target = None  # the read under way and its window
         self.requested = 0.0
         self.cancelled = Event()
+        self.outdated = False  # whether what is on display is from before a reload
         self.reading = set()
         self._lookup = None
         # The message of each source that failed and the time of its next try, or 0 for now.
@@ -139,6 +144,17 @@ class WindowLoader:
         self.loaded = None
         self.results.clear()
 
+    def reload(self):
+        """Read everything again. The last window stays on display until then.
+
+        A read under way could still bring values from before, so nobody waits for it.
+        """
+        self.results.clear()
+        self.outdated = True
+        if self.pending is not None:
+            self.target.abandoned.set()
+            self.pending = None
+
     def retain(self, configured):
         """Discard late completions for readers that are no longer configured."""
         for key in self.results.keys() - configured:
@@ -159,6 +175,7 @@ class WindowLoader:
         kept = {k: v for k, v in self.results.items() if k.holds(self.loaded, window)}
         self.results = kept | data
         self.loaded = window
+        self.outdated = False
 
     def schedule(self, target, requests, cameras, clock):
         """Fill missing layers first. Only advance playback after a complete window.
@@ -200,8 +217,17 @@ class WindowLoader:
         self.reading = reading
         self.target = target = replace(target, abandoned=Event())
         self.cancelled = Event()
+        # Nothing changes a result, so the worker can read one that is still on display.
+        previous = {k: self.results[k] for k in requests if k.continues and k in self.results}
         self.pending = self.worker.submit(
-            _read, requests, self.decoders, changed, target, self.cancelled, clock.playing
+            _read,
+            requests,
+            self.decoders,
+            changed,
+            target,
+            self.cancelled,
+            clock.playing,
+            previous,
         )
         return None
 
