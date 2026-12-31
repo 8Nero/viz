@@ -188,9 +188,7 @@ class Panel(View):
             if (values := self.primary.values_at(t)) is not None:
                 facts[self.order] = values
         elif (data := self.primary.data) is not None:
-            count = data.valid.sum(axis=0)
-            total = np.where(data.valid, data.values, 0).sum(axis=0)
-            facts[np.sort(self.order)] = np.where(count, total, np.nan) / np.maximum(count, 1)
+            facts[np.sort(self.order)] = data.mean()
         return facts
 
     def write_live(self, value, i):

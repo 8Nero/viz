@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .layout import reads_back
 from .style.coloring import AUTOMATIC, ONE
 from .style.colormaps import color_name, hex_color
 
@@ -335,7 +336,11 @@ def _layout(viewer):
     if layout.automatic:
         yield from (_call("hide", name) for name in viewer.views if name in layout.hidden)
     else:
-        yield _call("set_layout", _Code(layout.format(over=over)))
+        # Beside a view called "a + b", what lies on top of a needs a call of its own.
+        names = list(viewer.views)
+        joined = {name: q for name, q in over.items() if reads_back([name, *q], names)}
+        placed = [name for name in placed if name in joined]
+        yield _call("set_layout", _Code(layout.format(over=joined)))
     for name, tops in over.items():
         if name not in placed:
             yield from (_call("add_layer", name, source=top) for top in tops)

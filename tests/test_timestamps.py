@@ -237,6 +237,20 @@ def test_pointing_at_many_filtered_intervals_does_not_filter_them_again():
     assert perf_counter() - begin < 0.05  # 0.3 ms here, and 100 ms if it filters each time
 
 
+def test_pointing_finds_only_what_is_in_view():
+    events = stamps(nap.Ts(t=[1, 3, 3, 8]))
+    events.look(3.01, 7.99)
+    assert events.nearest(3.02, 0.5) is None and events.nearest(7.98, 0.5) is None
+    events.look(3, 8)
+    assert events.nearest(3.02, 0.5) == (1, 3) and events.nearest(7.98, 0.5) == (3, 8)
+
+    trials = stamps(nap.IntervalSet([0, 4], [2, 6]))
+    trials.look(2.01, 3.99)
+    assert trials.nearest(2.02, 0.5) is None and trials.nearest(3.98, 0.5) is None
+    trials.look(4.1, 5)
+    assert trials.nearest(4.2, 0.5) == (1, 4.2)  # its start is out of view
+
+
 def test_the_rate_of_samples_holds_still_in_narrow_columns_and_changes_with_theirs():
     fast, slow = np.arange(0, 40, 1 / 30), np.arange(60, 100.1, 0.2)
     data = nap.Tsd(np.r_[fast, slow], np.zeros(len(fast) + len(slow)))

@@ -270,6 +270,16 @@ def test_l_loops_a_range_or_the_selection_or_what_is_here_or_the_window(session)
     assert looped() == v._window.bounds
 
 
+def test_a_loop_that_begins_at_its_own_end_goes_back_to_its_start(session, wall):
+    v = session
+    v.range = 6, 7
+    v.seek(7)
+    strike(v, "l", "l")
+    assert v.loop == (6, 7) and v.time == 6
+    v.play()
+    assert v._clock.sample(wall[0] + 1.25)[0] == pytest.approx(6.25)
+
+
 def test_a_range_is_checked_and_takes_the_place_of_a_selection(session):
     v = session
     click(v, (place(v, "units", 4, 1 / 6),) * 2)

@@ -173,12 +173,14 @@ class Timestamps:
     def nearest(self, t, reach):
         """Position and time of the event or visible interval next to t, or None.
 
-        Within an interval that is t itself, except close to its start.
+        Only what lies in the view counts. Within an interval the time is t itself, except close
+        to its start.
         """
+        low, high = self.view
         if self.kind == "events" and not self.track.is_group:
             times = self._times
             i = times.searchsorted(t)
-            near = [j for j in (i, i - 1) if 0 <= j < len(times)]
+            near = [j for j in (i, i - 1) if 0 <= j < len(times) and low <= times[j] <= high]
             found = min(near, key=lambda j: abs(times[j] - t), default=None)
             if found is None or abs(times[found] - t) > reach:
                 return None
@@ -190,6 +192,7 @@ class Timestamps:
         # Where two meet, the later one begins.
         i = bounds[:, 1].searchsorted(t, side="right")
         near = [j for j in (i, i - 1) if 0 <= j < len(rows)]
+        near = [j for j in near if bounds[j, 0] <= high and bounds[j, 1] >= low]
         found = min(
             near, key=lambda j: max(bounds[j, 0] - t, t - bounds[j, 1], 0), default=None
         )
@@ -198,7 +201,8 @@ class Timestamps:
         start, end = bounds[found]
         if not start - reach <= t <= end + reach:
             return None
-        return int(rows[found]), float(start if abs(t - start) <= reach else min(t, end))
+        close = abs(t - start) <= reach and start >= low
+        return int(rows[found]), float(start if close else min(t, end))
 
     def _shown(self):
         """Positions, bounds and label codes of the intervals that are not filtered out."""

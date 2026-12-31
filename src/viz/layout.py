@@ -703,6 +703,11 @@ def _parse(spec, names, plan, used):
     return kind(kids, [1.0 if s is None else s for s in shares] if given else None)
 
 
+def reads_back(joined, names):
+    """Whether `parse` finds these names again in one string, and not another view "a + b"."""
+    return [name for name, _ in _named(" + ".join(joined), names)] == list(joined)
+
+
 def _view(text, names, plan, used):
     (name, words), *tops = _named(text, names)
     if name in used:

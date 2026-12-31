@@ -387,12 +387,16 @@ def _link_units(found, probes, problems):
                 if not channels.isin(range(len(contacts))).all():
                     raise ValueError("nearest_channel has channels that the probe lacks")
                 units.set_info(peak_contact=[contacts[int(i)] for i in channels])
-            # Often numbers, but always text in probe.json.
+            # Often numbers, but always text in probe.json. The exact text comes first, as a
+            # probe can have both 1 and 1.0.
             for field, ids in ("peak_contact", probe.contact_ids), ("shank", probe.shanks):
                 if field in units.metadata:
                     known = {str(q): q for q in ids}
                     values = units.metadata[field]
-                    values = [known.get(str(q).removesuffix(".0"), q) for q in values]
+                    values = [
+                        known.get(str(q), known.get(str(q).removesuffix(".0"), q))
+                        for q in values
+                    ]
                     units.set_info(**{field: values})
             track = Track(name, units)
             ProbeSelection(probe).bind(track)

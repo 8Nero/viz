@@ -213,3 +213,20 @@ def test_zoomed_in_the_outline_does_not_move_with_the_window(states):
         areas = outline(states, center, 1.12 if center in (2.05, 2.95) else 0.4)
         heights = areas.at(2.55 - center)
         np.testing.assert_allclose(heights, 0.45 * before + 0.55 * after, 1e-5)
+
+
+@pytest.mark.parametrize("pixels", [100, 640, 1111])
+def test_the_mean_in_view_counts_every_sample_once_at_any_width(pixels):
+    # A burst of one state and a single sample of another, which has a pixel of its own.
+    burst = 0.5 + np.arange(9) * 1e-4
+    values = np.eye(2)[[0] * 9 + [1]]
+    values[2] = np.nan
+    states = nap.TsdFrame(t=np.r_[burst, 0.875], d=values, time_support=nap.IntervalSet(0, 1))
+    data = read_heatmap(states, Window(0.5, 1, pixels), None, "mean")
+    np.testing.assert_allclose(data.mean(), [8 / 9, 1 / 9])
+    empty = read_heatmap(states, Window(0.2, 0.2, pixels), None, "mean")
+    assert np.isnan(empty.mean()).all()
+
+    regular = frame(np.random.default_rng(0).dirichlet(np.ones(3), 50))
+    data = read_heatmap(regular, Window(2.5, 10, pixels), None, "mean")
+    np.testing.assert_allclose(data.mean(), regular.d.mean(axis=0))

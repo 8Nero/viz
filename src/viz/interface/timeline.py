@@ -72,7 +72,7 @@ class Timeline:
         self._kept = None  # the times that this part was last checked for
         self._away = False  # whether a zoom or a swipe here left them behind
         # A probe has no times.
-        sources = {name: camera.video for name, camera in viewer.cameras.items()}
+        sources = {camera.name: camera.video for camera in viewer.cameras.values()}
         sources |= {panel.name: panel.track for panel in viewer.panels}
         ends = self.start, self.start + self.length
         self.stamps = {
@@ -334,7 +334,11 @@ class Timeline:
                 self.viewer.pause()
                 self.viewer.seek(t)
         elif clicked and not dragged():
-            self._click(self._aim(name, x))
+            spot, viewer = self._aim(name, x), self.viewer
+            # As in a plot, a click on another input where there is nothing lets go.
+            if spot.position is None and viewer.selected not in (None, viewer.views[name]):
+                viewer._select()
+            self._click(spot)
 
     def _drags(self):
         """Whether the pointer drags the last item, also in the draw that lets it go.
@@ -514,7 +518,7 @@ class Timeline:
         if not stamps.ready:
             return ()
         paint = None if stamps.kind == "samples" else view.primary.paint
-        row = view.picked if stamps.kind == "events" and view.has_rows else None
+        row = view.told if stamps.kind == "events" and view.has_rows else None
         groups = view.track.groups if stamps.kind == "intervals" else None
         shown = view.track.visible if stamps.kind == "intervals" else None
         # The objects themselves, so that no other one gets the identity of an old one.
@@ -604,7 +608,7 @@ class Timeline:
         if not inside or stamps.kind != "samples" and not view.has_rows:
             return "none here"
         if stamps.kind == "events":
-            row, count = view.picked, self._columns
+            row, count = view.told, self._columns
             counts, _ = stamps.columns(count, row)
             # The first pixel of a column must not be rounded to the one before.
             here = min(count - 1, int((t - self.start) / self.length * count + 1e-4))
@@ -613,7 +617,7 @@ class Timeline:
             # In whole numbers a slow unit would have a rate of 0 at its spikes.
             rate = grouped(round(rate)) if rate >= 1 else f"{rate:.1g}"
             return f"{unit}{rate} spikes/s"
-        if name in self.viewer.cameras:
+        if view in self.viewer.cameras.values():
             return f"frame {grouped(view.video.index_at(t))}"
         rate = stamps.rates(self.width)[min(self.width - 1, int(self._x(t) - self.left + 1e-4))]
         # A sample that is alone in its epoch has none.
