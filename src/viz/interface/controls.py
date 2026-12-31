@@ -675,6 +675,7 @@ class Controls(ImguiWindow):
         self.legends.settle()
         self.menus.draw()
         self.pickers.draw()
+        self.viewer._point(*self.inspector.pointed)
         self.widgets.settle()
         self.find.draw()
         self._message()

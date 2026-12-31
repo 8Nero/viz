@@ -109,6 +109,7 @@ class Viewer:
         self.views = {view.name: view for view in views}
         self.guides = guides
         self.selected = None  # the view with a selected row, interval, event or body part
+        self._pointed = None, None, None  # the view, row and label under the pointer
         self._range = None
         self._focused = None  # the view that was clicked last
         self.layout = Tree(viewport.shapes(self.views))
@@ -591,9 +592,26 @@ class Viewer:
 
     def _pick(self, view, index):
         view.picked = index
+        self._recolor(view)
+
+    def _recolor(self, view):
+        """Let other rows step back or come forward again, wherever this input is drawn."""
         for layer in self._layers(view):
             if layer.fades:
                 layer.recolor()
+
+    def _point(self, view=None, row=None, label=None):
+        """Let a row or a label stand out in the plots as long as the inspector points at it."""
+        pointed = view, row, label
+        if pointed == self._pointed:
+            return
+        before, self._pointed = self._pointed[0], pointed
+        if before is not None:
+            before.pointed = before.pointed_label = None
+        if view is not None:
+            view.pointed, view.pointed_label = row, label
+        for changed in {before, view} - {None}:
+            self._recolor(changed)
 
     @property
     def focused(self):

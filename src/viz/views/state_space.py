@@ -89,7 +89,7 @@ class StateSpace:
             self.unit = unit
             self._show_spikes(unit and results.get(unit.read_key))
         if raster is not None:
-            color = tuple(raster.primary.row_colors()[raster.picked].tolist())
+            color = tuple(raster.primary.lit_color(raster.picked).tolist())
             if self.spikes.colors != color:
                 self.spikes.colors = color
 

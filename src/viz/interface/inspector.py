@@ -94,6 +94,7 @@ class Inspector(ImguiWindow):
         self.ui = controls
         self.viewer = controls.viewer
         self.view = None
+        self.pointed = ()  # the view and the row or label under the pointer in this draw
         self._facts = Facts(controls)
         self._about = {}  # what never changes about a view, by its name
         self._wide = WIDTH
@@ -138,6 +139,7 @@ class Inspector(ImguiWindow):
 
     def show(self):
         """Draw the open inspector within the bar's pass."""
+        self.pointed = ()
         if self.view is not None and not self.viewer._has_plot(self.view):
             # Go along with a view that takes up the whole figure.
             full = self.viewer.maximized
@@ -829,6 +831,7 @@ class Inspector(ImguiWindow):
                     bool(groups.shown[k]),
                     grouped(groups.counts[k]),
                     colors=colors,
+                    point=partial(self.point, view, None, k),
                 )
 
         def foot(x, y, width):
@@ -866,10 +869,16 @@ class Inspector(ImguiWindow):
         if can and self._switch("Shade others", "shade", view.shades):
             viewer.shade(view.name, not view.shades)
 
+    def point(self, view, row=None, label=None):
+        """Let this row or label stand out in the plots."""
+        self.pointed = view, row, label
+
     def _label(self, view, groups, k):
         w, colors, y, name = self.w, self.ui.colors, self.at, groups.names[k]
         left, right = self.left, self.right
         self.at += 24
+        if w.points_at(y, 24):
+            self.point(view, label=k)
         shown, swatches = bool(groups.shown[k]), view.primary.group_colors
         indent = 0
         if swatches is not None:

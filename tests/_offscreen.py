@@ -365,6 +365,12 @@ def point(viewer, x=300, y=100):
     draw(viewer)  # the corner tools follow the pointer by one frame
 
 
+def leave(viewer):
+    """Take the pointer off the inspector, whose rows and labels stand out below it."""
+    point(viewer, 5, 5)
+    draw(viewer)
+
+
 def menu(viewer, widgets, *path):
     """Click one widget after the other, each as soon as it is on screen."""
     for label in path:

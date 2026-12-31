@@ -20,6 +20,7 @@ from tests._offscreen import (
     draw,
     hover,
     inspect,
+    leave,
     log_reads,
     menu,
     middle,
@@ -839,6 +840,7 @@ def test_a_row_and_its_place_in_the_plot_are_selected_together(widgets):
 
         def lit():
             """The units whose spikes have the color of a selection in the plot."""
+            leave(v)
             left, top, _, height = panel.subplot.viewport.rect
             plot = pixels(v, left + 520, top, left + 700, top + height)  # right of the cursor
             bright = (abs(plot - rgb(v.palette.bright)) < 4).all(axis=2)

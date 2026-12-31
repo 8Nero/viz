@@ -34,7 +34,7 @@ class Layer:
 
     base = None  # the color until the user or a field decides
     fills = False  # covers the whole plot, so that intervals become strips
-    fades = False  # other rows step back in color while one is selected
+    fades = False  # other rows step back in color while one stands out
     faded = 1.0  # share of their color that they keep
 
     def __init__(self, panel, track, owner, slot=0):
@@ -98,16 +98,19 @@ class Layer:
         """Follow the height of the rows. Asked on every draw."""
 
     def row_colors(self):
-        """The color of every row. While one is selected, the others step back."""
-        table, picked = self.paint.table, self.owner.picked
-        if self.owner.picked_row is None:
+        """The color of every row. While one stands out, the others step back."""
+        table, lit = self.paint.table, self.owner.lit
+        if lit is None:
             return table
         faded = blend(table, self.panel.colors, self.faded)
-        # Among rows of one color the selected one turns bright.
-        faded[picked] = (
-            table[picked] if self.color is None else rgba([self.panel.colors.bright])
-        )
+        faded[lit] = self.lit_color(lit)
         return faded
+
+    def lit_color(self, row):
+        """The color of a row that stands out. Among rows of one color it turns bright."""
+        if self.color is None:
+            return self.paint.table[row]
+        return rgba([self.panel.colors.bright])[0]
 
 
 class TraceLayer(Layer):
@@ -238,7 +241,7 @@ class TraceLayer(Layer):
         self._colored = self._counts if self.data is not None else None
         if self.by_value and (span := self.span) is not None:
             self.paint.fit(span)
-        plain = self.color is not None and self.owner.picked_row is None
+        plain = self.color is not None and self.owner.lit is None
         for graphic in self.graphics:
             if not graphic.visible:
                 continue
@@ -407,9 +410,9 @@ class AreaLayer(CellLayer):
             self.recolor()
 
     def _table(self):
-        picked = None if self.owner.picked_row is None else self.owner.picked
-        share = np.full(len(self.paint.table), 0.74 if picked is None else 0.34)
-        forward = self._pointed if picked is None else picked
+        lit = self.owner.lit
+        share = np.full(len(self.paint.table), 0.74 if lit is None else 0.34)
+        forward = self._pointed if lit is None else lit
         if forward is not None:
             share[forward] = 0.95
         share *= self.owner.marks.opacity
@@ -566,6 +569,8 @@ class BandLayer(Layer):
     """One interval placement."""
 
     first_lane = 0  # of its `lanes`, counted over all interval sets in the plot
+    fades = True
+    faded = 0.3
     plot_height = None  # pixels of the whole plot when the bands were drawn last
 
     @property
@@ -660,9 +665,11 @@ class BandLayer(Layer):
         self.plot_height = panel.subplot.viewport.rect[3]
         bounds, codes, table = self._bands()
         corners = _boxes(bounds, max(1, len(panel.labels)), self.edges(codes))
-        strip = self.strip
-        if not strip:
-            table = blend(table, colors, colors.fill)
+        strip, lit = self.strip, self.owner.lit_label
+        share = np.full(len(table), 1.0 if strip else colors.fill)
+        if lit is not None:
+            share[codes != lit] *= self.faded
+        table = blend(table, colors, share[:, None])
         self.graphic = draw_quads(panel.subplot, self.graphic, corners, mesh_colors(table))
         if self.graphic is not None:
             mesh = self.graphic.world_object
@@ -702,7 +709,7 @@ class BandLayer(Layer):
         candidates = bands.wide
         if active is not None and active not in candidates:
             candidates = (*candidates, active)
-        colors, picked = self.panel.colors, self.owner.picked
+        colors, picked, lit = self.panel.colors, self.owner.picked, self.owner.lit_label
         for i in candidates:
             row = bands.first + i
             code = None if bands.codes is None else bands.codes[i]
@@ -719,8 +726,10 @@ class BandLayer(Layer):
                 text = self.owner.row_name(row) if code is None else groups.names[code]
                 if room >= text_width(text) + 16:
                     place = round(start + 8), math.floor((y0 + y1 - FONT_SIZE) / 2)
-                    ink = u32(colors.bright if row == picked else colors.text)
-                    draw.add_text(place, ink, typeset(text))
+                    ink = colors.bright if row == picked else colors.text
+                    if lit is not None:
+                        ink = colors.bright if code == lit else colors.muted
+                    draw.add_text(place, u32(ink), typeset(text))
 
     def draw_details(self, draw, window, pointed):
         """The names of the bands, and an outline of the pointed and of the selected one."""
@@ -740,6 +749,8 @@ class BandLayer(Layer):
 class TintLayer(Layer):
     """Intervals that have a view of their own as a faint light behind the data of another."""
 
+    fades = True  # while the inspector points at a label, only its intervals are there
+
     def _new_paint(self):
         """Which label an interval has is told in its own view."""
 
@@ -747,7 +758,9 @@ class TintLayer(Layer):
         colors = self.panel.colors
         # The light of two labels must not add up where they share a pixel. Starts and ends are
         # sorted on their own, and a stretch is over once as many have ended as have started.
-        start, end = np.sort(self.data.painted(self.track.visible)[0], axis=0).T
+        bounds, codes, _ = self.data.painted(self.track.visible)
+        lit = self.owner.lit_label
+        start, end = np.sort(bounds if lit is None else bounds[codes == lit], axis=0).T
         first, last = np.ones((2, len(start)), dtype=bool)
         first[1:] = last[:-1] = start[1:] > end[:-1]
         bounds = np.stack((start[first], end[last]), axis=1)

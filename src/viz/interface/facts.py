@@ -518,9 +518,9 @@ class Facts:
         x, width = self.x + 6, self.width - 6
         shown, picked = view.shows(i), view.picked == i
         left, right = columns[0][1], self.right
-        pressed = imgui.HoveredFlags_.allow_when_blocked_by_active_item  # such as its own eye
-        over = imgui.is_window_hovered(pressed)
-        over &= abs(imgui.get_io().mouse_pos.y - y) <= ROW / 2
+        over = w.points_at(y, ROW)
+        if over:
+            self.ui.inspector.point(view, row=i)
         if over or picked:
             # From the edge of the inspector, which the list leaves free to be dragged.
             draw = imgui.get_window_draw_list()

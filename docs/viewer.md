@@ -260,7 +260,7 @@ The line below the name counts the rows, such as **3 of 12 units** when some are
 
 **On top** lists the [layers](#layers) over a plot, and **Add** offers the other inputs that fit there.
 
-**Rows and fields.** The table has every row with as many metadata fields as there is room for. Rest the pointer on a column head for the range of all rows. Click a row to see what the table has no room for below it. Rest the pointer on a value for its whole text or all of its digits.
+**Rows and fields.** The table has every row with as many metadata fields as there is room for. Rest the pointer on a column head for the range of all rows. Point at a row and it stands out in the plots, while the others step back. Click it to keep that, and to see what the table has no room for below it. Rest the pointer on a value for its whole text or all of its digits.
 
 - Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the count, such as **6 of 41**, to search and tick others. Fields that hold an array, such as a waveform, are drawn for the selected row.
 - **now** is the value at the cursor. For stacked areas, **in view** is the mean of all samples in the window. For intervals and events viz adds their times and lengths.
@@ -587,6 +587,7 @@ An interval set opens with the labels of its `label` or `category` [metadata](ht
 - **Color** can follow another field than the labels, such as the place of each action, or the length of the intervals.
 - **Names** writes the label where the full text fits, or the number of an interval without one.
 - **Length** shows how long the intervals take. Drag its handles to leave out shorter or longer ones.
+- Point at a label and its intervals stand out in every plot, while the others step back.
 - The eye beside a label hides its intervals. Labels and lengths filter every view, the arrows and loops. The original interval IDs stay. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
 
 To label and filter behavior bouts by action while coloring them by location, use separate fields.

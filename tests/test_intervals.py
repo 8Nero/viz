@@ -12,6 +12,7 @@ from tests._offscreen import (
     drag,
     draw,
     inspect,
+    leave,
     log_reads,
     menu,
     open_viewer,
@@ -367,7 +368,7 @@ def test_a_label_hides_on_a_click_and_with_alt_stays_alone(laps, widgets):
         ("show0", ("Alt",), [0, 3, 6, 10, 15]),
     ):
         click(v, widgets[role], *held)
-        draw(v)
+        leave(v)
         assert drawn(v, "laps") == drawn(v, "laps", over="signal") == left
     assert v._window == window and not reads
 
@@ -953,3 +954,47 @@ def test_touching_intervals_of_one_length_pass_the_length_filter_together():
         v.show_lengths("bins", shortest=4)
         draw(v)
         assert drawn(v, "bins") == starts.tolist()
+
+
+def test_a_label_under_the_pointer_stands_out_until_the_pointer_leaves(laps, widgets):
+    v, reads = laps
+    bands, window = v.views["laps"], v._window
+    v.shade("laps")
+    draw(v)
+    times = 1.8, 3.4, 8.8, 10.9, 18.8
+    left, right, *_ = before = inks(v, "laps", *times)
+    tinted = drawn(v, "laps", "signal")
+    assert before == [left, right, left, right, left] and len(tinted) == 5
+
+    # The pointer rests on the count, beside the button of the name and the eye.
+    (_, top), (right_end, bottom) = widgets["show0"]
+    point(v, right_end - 30, (top + bottom) / 2)
+    draw(v)
+    draw(v)
+    lit = inks(v, "laps", *times)
+    assert lit[0] == lit[2] == lit[4] == left and lit[1] == lit[3]
+    surface = np.array(rgb(v.palette.surface))
+    assert np.abs(lit[1] - surface).sum() < np.abs(np.array(right) - surface).sum()
+    assert drawn(v, "laps", "signal") == [0, 6, 15]
+
+    point(v, *place(v, "signal", 5))
+    draw(v)
+    draw(v)
+    assert inks(v, "laps", *times) == before
+    assert drawn(v, "laps", "signal") == tinted
+    # Pointing keeps nothing: no selection, filter, move or read.
+    assert v.selected is None and bands.track.groups.n_visible == 2
+    assert v._window == window and not reads
+
+
+def test_a_hidden_label_under_the_pointer_leaves_the_others_as_they_are(laps, widgets):
+    v, _ = laps
+    menu(v, widgets, "show1")
+    leave(v)
+    before = inks(v, "laps", 1.8, 8.8)
+    (_, top), (right, bottom) = widgets["show1"]
+    point(v, right - 30, (top + bottom) / 2)
+    draw(v)
+    draw(v)
+    assert v.views["laps"].pointed_label == 1
+    assert inks(v, "laps", 1.8, 8.8) == before

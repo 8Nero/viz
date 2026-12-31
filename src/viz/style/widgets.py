@@ -204,6 +204,12 @@ class Widgets:
         clicked = imgui.invisible_button(widget_label(text, role), (max(1, width), height))
         return clicked, imgui.is_item_hovered() or imgui.is_item_active()
 
+    def points_at(self, y, height):
+        """Whether the pointer is on this line of the window, also while a button there is held."""
+        held = imgui.HoveredFlags_.allow_when_blocked_by_active_item
+        away = imgui.get_io().mouse_pos.y - y
+        return imgui.is_window_hovered(held) and -height / 2 <= away < height / 2
+
     def face(self, x, y, width, hot):
         """The background of a control."""
         ink = self.colors.hover if hot else self.colors.surface
