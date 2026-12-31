@@ -25,8 +25,7 @@ from .layout import (
     band_height,
     leaves,
     parse,
-    probe_height,
-    probe_width,
+    probe_shape,
 )
 from .style.coloring import AUTOMATIC, EACH, ONE, ROWS, TIME, VALUE, ColorRule
 from .style.colormaps import colormap, hex_color
@@ -35,7 +34,7 @@ from .style.theme import palette
 from .views.camera import Camera
 from .views.layers import AreaLayer, HeatmapLayer, Marks
 from .views.panel import Panel
-from .views.probe_view import ProbeView
+from .views.probe_view import ORIENTATIONS, ProbeView
 
 logger = logging.getLogger(__name__)
 
@@ -302,6 +301,8 @@ class Viewer:
 
     def reset_layout(self):
         """Go back to the layout that the figure opened with. The clock and colors stay."""
+        for view in self.probe_views:
+            view.orientation = "auto"
         layout, looks = self._opening
         self._adopt(self._plan(layout, looks, again=True))
 
@@ -400,9 +401,9 @@ class Viewer:
     def _shape(self, view):
         """What the layout needs to know about a view as it looks now."""
         if view in self.probe_views:
-            probe, follows = view.link.probe, tuple(view.link.contacts)
-            width, height = probe_width(len(probe.shanks)), probe_height(len(probe.shanks))
-            return Shape("probe", width=width, height=height, follows=follows)
+            shanks, follows = len(view.link.probe.shanks), tuple(view.link.contacts)
+            units = any(panel.track.is_group for panel in view.panels)
+            return probe_shape(shanks, follows, view.orientation, units)
         if view not in self.panels or view.state is not None:
             return Shape("picture")
         if view.track.kind == "intervals":
@@ -577,12 +578,13 @@ class Viewer:
         """Color an input wherever it is drawn. With only a name, viz decides again.
 
         `color` is one color, or a dict that changes only what it names. Its keys are columns,
-        units, body parts or the labels of intervals, or with `by` the labels of that field. The
-        value None takes a color back.
+        units, contacts, body parts or the labels of intervals, or with `by` the labels of that
+        field. The value None takes a color back.
 
         `by` is what the colors follow: a metadata field, "each" row, the "value" of a trace or,
-        along a path, "time" or another trace. `cmap` is any color map of the cmap package or
-        your own list of colors, and `limits` are the (low, high) values at its ends.
+        along a path, "time" or another trace. The contacts of a probe take the colors of the
+        "rows" that it shows. `cmap` is any color map of the cmap package or your own list of
+        colors, and `limits` are the (low, high) values at its ends.
 
         An image, a path and traces keep separate choices.
         """
@@ -595,7 +597,7 @@ class Viewer:
         if view.look == "points":
             return (EACH,)
         if view in self.probe_views:
-            return (ROWS,) if view.host else ()
+            return (ROWS,) if view.shown else ()
         track = view.track
         if view.look == "path":
             traces = [p for p in self.panels if p.track.kind == "trace"]
@@ -943,6 +945,7 @@ class Viewer:
     def set_columns(self, name, columns=None):
         """Show these columns of a TsdFrame or units of a TsGroup. None brings all back.
 
+        An empty list hides them all, and the view stays in its place without reading anything.
         The first one is on top, unless the rows are sorted. The view stops following the
         contacts of its probe until the next `select_contacts`.
         """
@@ -994,6 +997,32 @@ class Viewer:
         names = set(link.contacts) if targets is None else set(map(str, targets))
         self._select_probe(link, selected, step, names)
 
+    def set_probe(self, probe, shows=None):
+        """Choose the input whose rows a probe shows, by its name. None leaves it to viz.
+
+        A contact is bright where this input has a row on show, faint where that is left out
+        and dim where there is none. For units, bars beside the shanks count them at each depth.
+        The contacts have the colors of these rows unless `set_color` gives them others.
+        `probe` is the object that viz.show got, or its name.
+        """
+        view = self.views[self._linked(probe).probe.name]
+        if shows is not None and str(shows) not in view.inputs:
+            raise ValueError(f"{view.name} can show {', '.join(map(repr, view.inputs))}")
+        view.chosen_input = None if shows is None else str(shows)
+        self._present()
+
+    def set_orientation(self, probe, orientation="auto"):
+        """Keep a probe "upright" or "sideways", wherever it is and whatever room it has.
+
+        With "auto" the depth goes along the longer side of its view, so that it stands beside
+        the plots and lies above or below them. `probe` is the object that viz.show got, or its
+        name.
+        """
+        if orientation not in ORIENTATIONS:
+            raise ValueError(f"The orientation is one of {', '.join(map(repr, ORIENTATIONS))}")
+        self.views[self._linked(probe).probe.name].orientation = orientation
+        self._relayout()
+
     def _select_probe(self, link, selected, step, targets):
         link.select(selected, step, targets)
         for name in targets:
@@ -1035,7 +1064,11 @@ class Viewer:
         dest = self._panel(name, spatial=True)
         if not dest.track.is_frame:
             raise TypeError(f"{dest.name} needs to be a TsdFrame")
-        return dest, dest.columns if columns is None else dest.track.column_indices(columns)
+        if columns is None:
+            return dest, dest.columns
+        if not (indices := dest.track.column_indices(columns)):
+            raise ValueError("Choose at least one column, or hide all with set_columns")
+        return dest, indices
 
     def _set_cells(self, layer_type, dest, indices, statistic):
         if type(dest.primary) is layer_type and dest.primary.statistic == statistic:

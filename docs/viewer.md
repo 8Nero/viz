@@ -235,7 +235,8 @@ Rest the pointer on the line below the name for the time that the data covers. E
 | A number | Drag it sideways, Cmd-click (Ctrl-click elsewhere) to type it, or double-click for automatic. |
 | Two handles | The ends of a color map under **Range**, or the shortest and longest interval under **Length**. Double-click for automatic. |
 | A small square | The color of a row, label, layer or body part. Click to change it. The square of an interval changes its whole label. If all rows have the same color, point at a row to see its square. |
-| An eye | Hides a row, label or layer. Alt-click shows only this row or label, and a second Alt-click brings all back. |
+| An eye | Hides a row, label or layer. Alt-click shows only this row or label, and a second Alt-click brings all back. Shift-click on the eye of a channel or unit does the same to all rows since the last eye that you clicked. |
+| The eyes above the table | **Hide all** leaves an empty plot, to pick a few of many channels. **Show all** brings them back. |
 
 **On top** lists the [layers](#layers) over a plot, and **Add** offers the other inputs that fit there.
 
@@ -251,6 +252,7 @@ Rest the pointer on the line below the name for the time that the data covers. E
 viewer.inspect("units")  # without a name it closes
 viewer.show_fields("units", "depth", "region", "waveform")
 viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the table
+viewer.set_columns("units", [])  # none of them. Without a list all are back
 ```
 
 ### Find
@@ -387,10 +389,12 @@ Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `
 
 - **Drag a box** to keep its contacts in every view that follows. **Esc** cancels the box. An empty one or a double-click brings all contacts back.
 - **Click the number at the tip of a shank** to keep only that shank. Shift-click adds or drops it. A second click brings all back.
-- **Click a contact** to select it and its row in the other views, or the first of several units on it. Selecting a channel or a unit marks its contact in turn. Hovering highlights the contact and all of its rows without a click. The selection is dropped once its contact or row is left out.
-- **On its side.** The depth goes along the longer side of the view. Drag the name of the probe to the top or bottom edge of the window, or pass a layout such as `["Probe A", "LFP", "Units"]`, and the probe lies in a [low row](images/probe-on-its-side.png) with its tips at the left.
-- **Colors.** The rows of the first probe are blue, those of the second one ochre, then teal and purple. Colored by **shank** they have shades of that color, from the first shank to the last. A contact has the color of its row in the first view that follows, or of its depth if none does. Bright contacts have rows on show. Faint ones are left out, or skipped by **Every**. **Color** in the inspector, or `viewer.set_color("Probe A", by="y_um")`, chooses something else.
-- **Every** in the inspector shows every nth depth row from the lowest selected row on each shank. The contacts in between turn faint as long as a frame follows the probe. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.
+- **Click a contact** to select it and its row in the other views, or the first of several units on it. Selecting a channel or a unit marks its contact in turn. Hovering highlights the contact and all of its rows without a click, and the name line tells them. The selection is dropped once its contact or row is left out.
+- **On its side.** By itself the depth goes along the longer side of the view. Drag the name of the probe to the top or bottom edge of the window, or pass a layout such as `["Probe A", "LFP", "Units"]`, and the probe lies in a [low row](images/probe-on-its-side.png) with its tips at the left. **Orientation** in the inspector, or `viewer.set_orientation("Probe A", "upright")`, keeps it **upright** or **sideways** wherever it is.
+- **LFP or units.** The probe shows one input at a time, with its name beside that of the probe. A bright contact has a row on show there. A faint one is left out or skipped by **Every**. A dim one has no row in this input, such as a contact without a unit. Click the name of the input to choose another, or use **Shows** in the inspector or `viewer.set_probe("Probe A", shows="Units")`. Until you do, it is the first view that follows, and an image only without any other.
+- **Density of units.** While the probe shows units, bars beside each shank tell how many lie at each depth. Every unit on show is one piece in its own color, so a bar also tells which labels meet there.
+- **Colors.** The rows of the first probe are blue, those of the second one ochre, then teal and purple. Colored by **shank** they have shades of that color, from the first shank to the last. A contact has the color of its row in the input on show, or gray without one. Of several units the first one on show gives the color. **Color** or `viewer.set_color("Probe A", by="y_um")` follows a position instead and changes nothing else. A probe that shows no input has the colors of the depth.
+- **Every** in the inspector shows every nth depth row from the lowest selected row on each shank. The contacts in between turn faint as long as the probe shows a frame. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.
 - **Views that follow it** lists the linked views. Turn one off to keep its current rows. Hiding a channel by hand turns it off too, while the units go on following.
 - A view without any rows left stays in place and stops its data reads. Paths keep their X and Y columns.
 
@@ -421,7 +425,7 @@ viewer.set_color("units")                                  # viz decides again
 | `Ts` | One color | |
 | `IntervalSet` | Its label, else one color | `"length"` or a metadata field |
 | Pose of a video | `"each"` | |
-| Probe | The colors of its rows, else `"y_um"` | `"shank"`, `"x_um"` or `"y_um"` |
+| Probe | The `"rows"` of the input that it [shows](#shared-probes), else `"y_um"` | `"rows"`, `"shank"`, `"x_um"` or `"y_um"` |
 
 - Without `cmap`, the values decide: separate colors for labels, coolwarm for values around zero, inferno for probabilities, viridis for other numbers and a cyclic map for angles. An input with the unit `rad` or `deg` is an angle. So is a metadata field whose name says so, such as `preferred_direction` or `phase_deg`. The colors of an angle span one turn unless you pass `limits`.
 - `cmap` takes a name such as `"viridis"`, `"viridis_r"` or `"colorbrewer:set2"`, a list of colors or a `cmap.Colormap`. `"viz"` holds the label colors of the theme, and `"probe1"` to `"probe4"` the shades for the shanks of a [probe](#shared-probes).

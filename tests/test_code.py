@@ -285,13 +285,29 @@ def test_lines_on_top_keep_their_colors_in_the_code():
         assert colors == twins and len(set(colors.values())) == 4
 
 
-def test_no_call_hides_every_row():
+def test_the_code_also_hides_every_row():
     given, links = session(), probes()
     with open_viewer(given, probes=links) as v:
         v.select_contacts("probe", [70])  # without a unit on it
         v.select_contacts("probe", [70], targets=[ODD])
-        assert "# No call hides every row of units" in v.code()
-        run(v.code(), v, given)
+        code = v.code()
+        assert 'viewer.set_columns("units", [])' in code
+        v.set_columns("units")
+        run(code, v, given)
+        assert v.views["units"].columns == ()
+
+
+def test_the_input_that_a_probe_shows_is_in_the_code():
+    given, links = session(), probes()
+    with open_viewer(given, probes=links) as v:
+        v.set_probe("probe", shows="units")
+        v.set_color("probe", {70: "red"})
+        code, table = v.code(), v.views["probe"].paint.table
+        assert 'viewer.set_probe("probe", shows="units")' in code
+        v.set_color("probe")
+        v.set_probe("probe")
+        run(code, v, given)
+        np.testing.assert_array_equal(v.views["probe"].paint.table, table)
 
 
 def test_a_layout_finds_names_with_spaces_around_them():

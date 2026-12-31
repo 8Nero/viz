@@ -11,12 +11,13 @@ from imgui_bundle import imgui
 # imgui-bundle must select GLFW before fastplotlib on macOS.
 from fastplotlib.ui import ImguiWindow
 
-from ..style.coloring import ONE, ROWS, VALUE, full_turn
+from ..style.coloring import ONE, VALUE, full_turn
 from ..style.colormaps import color_name
 from ..style.scales import between, bounded, counted, grouped, number, visible_time, within
 from ..style.theme import u32
 from ..style.widgets import HEIGHT, NAME, fit, text_width
 from ..views.layers import SHAPES, HeatmapLayer
+from ..views.probe_view import ORIENTATIONS
 from .facts import Facts
 from .pickers import Item, search, used_colors
 
@@ -371,17 +372,22 @@ class Inspector(ImguiWindow):
         by = view.follows(view.look, rule)
         x, y, width = self._row("Color")
         button = width
+        # The contacts of a probe have their colors from the view of the input that they show.
+        host = view.host if view in self.viewer.probe_views else None
         if len(sources) > 1:
-            button = 57
+            button = 57 if host is None or host.look == "rows" else -5
             opened = pickers.opened("sources", view.name)
             # The labels are named on a line of their own.
             labels = view in self.viewer.panels and view.track.groups and rule.by is None
             text = "As labels" if labels else sources[by]
-            if w.field(text, "source", x, y, width - 62, opened=opened):
-                pickers.open_sources(view, (x, y - HEIGHT / 2, width - 62, HEIGHT))
-            x += width - 57
-        if by == ROWS:  # which have their colors from the view that they are in
-            view, rule = view.host, view.host.chosen
+            room = width - button - 5
+            if w.field(text, "source", x, y, room, opened=opened):
+                pickers.open_sources(view, (x, y - HEIGHT / 2, room, HEIGHT))
+            x += room + 5
+        if button < 0:
+            return  # an image has other colors than its rows
+        if host is not None:
+            view, rule = host, host.chosen
             by = view.follows(view.look, rule)
         single = by == ONE
         clicked, hot = w.target("Color", "color", x, y, button)
@@ -939,7 +945,17 @@ class Inspector(ImguiWindow):
             self.open(probe)
 
     def _contacts(self, view):
-        self._groups(view, [self._kept], [self._color], [self._followers])
+        self._groups(view, [self._input, self._kept], [self._color, self._turned], [self._followers])
+
+    def _input(self, view):
+        """The input whose rows a probe shows."""
+        if len(view.inputs) < 2:
+            return
+        x, y, width = self._row("Shows")
+        text = view.shown.name if view.shown else "None"
+        opened = self.ui.pickers.opened("inputs", view.name)
+        if self.w.field(text, "input", x, y, width, opened=opened):
+            self.ui.pickers.open_inputs(view, (x, y - HEIGHT / 2, width, HEIGHT))
 
     def _kept(self, view):
         """Which contacts of a probe are kept."""
@@ -963,6 +979,15 @@ class Inspector(ImguiWindow):
             chosen = w.choice("every", tuple(map(str, STEPS)), now, x, y, width)
             if chosen is not None:
                 viewer._select_probe(link, link.selected, STEPS[chosen], link.targets)
+
+    def _turned(self, view):
+        """Whether a probe stands or lies, or does what suits its place."""
+        x, y, width = self._row("Orientation")
+        now = ORIENTATIONS.index(view.orientation)
+        names = [name.capitalize() for name in ORIENTATIONS]
+        chosen = self.w.choice("orientation", names, now, x, y, width)
+        if chosen is not None:
+            self.viewer.set_orientation(view.link.probe, ORIENTATIONS[chosen])
 
     def _followers(self, view):
         """The views whose rows go along with the contacts of a probe."""

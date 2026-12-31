@@ -570,6 +570,17 @@ class Pickers:
             foot=partial(self._source_foot, view),
         )
 
+    def open_inputs(self, probe, rect):
+        """Choose the input that a probe shows. It stays, also once it no longer follows."""
+
+        def items():
+            now, choose = probe.chosen_input, self.viewer.set_probe
+            yield Item("Auto", partial(choose, probe.name), now is None, "first that follows")
+            for name, view in probe.inputs.items():
+                yield Item(name, partial(choose, probe.name, name), name == now, view.type_name)
+
+        self.list(("inputs", probe.name), probe, rect, lambda text: search([*items()], text))
+
     def _source_foot(self, view, x, y, width):
         """The way back from every choice of colors, including those of single rows."""
         automatic = view.chosen == AUTOMATIC

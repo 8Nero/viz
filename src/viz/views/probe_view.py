@@ -1,4 +1,4 @@
-"""A probe as a view: its contacts in depth, shanks side by side, in the colors of their rows."""
+"""A probe as a view: its contacts in depth, shanks side by side, with the rows of one input."""
 
 import math
 from collections import namedtuple
@@ -15,9 +15,12 @@ from ..style.widgets import FONT_SIZE, fit, text_width
 from .base import Hover, View
 from .legends import TOOLS_WIDTH
 
+ORIENTATIONS = "auto", "upright", "sideways"
 DEPTH = "y_um"  # what the colors follow without rows to take them from
 LARGEST = 12  # pixels of a contact where there is room
-SHARES = 0.2, 0.95  # opacity of a contact that is off and of one with rows on show
+# Opacity of a contact that is left out, of one without a row in the input, and of one with it.
+SHARES = 0.2, 0.5, 0.95
+NONE = "none"  # of the rows on a contact that an input has nothing for
 COLUMN = 3  # µm across within which contacts at different depths lie in one column
 # Pixels that a shank goes on above its highest contact, below its lowest one, and to its tip.
 TOP, SHOULDER, TIP = 12, 10, 26
@@ -26,12 +29,19 @@ SIDE, BELOW = 42, 24
 
 # On the canvas: the middles of the contacts, their size, the middle and half the width of each
 # shank, also of those without contacts, how far their numbers go on from the tip, where the
-# highest and the lowest contact are, the pixels per µm, and whether the probe lies on its side.
-Places = namedtuple("Places", "x y wide high shanks half named highest lowest scale lies")
+# highest and the lowest contact are, the pixels per µm, whether the probe lies on its side, and
+# whether there is room for a second line below the name, and the pixels between two shanks.
+Places = namedtuple(
+    "Places", "x y wide high shanks half named highest lowest scale lies two free"
+)
 
 
 class ProbeView(View):
-    """The contacts of one probe. They have no time, but the rows of other views follow them."""
+    """The contacts of one probe. They have no time, but the rows of other views follow them.
+
+    A contact is a place, and each linked input has none, one or several rows there. The probe
+    shows one input at a time: its colors, and which of its rows are on show.
+    """
 
     look = "contacts"
     noun = "contact"
@@ -42,6 +52,8 @@ class ProbeView(View):
     def __init__(self, subplot, link, panels, colors):
         self.link = link
         self.panels = panels  # those with rows on this probe, in the order of the inputs
+        self.orientation = "auto"  # one of `ORIENTATIONS`
+        self.chosen_input = None  # the name of the one to show, None leaves it to viz
         self.trial = None  # which contacts a box that is still being drawn would keep
         self._last = None  # the places of the last draw and the rectangle that they are for
         self._measure()
@@ -52,18 +64,20 @@ class ProbeView(View):
             Field(DEPTH, y, "µm"),
         )
         self.color_fields = {field.name: field for field in geometry}
-        units = {p.name: Field(p.name, self._units(p)) for p in panels if p.track.is_group}
-        self.fields = units | self.color_fields
+        # The inputs that the contacts can show. Their positions keep their own names.
+        self.inputs = {p.name: p for p in panels if p.name not in self.color_fields}
+        rows = {name: Field(name, self._rows(p)) for name, p in self.inputs.items()}
+        self.fields = rows | self.color_fields
         self.live_fields = ()
         super().__init__(subplot, probe.name, "Probe", colors)
         subplot.controller.enabled = False
 
-    def _units(self, panel):
-        """The units of a group at each contact, in words."""
+    def _rows(self, panel):
+        """The channel or the units at each contact, in words."""
         names = [[] for _ in range(self.count)]
         for i, site in enumerate(self.link.contacts[panel.name]):
             names[site].append(panel.row_name(i))
-        return [", ".join(some) or "none" for some in names]
+        return [", ".join(some) or NONE for some in names]
 
     def _measure(self):
         """The column of each contact, and the least step in depth of rows and in a column."""
@@ -104,6 +118,13 @@ class ProbeView(View):
         if not np.isfinite(self._step):
             self._step = self._row if np.isfinite(self._row) else 1.0
 
+    def rows_at(self, i):
+        """The inputs with rows on a contact and their names, first the input on show."""
+        shown = self.shown
+        for name in sorted(self.inputs, key=lambda name: self.inputs[name] is not shown):
+            if (text := self.fields[name].text(i)) != NONE:
+                yield name, text
+
     # What the inspector, the keys and the name line ask of every view.
 
     @property
@@ -114,7 +135,7 @@ class ProbeView(View):
         return str(self.link.probe.contact_ids[i])
 
     def shows(self, i):
-        return bool(self.link.lit[i])
+        return bool(self.lit_by()[i])
 
     @property
     def told(self):
@@ -123,7 +144,7 @@ class ProbeView(View):
 
     @property
     def shown_count(self):
-        return int(self.link.lit.sum())
+        return int(self.lit_by().sum())
 
     @property
     def order(self):
@@ -131,7 +152,7 @@ class ProbeView(View):
         x, y = self.link.xy.T
         shank = self.color_fields["shank"].codes
         order = np.lexsort((x, -y, shank))
-        return order[self.link.lit[order]]
+        return order[self.lit_by()[order]]
 
     def _usual_fields(self):
         return [*self.color_fields, *(k for k in self.fields if k not in self.color_fields)]
@@ -139,39 +160,91 @@ class ProbeView(View):
     def readers(self):
         return {}
 
-    # Colors.
+    # The input on show, and the colors.
 
     @property
-    def host(self):
-        """The first view that follows and has colored rows, unlike an image or a path."""
-        following = (p for p in self.panels if p.name in self.link.targets)
-        return next((p for p in following if not (p.heatmap or p.state)), None)
+    def shown(self):
+        """The view of the input whose rows the contacts show, whatever their colors follow.
+
+        By itself it is the first one that follows, but an image only without any other. A path
+        has no rows.
+        """
+        if self.chosen_input is not None:
+            return self.inputs[self.chosen_input]
+        following = [
+            p for p in self.inputs.values() if p.name in self.link.targets and not p.state
+        ]
+        return min(following, key=lambda p: bool(p.heatmap), default=None)
 
     def follows(self, look, rule=None):
         by = (rule or self.rule(look)).by
         if by in (None, ROWS):
-            return ROWS if self.host else DEPTH
+            return ROWS if self.shown else DEPTH
         return by
+
+    @property
+    def host(self):
+        """The view whose colors the contacts have, or None if they follow something else."""
+        return self.shown if self.follows(self.look) == ROWS else None
+
+    def lit_by(self, selected=None):
+        """The contacts to draw bright, now or after a box that would keep `selected`.
+
+        They are those with rows on show in the input that the probe shows. A kept contact without any row is
+        bright too, or nobody could see what a box keeps.
+        """
+        link = self.link
+        selected = link.selected if selected is None else selected
+        view = self.shown
+        if view is None or view.name in link.targets:
+            return link.sample(selected) if view and view.name in link.frames else selected
+        sites, lit = link.contacts[view.name], selected.copy()
+        lit[sites] = False
+        lit[sites[self._on_show(view)]] = True
+        return lit
+
+    @property
+    def _bare(self):
+        """The contacts without any row in the input on show, nor a color of their own."""
+        bare = np.zeros(self.count, dtype=bool)
+        if self.shown is not None:
+            bare[:] = True
+            bare[self.link.contacts[self.shown.name]] = False
+            bare[[i for owner, i in self.rule(self.look).own if owner is None]] = False
+        return bare
+
+    @staticmethod
+    def _on_show(view):
+        """Which rows of a view are on show, by source position."""
+        on = np.ones(view.count, dtype=bool)
+        if view.columns is not None:
+            on[:] = False
+            on[list(view.columns)] = True
+        return on
 
     @property
     def paint(self):
         return self.contact_paint(self.rule(self.look))
 
     def contact_paint(self, rule):
-        """The color of each contact. One without a row to take it from is grey."""
+        """The color of each contact. One where the input has no row is grey."""
         by, colors = self.follows(self.look, rule), self.colors
-        if by != ROWS:
+        host = self.shown if by == ROWS else None
+        if host is None:
             field = self.color_fields.get(by)
             base = colors.probes[(self.link.number - 1) % 4]
             return Paint(rule, by, self.count, base, colors, field)
-        paint = copy(self.host.primary.paint)
+        # An image has no color for each row, but the same rows have one as traces.
+        lines = host.look == "rows"
+        paint = copy(host.primary.paint if lines else host.row_paint(host.probe_color, colors))
         table = np.repeat(rgba([colors.contact]), self.count, axis=0)
-        # The first of several units on a contact gives it its color.
-        table[self.link.contacts[self.host.name][::-1]] = paint.table[::-1]
+        # The first of several units on a contact gives it its color, those on show before others.
+        rows = np.lexsort((-np.arange(host.count), self._on_show(host)))  # the last one wins
+        table[self.link.contacts[host.name][rows]] = paint.table[rows]
         own = {i: color for (owner, i), color in rule.own.items() if owner is None}
         for i, color in own.items():
             table[i] = rgba([color])
-        paint.by, paint.count, paint.table = ROWS, self.count, table
+        paint.by, paint.count, paint.table = by, self.count, table
         paint.color = None if own else paint.color
         return paint
 
@@ -181,10 +254,11 @@ class ProbeView(View):
         return None, int(self.link.indices([key])[0])
 
     def check_colors(self, look, rule, limits):
-        if self.follows(look, rule) == ROWS and (ROWS in rule.maps or limits is not None):
+        by = self.follows(look, rule)
+        if by == ROWS and (by in rule.maps or limits is not None):
             raise ValueError(
-                f"The contacts of {self.name} have the colors of their rows. Pass by={DEPTH!r} "
-                "or another field as well"
+                f"The contacts of {self.name} have the colors of their rows in "
+                f"{self.shown.name}. Color that one, or pass by={DEPTH!r} or another field as well"
             )
         check_paint(self.contact_paint(rule), rule, limits)
 
@@ -197,12 +271,14 @@ class ProbeView(View):
     def places(self):
         dot = 1 / self.subplot.get_figure().canvas.get_pixel_ratio()
         needs = *self.subplot.viewport.rect, dot
-        if self._last is None or self._last[0] != needs:
-            self._last = needs, self._place(*needs)
+        key = needs, self.orientation
+        if self._last is None or self._last[0] != key:
+            self._last = key, self._place(*needs)
         return self._last[1]
 
     def _place(self, left, top, width, height, dot):
-        """The depth goes along the longer side. A probe that lies has its tip on the left.
+        """The depth goes along the longer side, unless the orientation is set. A probe that
+        lies has its tip on the left.
 
         All is worked out for one that stands, and turned at the end. Rows lie on whole pixels
         of the screen, or uneven gaps would look like data.
@@ -214,10 +290,13 @@ class ProbeView(View):
         left, top = float(snap(left)), float(snap(top))
         y, probe = self.link.xy[:, 1], self.link.probe
         count, lies = len(probe.shanks), width > height
+        if self.orientation != "auto":
+            lies = self.orientation == "sideways"
         # A name line that has no room for the longest contact goes on below the name.
         longest = max((f"{self.row_name(i)}{y[i]:g} µm" for i in range(self.count)), key=len)
         # The line is larger than most words, and its names are bold.
         beside = 1.15 * text_width(self.name + longest) + 44 <= width - TOOLS_WIDTH
+        beside &= lies or len(self.inputs) < 2  # the rows of several inputs need a line
         head = 32 if beside else 48
         named = 28
         # Along the depth, `before` and `after` stay free at the ends of `length`. Across it,
@@ -265,7 +344,8 @@ class ProbeView(View):
         else:
             size, middles = (wide, tall), (left + across, top + down)
             shanks, highest, lowest = left + shanks, top + before, top + lowest
-        return Places(*middles, *size, shanks, half, named, highest, lowest, scale, lies)
+        ends, free = (highest, lowest), pitch - 2 * half
+        return Places(*middles, *size, shanks, half, named, *ends, scale, lies, not beside, free)
 
     def hover_at(self, x, y):
         """The contact at a place on the canvas, or the nearest one beside its edge."""
@@ -314,8 +394,8 @@ class ProbeView(View):
             draw.add_convex_poly_filled(outline, u32(colors.raised))
             draw.add_polyline(outline, u32(colors.rail), 1.0, imgui.ImDrawFlags_.closed)
         # Contacts that the step skips are off, just as those that are left out.
-        lit = self.link.lit if self.trial is None else self.link.lit_by(self.trial)
-        lit = lit.astype(int)
+        lit = self.lit_by(self.trial).astype(int)
+        lit *= np.where(self._bare, 1, 2)
         share = np.array(SHARES, np.float32)[lit][:, None]
         inks = pack(share * self.paint.table + (1 - share) * rgba([colors.raised]))
         half = np.array([at.wide, at.high]) / 2
@@ -326,12 +406,55 @@ class ProbeView(View):
         # Where they are so dense that they overlap, the lit ones stay in view.
         for i in np.argsort(lit, kind="stable").tolist():
             draw.add_rect_filled(lows[i], highs[i], inks[i], rounding)
+        for low, high, color in self.bars():
+            draw.add_rect_filled(low, high, color)
         self._scale(draw, at)
         if len(at.shanks) > 1:
             self._numbers(draw, at, hover)
         draw.pop_clip_rect()
         if self.picked is not None:
             self.ring(self.picked, filled=True)
+
+    def bars(self):
+        """How many units lie at each depth of a shank: a piece for each, in its color.
+
+        They are the units on show of the group that the contacts show. The bars begin at the
+        side of the shank that has no depth scale, and all have one scale of their own.
+        """
+        view, at = self.shown, self.places
+        room = min(20, at.free - 5)
+        if view is None or not view.track.is_group or room < 3:
+            return []
+        rows = np.flatnonzero(self._on_show(view))
+        if not len(rows):
+            return []
+        sites, table = self.link.contacts[view.name][rows], view.primary.paint.table[rows]
+        depth, thick = (at.x, at.wide) if at.lies else (at.y, at.high)
+        depth, pitch = depth[sites], self._row * at.scale
+        if pitch < 3:  # rows that are too close for a bar of their own share one
+            depth, thick = (np.floor(depth / 3) + 0.5) * 3, 2
+        else:
+            thick = min(thick, max(2, pitch - 1))
+        shank = self.color_fields["shank"].codes[sites]
+        # Units of one color lie together in a bar.
+        order = np.lexsort((*table.T, depth, shank))
+        shank, depth, inks = shank[order], depth[order], pack(table[order])
+        new = np.r_[True, (np.diff(shank) != 0) | (np.diff(depth) > 0.01)]
+        starts = np.flatnonzero(new)
+        place = np.arange(len(order)) - starts[np.cumsum(new) - 1]
+        piece = min(5, room / (place.max() + 1))
+        gap = 1 if piece >= 3 else 0  # so that few can be counted
+        pieces = []
+        for k, y, i, ink in zip(shank.tolist(), depth.tolist(), place.tolist(), inks):
+            away = at.half + 3 + i * piece
+            y0, y1 = y - thick / 2, y + thick / 2
+            if at.lies:
+                x = float(at.shanks[k]) - away
+                pieces.append(((y0, x - piece + gap), (y1, x), ink))
+            else:
+                x = float(at.shanks[k]) + away
+                pieces.append(((x, y0), (x + piece - gap, y1), ink))
+        return pieces
 
     def _scale(self, draw, at):
         """The depth in µm, beside the first shank or below the last one."""

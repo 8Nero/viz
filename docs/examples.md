@@ -38,6 +38,7 @@ The first four make their own data. The others open published recordings, which 
 
 - Point at the left contact on shank 0 at 240 µm to light its trace and unit.
 - Drag a box on the probe to keep other contacts, and double-click to bring all back.
+- Click **LFP** beside the name of the probe and take **Units** to see which contacts have one.
 - Click the name **Probe A** and choose **Every → 4** to double the traces while keeping all 64 units.
 
 ## A flight in 3D

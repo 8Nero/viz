@@ -10,8 +10,8 @@ import numpy as np
 from .colormaps import EVEN, HAIR, automatic, colormap, spread
 from .theme import rgba
 
-# What colors can follow besides a metadata field or, along a path, another trace. Those of
-# contacts can follow the rows on them.
+# What colors can follow besides a metadata field. Along a path that can also be another trace,
+# and on a probe the rows of the input that it shows.
 ONE, EACH, VALUE, TIME, ROWS = "one color", "each", "value", "time", "rows"
 CYCLES = 1.0, math.tau, 360.0  # full turns as shares, in radians and in degrees
 

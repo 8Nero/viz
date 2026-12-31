@@ -316,9 +316,13 @@ def gestures(viewer):
             yield "Alt + scroll", "Size what is drawn. With Shift its width"
         if panels:
             yield "Shift + drag", "Measure a time"
+        if any(p.has_rows and p.count > 1 for p in panels):
+            yield "An eye in the inspector", "Hide a row. Shift for a range, Alt for all others"
         if any(probe.visible for probe in viewer.probe_views):
             yield "Drag on a probe", "Keep the contacts in the box in every view"
             yield "Shank number", "Click to keep that shank. Shift adds or drops it"
+        if any(probe.visible and len(probe.inputs) > 1 for probe in viewer.probe_views):
+            yield "Input beside a probe's name", "Click to show the rows of another"
     if count:
         yield "Double-click", "Frame an interval, or reset any other view"
         yield "Click a name", "Open the inspector. Right-click for more"
