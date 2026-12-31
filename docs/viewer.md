@@ -158,13 +158,13 @@ Each input has a view with its name at the top left. The strong line through the
 | Click | Move the cursor there and select what is under the pointer: a channel, unit, area, event, interval, contact or body part. The other rows step back. A click on nothing lets go. |
 | Drag | Move the window. The cursor stays at its time, even out of view. Over a video or a path this moves the picture, and a [path in 3D](#a-path-in-3d) turns. |
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
-| Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
+| Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. Drag either end to adjust it, from any time plot. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
 | Alt + scroll | Change the amplitude of traces, the range of image colors or the height of ticks. With Shift it is the width of lines or ticks. |
 | Double-click | Frame an interval in its own row, or reset any other view: the range of traces or colors, the height of ticks, or the zoom of a video or a path. A probe brings all contacts back. Limits, a lock and a gain that you set go as well. The time stays, as all plots share it. |
 | Click a name | Open or close the [inspector](#the-inspector), which has every setting of that view. |
 | Click the name of an axis | Look along it in a [path in 3D](#a-path-in-3d). Click it again to turn back. |
 | Drag a name | [Move the view](#arrange-the-views), or put a trace on top of another view. |
-| Right-click | A name offers **Inspect**, **Fit to the data**, **Fill the window**, **Hide** and [**Copy as Python**](#copy-as-python). An interval offers **Fit interval** and **Copy as Python**. |
+| Right-click | A name offers **Inspect**, **Fit to the data**, **Fill the window**, **Hide** and [**Copy as Python**](#copy-as-python). An interval offers **Fit interval** and **Copy as Python**. The measured time offers **Fit** and **Copy as Python**, also where it lies over an interval. |
 | Drag a border | Resize the views on both sides. |
 | Corner tools | Fill the window with the view under the pointer, or close it with **×**. A narrow view has only the **×**. |
 
@@ -207,7 +207,7 @@ Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever
 
 **← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in the bar. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright until **Esc**, and its timestamps take the bar. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
 
-**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
+**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval or measured time, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
 
 ### Playback
 

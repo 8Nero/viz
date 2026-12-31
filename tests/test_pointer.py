@@ -5,7 +5,7 @@ from time import perf_counter
 import numpy as np
 import pynapple as nap
 import pytest
-from imgui_bundle import imgui  # noqa: F401, before pygfx, see AGENTS.md
+from imgui_bundle import imgui  # before pygfx, see AGENTS.md
 from pygfx import WgpuRenderer
 
 import viz
@@ -15,14 +15,17 @@ from tests._offscreen import (
     drag,
     draw,
     flick,
+    menu,
     open_viewer,
     overlaid,
     place,
     plates,
     point,
     pull_to,
+    refresh,
     release,
     rgb,
+    right_click,
     send,
     strike,
     sweep,
@@ -177,6 +180,77 @@ def test_shift_and_a_drag_measure_a_time_that_esc_lets_go(maze):
     pull_to(v, x1 + 50, y)
     release(v, x1 + 50, y)
     assert v.range is None and v.center == pytest.approx(1, abs=v._window.pixel)
+
+
+def test_the_ends_of_a_measured_time_are_dragged_from_any_time_plot(maze):
+    v = maze
+    pixel, window = v._window.pixel, v._window
+    v.range = 2, 6
+
+    def end(name, t, pixels=0):
+        return beside(v, name, t, pixels)
+
+    # From a few pixels beside it, the end moves as far as the pointer. The other one stays.
+    (x, y), (to, _) = end("licks", 6, 4), end("licks", 8, 4)
+    drag(v, y, x, to)
+    assert v.range == (2, pytest.approx(8, abs=pixel))
+    # Beyond the other end they change places.
+    (x, y), (to, _) = end("speed", 2), end("speed", 9)
+    drag(v, y, x, to)
+    assert v.range == pytest.approx((8, 9), abs=pixel)
+    assert v._window == window
+
+    # Esc brings back what was there before.
+    (x, y), (to, _) = end("speed", 9), end("speed", 4)
+    before = v.range
+    sweep(v, (x, y), (to, y))
+    assert v.range == pytest.approx((4, 8), abs=pixel)
+    strike(v, "Escape")
+    release(v, to, y)
+    assert v.range == before and v._window == window
+
+    # Shift measures anew, and any other place moves the window.
+    (x, y), (to, _) = end("speed", 9), end("speed", 5)
+    drag(v, y, x, to, held=("Shift",))
+    assert v.range == pytest.approx((5, 9), abs=pixel)
+    (x, y), (to, _) = end("speed", 7), end("speed", 8)
+    before = v.range
+    drag(v, y, x, to)
+    assert v.range == before and v.center == pytest.approx(4, abs=pixel)
+
+
+def test_the_pointer_tells_that_an_end_of_the_measured_time_can_be_dragged(maze, monkeypatch):
+    v, shapes = maze, []
+    monkeypatch.setattr(imgui, "set_mouse_cursor", shapes.append)
+
+    def told_at(t, pixels=0):
+        point(v, *beside(v, "speed", t, pixels))
+        shapes.clear()
+        v.figure.canvas.draw()
+        return imgui.MouseCursor_.resize_ew in shapes
+
+    assert not told_at(6)
+    v.range = 2, 6
+    assert told_at(6) and told_at(2, -5) and not told_at(4) and not told_at(6, 9)
+    (x, y), (to, _) = place(v, "speed", 6), place(v, "speed", 7)
+    drag(v, y, x, to)
+    assert told_at(7) and not told_at(4)
+
+
+def test_a_right_click_on_the_measured_time_fits_or_copies_it(maze, widgets):
+    v = maze
+    v.range = 6.5, 7.5
+    right_click(v, *place(v, "laps", 7))
+    refresh(v, widgets)
+    assert "Copy as Python" in widgets and "Fit interval" not in widgets
+    menu(v, widgets, "Fit")
+    assert v.center == 7 and v.span == pytest.approx(1.3) and v.range == (6.5, 7.5)
+    v.back()
+    assert (v.center, v.span) == (5, 10)
+    draw(v)
+    right_click(v, *place(v, "laps", 6.2))  # beside it lies the interval
+    refresh(v, widgets)
+    assert "Fit interval" in widgets
 
 
 def test_a_double_click_frames_an_interval_or_fits_a_trace_or_a_picture(maze):
