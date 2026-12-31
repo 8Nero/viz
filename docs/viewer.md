@@ -57,7 +57,7 @@ viewer = viz.show(session)
 - The options do what the calls of the viewer do, once, when the figure opens. `color`, `color_by`, `cmap` and `limits` are those of [`set_color`](#colors), where `color_by` is called `by`. Everything can be changed later, and **Auto** goes back to what viz chooses. Settings without an option here, such as [sizes](#sizes-and-shapes), have a call.
 - `units`, `probes` and `layout` of `viz.show` win over what an input brings.
 - An input can take the place of another, as in `viz.Image(session["LFP"])`. It keeps the unit and the probe, and no other setting.
-- To see one frame in two ways, give it two names: `{"path": viz.Path(xy, "x", "y"), "traces": xy}`. They share their reads.
+- To see one frame in two ways, give it two names: `{"path": viz.Path(xy, "x", "y"), "traces": xy}`. Views that draw a frame in the same way read it once. A path and traces each read their own part.
 - In a file, replace only what needs settings: `viz.show({**data, "units": viz.Raster(data["units"], color_by="region")})`.
 - A wrong option raises an error, and no window stays open.
 
@@ -67,7 +67,8 @@ viewer = viz.show(session)
 
 ```python
 session = viz.load_session("~/data/my_project", 23, 2)  # sub-023, ses-02
-session["units"] = viz.Raster(session["units"], color_by="region")
+list(session)            # ["camera-top", "probe-A_units"]
+session["probe-A_units"] = viz.Raster(session["probe-A_units"], color_by="region")
 viewer = viz.show(session)
 
 subject = viz.load_subject("~/data/my_project", 23)
@@ -82,7 +83,7 @@ viz                          # list the subjects
 viz 23                       # list the sessions of sub-023
 viz 23 2                     # open session 2
 viz 23 2 --window 280 300    # open on 280–300 s
-viz 23 2 --only units speed --project ~/data/my_project
+viz 23 2 --only probe-A_units --project ~/data/my_project
 ```
 
 Files are read from each folder directly inside of the session, in `rawdata` and in `derivatives`. If both have a file of the same name in the same folder, such as `behav`, that of `derivatives` counts. All times of a session are in seconds on one clock.
@@ -92,6 +93,7 @@ my_project/
 ├── rawdata/sub-023/ses-02_date-20261015/behav/
 │   └── sub-023_ses-02_camera-top.mp4
 └── derivatives/sub-023/
+    ├── ses-01_date-20261014/                                 with files like those of ses-02
     ├── ses-02_date-20261015/
     │   ├── behav/sub-023_ses-02_camera-top_data-times.npz    frame times, a Ts or Tsd
     │   ├── behav/sub-023_ses-02_camera-top_data-poses.npz    optional pose, a TsdFrame
@@ -206,7 +208,7 @@ Press **D** or click the arrow in the bar. Each input has a row with its own tim
 ![The session open below the plots, with one row for each of six inputs. The pointer reads an interval.](images/session.png)
 
 - **Highlight.** The bright row is that of the view that the keys act on.
-- **Point** at a row to read the nearest event or interval, the firing rate of a group or the sampling rate of a signal, beside the time below the rows. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. A drag moves the cursor.
+- **Point** at a row to read the nearest event or interval, the firing rate of a group or the sampling rate of a signal, beside the time below the rows. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. In an open row without one there, it lets go of what is selected in another input. A drag moves the cursor.
 - **Zoom.** Hold Cmd or Ctrl and scroll over the rows or the bar to see a part of the session around the pointer, and scroll sideways to move along. The window of the plots stays as it is. A thin line at the upper edge tells which part of the session is on show. You can zoom in until single timestamps stand apart, also far into the window. When the window leaves that part, the timeline brings it back into the middle. A part shorter than two windows follows the cursor instead. It holds still while you drag or if you look elsewhere during playback. Double-click or press **R** for the whole session.
 - **Eye.** Hide a view or bring it back. A click on the name of a hidden one shows it, too.
 - **Drag a name** to give the view a [place](#arrange-the-views).
@@ -243,7 +245,7 @@ Rest the pointer on the line below the name for the time that the data covers. E
 **Rows and fields.** The table has every row with as many metadata fields as there is room for. Rest the pointer on a column head for the range of all rows. Click a row to see what the table has no room for below it. Rest the pointer on a value for its whole text or all of its digits.
 
 - Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the count, such as **6 of 41**, to search and tick others. Fields that hold an array, such as a waveform, are drawn for the selected row.
-- **now** is the value at the cursor. For intervals and events viz adds their times and lengths.
+- **now** is the value at the cursor. For stacked areas, **in view** is the mean of all samples in the window. For intervals and events viz adds their times and lengths.
 - Click a column head, or a field of the selected row, to sort by it. A second click turns the order around, and a third brings back the original one. Channels and units in the plot follow.
 - Tables of more than 12 columns, units or body parts have a search field. It finds a row by its name, or by a text in one of the fields on show, such as `CA1` or `layer 5`. The eye beside it hides all other rows in the plot, and a second click brings them back.
 - Click a row to select it. An interval or event also moves the cursor to its start.
@@ -260,7 +262,7 @@ viewer.set_columns("units", [])  # none of them. Without a list all are back
 **/** opens one list over the plots. With nothing typed it has all keys, the actions without a key and what the pointer does. Type to search, then take a line with Enter or a click. **Esc** or a click beside the list closes it.
 
 - **A name** finds a view, also a hidden one, and opens it with its inspector.
-- **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. The list has 40 rows at most and tells how many more there are.
+- **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. Intervals that a label or a length hides are not searched, so bring those back in the inspector first. The list has 40 rows at most and tells how many more there are.
 - **A number** goes to that time in seconds. It also finds rows by their name, but no label such as `CA1`. After a word it finds a label with both, such as `layer 5`.
 - **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, the kept contacts of a probe, and the resets of the layout and of sizes, ranges and colors.
 
@@ -481,7 +483,7 @@ The first line of the inspector has every way to draw a `TsdFrame`, always in th
 | Up to 12 names that [add up to one](#probabilities) | **Areas** | **Traces**, **Image**, **Path** |
 | Others that add up to one: more names, or even steps of a number | **Image** | **Traces**, **Areas**, **Path** |
 
-**Areas** needs columns that add up to one, because only those fill the plot, and **Path** needs two columns with different names. Every look keeps its own settings. [frames.py](examples.md#every-kind-of-tsdframe) shows them all.
+**Areas** needs floats that add up to one, because only those fill the plot, and **Path** needs two columns with different names. Every look keeps its own settings. [frames.py](examples.md#every-kind-of-tsdframe) shows them all.
 
 ### Images
 
@@ -503,7 +505,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 
 ### Probabilities
 
-A `TsdFrame` whose columns add up to one at every time, such as the output of a decoder, opens in the form that suits it.
+A `TsdFrame` whose columns add up to one at every time, such as the output of a decoder, opens in the form that suits it. viz looks at a few parts of it and allows for rounding. It takes only floats for probabilities, so for whole numbers, such as a one for the present state, build the frame from `values.astype(float)`.
 
 ![The probability of a heading as an image with the true heading over it, above the stacked probabilities of three states](images/probabilities.png)
 

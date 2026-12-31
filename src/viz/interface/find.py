@@ -78,7 +78,7 @@ class Find(Lines):
             t = min(viewer.stop, max(viewer.start, typed))
             end = "end" if t < typed else "start"
             hint = "time" if t == typed else f"{end} of the data"
-            yield Item(f"Go to {t:.13g} s", partial(viewer.jump, t), hint=hint)
+            yield Item(f"Go to {t:.15g} s", partial(viewer.jump, t), hint=hint)
 
     def _matches(self, view, words):
         """Source positions of the rows with every word, those that a word names first.
@@ -264,9 +264,13 @@ class Find(Lines):
         left = x + (38 if item.colors else 16)
         if not (item.hint or item.choose):  # a heading
             ink = colors.hint
+        # A long field makes room for the name, which tells the row.
+        room = right - left - 12
+        room = max(room - text_width(item.text), room / 3)
         imgui.push_font(None, FONT_SIZE)
-        w.text(right, y, item.hint, colors.hint, right=True)
-        right -= text_width(item.hint) + 12
+        hint = fit(item.hint, room)
+        w.text(right, y, hint, colors.hint, right=True)
+        right -= text_width(hint) + 12
         imgui.pop_font()
         w.text(left, y, fit(item.text, right - left), ink or colors.text)
 

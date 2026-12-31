@@ -449,6 +449,15 @@ def test_units_link_whatever_the_type_of_their_contact(project, contact):
     assert list(session["units"].data.metadata["peak_contact"]) == ["2", "0", "5"]
 
 
+def test_a_contact_is_found_by_its_exact_text_before_its_number(project):
+    path, _ = join(project)
+    ids = ["1", "1.0", "2", "3", "4", "5"]
+    (path / "probe.json").write_text(json.dumps(geometry(contact_ids=ids)))
+    units(nearest_channel=[1, 0, 5]).save(file(project, "ephys/data-units.npz"))
+    session = load(project)
+    assert list(session["units"].data.metadata["peak_contact"]) == ["1.0", "1", "5"]
+
+
 def test_units_on_another_shank_than_their_contact_do_not_link(project):
     join(project)
     save = units(nearest_channel=[2, 0, 5], shank=[2, 10, 3]).save

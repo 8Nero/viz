@@ -999,7 +999,10 @@ def test_other_values_that_add_up_to_one_open_as_traces():
         assert forms.pop("states") == "Areas"
         assert set(forms.values()) == {"Traces"}
         for name in forms:
-            with pytest.raises(ValueError, match=f"{name} do not add up to one"):
+            reason = (
+                "holds int64 and needs floats" if name == "counts" else "do not add up to one"
+            )
+            with pytest.raises(ValueError, match=f"{name} {reason}"):
                 v.set_areas(name)
 
 

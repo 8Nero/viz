@@ -357,7 +357,7 @@ class Viewer:
         if look != "traces" and not view.track.is_frame:
             return f"{view.name} needs to be a TsdFrame for the look {look!r}"
         if look == "areas" and not view.track.shares:
-            return f"The rows of {view.name} do not add up to one, as areas need"
+            return view.track.shares_issue
         if look == "path" and len(view.track.state_columns) < 2:
             return f"{view.name} needs two columns with different names for a path"
         return None
@@ -1053,10 +1053,10 @@ class Viewer:
         self._set_cells(HeatmapLayer, dest, indices, statistic)
 
     def set_areas(self, name, *, columns=None):
-        """Stack the columns of a TsdFrame whose rows add up to one, such as decoded states."""
+        """Stack the columns of a TsdFrame of floats that add up to one, such as states."""
         dest, indices = self._cells(name, columns)
         if not dest.track.shares:
-            raise ValueError(f"The rows of {dest.name} do not add up to one")
+            raise ValueError(dest.track.shares_issue)
         self._set_cells(AreaLayer, dest, indices, "mean")
 
     def _cells(self, name, columns):
@@ -1562,10 +1562,7 @@ class Viewer:
             panel.state.follow(view if unit else None, loader.results)
         # Sample playback only after the previous window has finished.
         if not loader.busy and not self._stalled:
-            window = loader.schedule(self._window, self._requests(), self.cameras, self._clock)
-            if window is not None:  # everything it needs was there already
-                self._show({})
-                self._arrive(window)
+            self._read()
         self._sync_views()
         # Draw less often while idle. The first frame after a rest is up to 50 ms late.
         busy = self.playing or loader.busy or perf_counter() - self._touched < 1
@@ -1573,6 +1570,23 @@ class Viewer:
         if fps != self._fps:
             self._fps = fps
             self.figure.canvas.set_update_mode("ondemand", max_fps=fps)
+
+    def _read(self):
+        """Start to read what is missing, or show the window at once if nothing is."""
+        window = self.loader.schedule(self._window, self._requests(), self.cameras, self._clock)
+        if window is not None:
+            self._show({})
+            self._arrive(window)
+
+    def _read_ahead(self):
+        """Start the read for a window that the controls have just changed.
+
+        They come after the plots of a draw, so the next one would start it and only the one
+        after that could show it. Playback reads its clock at the start of a draw instead.
+        """
+        resting = not (self._closed or self._stalled or self.playing or self.loader.busy)
+        if resting and self.loader.loaded not in (None, self._window):
+            self._read()
 
     def _sync_views(self):
         """Place the loaded data at its true time, including during a seek."""

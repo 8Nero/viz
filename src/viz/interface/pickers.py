@@ -428,6 +428,7 @@ class Pickers:
         self.viewer = controls.viewer
         self._popup = self._asked = None
         self._shown = None  # the line or color that the plots preview
+        self._early = False  # whether something was typed before the text field listened
 
     @property
     def open(self):
@@ -507,12 +508,25 @@ class Pickers:
             view.preview = None if rule is None else (view.look, rule)
             self.viewer._repaint(view)
 
-    def entry(self, *field):
-        """A text field that takes the keyboard whenever nothing else has it."""
+    def entry(self, label, hint, text, *place):
+        """A text field that takes the keyboard whenever nothing else has it.
+
+        It listens only from the second draw on. ImGui drops what is typed until then.
+        """
         w = self.ui.widgets
-        if not imgui.is_any_item_active() and not w.typing:
-            imgui.set_keyboard_focus_here()
-        return w.entry(*field)
+        if imgui.is_any_item_active() or w.typing:
+            return w.entry(label, hint, text, *place)
+        imgui.set_keyboard_focus_here()
+        early = "".join(map(chr, imgui.get_io().input_queue_characters))
+        self._early |= bool(early)
+        text = w.entry(label, hint, text + early, *place)
+        if imgui.is_item_active():
+            # All of the text is selected at first, so the next letter would replace it.
+            if self._early:
+                field = imgui.internal.get_input_text_state(imgui.get_item_id())
+                field.reload_user_buf_and_move_to_end()
+            self._early = False
+        return text
 
     # What the colors of a view follow, and through which map.
 

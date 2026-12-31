@@ -491,6 +491,18 @@ class HeatmapData(Ranges):
     times: np.ndarray | None = None  # native sample times, absent for aggregates
     pixels: np.ndarray | None = None  # texture column to native cell, -1 in gaps
     edges: np.ndarray | None = None  # native values at both ends of the window, NaN if unknown
+    counts: np.ndarray | None = None  # finite samples behind each cell, absent if it is one
+
+    def mean(self):
+        """The mean of all samples in the window for each row, NaN without any.
+
+        Each sample counts the same, however many of them share a cell. So it does not depend on
+        the width of the plot.
+        """
+        counts = np.where(self.valid, 1 if self.counts is None else self.counts, 0)
+        total = (np.where(self.valid, self.values, 0) * counts).sum(axis=0)
+        count = counts.sum(axis=0)
+        return np.where(count, total, np.nan) / np.maximum(count, 1)
 
     def index_at(self, t):
         """The cell that covers a session time, or None."""
@@ -564,7 +576,7 @@ def _native_cells(frame, window, first, stop):
 
 
 def _bin_values(frame, indices, edges, first, stop, statistic, window, turn):
-    """Accumulate sums and finite counts, even when a read ends partway through a bin."""
+    """The statistic and the finite samples of each bin, even if a read ends inside of one."""
     channels = len(indices) if indices is not None else len(frame.columns)
     cuts = bin_starts(frame.t, edges).clip(first, stop)
     cuts[0], cuts[-1] = first, stop
@@ -595,12 +607,12 @@ def _bin_values(frame, indices, edges, first, stop, statistic, window, turn):
         sums = np.angle(sums) * (turn / (2 * np.pi))
         sums = np.where(lowest < 0, sums, sums % turn)
         sums[counts == 0] = np.nan
-        return sums
+        return sums, counts
     sums[counts == 0] = np.nan
     np.divide(sums, counts, out=sums, where=counts > 0)
     if statistic == "rms":
         np.sqrt(sums, out=sums)
-    return sums
+    return sums, counts
 
 
 def read_now(frame, window, indices):
@@ -666,9 +678,10 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
         pixels = bounds[:, 0].searchsorted(centers + rounding, side="right") - 1
         pixels[centers > bounds[pixels, 1] + rounding] = -1
         origin = (window.pixel - window.span) / 2
+        counts = None
     else:
         bins = window.bin_edges()
-        values = _bin_values(frame, indices, bins, first, stop, statistic, window, turn)
+        values, counts = _bin_values(frame, indices, bins, first, stop, statistic, window, turn)
         bounds = np.column_stack((bins[:-1], bins[1:])).clip(lo, hi)
         origin = bins[0] - window.center + window.pixel / 2
         times = pixels = edges = None
@@ -680,7 +693,7 @@ def read_heatmap(frame, window, indices, statistic, turn=None):
     low, high = extent[0].min(initial=np.inf), extent[1].max(initial=-np.inf)
     limits = usual_limits(values, valid, float(low), float(high))
     return HeatmapData(
-        window, bounds, values, valid, extent, limits, origin, times, pixels, edges
+        window, bounds, values, valid, extent, limits, origin, times, pixels, edges, counts
     )
 
 
