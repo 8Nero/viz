@@ -9,6 +9,7 @@ from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
 from ..data import edits
+from ..data.adapters import in_memory
 from ..style.scales import lasting
 from ..style.theme import u32
 from ..style.widgets import HEIGHT, drag_total
@@ -248,13 +249,29 @@ class Editing:
         self._last[view.name] = label
         self._try(self.viewer.label_interval, i, label)
 
-    def take(self, view, other):
-        """Begin again from other intervals."""
-        self._try(self.viewer.take_intervals, other.name)
-        if view.track.source is other.track.source:
-            self.ui.tell(
-                f"Copied {other.name}. {self.ui.shortcuts['undo'].label} takes it back"
-            )
+    def take(self, view, name, *args):
+        """Begin again from other intervals, or from those that a threshold finds."""
+        before = view.track.source
+        self._try(self.viewer.take_intervals, name, *args)
+        if view.track.source is not before:
+            self.ui.tell(f"Copied from {name}. {self.ui.shortcuts['undo'].label} takes it back")
+
+    def _others(self, view):
+        """The other intervals of the figure, each with its text and the arguments of `take`."""
+        for other in self.viewer.panels:
+            track = other.track
+            if track.kind == "intervals" and other is not view:
+                yield other.name, (other.name,)
+            # The click waits for the whole recording, which takes too long from a file.
+            if not other.thresholds or view.track.groups or not in_memory(track.source):
+                continue
+            for i, value in sorted(other.thresholds.items()):
+                name, args = other.name, ()
+                if track.is_frame:
+                    if track.source.columns.duplicated(keep=False)[i]:
+                        continue  # no label tells it apart
+                    name, args = f"{name} {track.row_names[i]}", (track.labels[i],)
+                yield f"{name} {other.methods[i]} {value:g}", (other.name, *args)
 
     def _try(self, call, *args):
         try:
@@ -285,12 +302,11 @@ class Editing:
         on = viewer._editing is view
         if inspector._switch("Edit", "edit", on):
             viewer.editing = None if on else view.name
-        others = [p for p in viewer.panels if p.track.kind == "intervals" and p is not view]
-        if viewer._editing is view and others:
+        if viewer._editing is view and any(self._others(view)):
 
             def items():
-                for other in others:
-                    yield Item(other.name, partial(self.take, view, other))
+                for text, args in self._others(view):
+                    yield Item(text, partial(self.take, view, *args))
 
             x, y, width = inspector._row("Copy from")
             inspector._drop(view, "Other intervals", "take", items, x, y, width)

@@ -403,9 +403,10 @@ class Widgets:
             self._handle(at, base)
         return new
 
-    def level(self, text, role, counts, ends, value, x, y, width):
+    def level(self, text, role, counts, ends, value, x, y, width, *, below=False):
         """A histogram with one handle. Return its value, or None for no handle.
 
+        The bars above the handle are lit, or those `below`.
         A press beside the handle brings it there. The next one can come soon after the one that
         put it, to move it, and is no double-click then.
         """
@@ -437,7 +438,7 @@ class Widgets:
         if not active and self.held_ends(role):
             self._ends = None
         at = None if new is None else place(new)
-        self._bars(counts, x, base, width, lambda middle: at is None or middle > at)
+        self._bars(counts, x, base, width, lambda middle: at is None or (middle > at) != below)
         if at is not None:
             self._handle(at, base)
         return new

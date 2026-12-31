@@ -115,7 +115,7 @@ class Settings(NamedTuple):
     labels: str
     order: str
     scale: str
-    thresholds: dict
+    thresholds: tuple  # their values and their methods
     rules: dict
 
 
@@ -128,7 +128,7 @@ def settings(viewer):
             _labels(panel),
             _order(panel),
             _range(panel),
-            dict(panel.thresholds),
+            (dict(panel.thresholds), dict(panel.methods)),
             dict(panel.rules),
         )
         for panel in viewer.panels
@@ -170,7 +170,7 @@ def look(viewer):
     for view in viewer.views.values():
         if view in viewer.panels:
             lines.extend(_scale(viewer, view))
-            if view.thresholds != viewer.opened[view.name].thresholds:
+            if (view.thresholds, view.methods) != viewer.opened[view.name].thresholds:
                 lines.append(_try(_thresholds, viewer, view))
         lines.extend(_colors(viewer, view))
         if view in viewer.cameras.values():
@@ -387,12 +387,28 @@ def _range(panel):
 
 def _thresholds(viewer, panel):
     """The thresholds that differ from the first ones. None takes one away."""
-    now, before = panel.thresholds, viewer.opened[panel.name].thresholds
-    if not now or not panel.track.is_frame:
-        return _call("set_threshold", panel.name, now.get(0))
-    changed = [i for i in sorted(now.keys() | before.keys()) if now.get(i) != before.get(i)]
-    values = {_label(panel.track, i): now.get(i) for i in changed}
-    return _call("set_threshold", panel.name, values)
+    now, methods = panel.thresholds, panel.methods
+    before, former = viewer.opened[panel.name].thresholds
+    if not now:
+        return _call("set_threshold", panel.name, None)
+    changed = {}  # columns by the method that has to be told, or None
+    for i in sorted(now.keys() | before.keys()):
+        if (now.get(i), methods.get(i)) != (before.get(i), former.get(i)):
+            told = i in now and methods[i] != former.get(i, "above")
+            changed.setdefault(methods[i] if told else None, []).append(i)
+    lines = []
+    for method, columns in changed.items():
+        values = {_label(panel.track, i): now.get(i) for i in columns}
+        value = values if panel.track.is_frame else now[0]
+        lines.append(_call("set_threshold", panel.name, value, *([method] if method else [])))
+    return "\n".join(lines)
+
+
+def found(viewer, panel, column):
+    """The intervals that a threshold finds, with Pynapple alone."""
+    trace = source(viewer, panel, column if panel.track.is_frame else None)
+    value, method = _write(panel.thresholds[column]), _write(panel.methods[column])
+    return f"{trace}.threshold({value}, {method}).time_support"
 
 
 def _scale(viewer, panel):

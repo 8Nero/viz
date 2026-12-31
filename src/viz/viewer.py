@@ -53,7 +53,7 @@ INPUT = (  # each ends a rest
 )
 TOLD = (  # what `on_change` follows
     *("time", "center", "span", "playing", "range", "selection"),
-    *("editing", "edits", "thresholds"),
+    *("editing", "edits", "thresholds", "threshold_methods"),
 )
 TELLS = 0.1  # seconds between two times that it gets during playback
 UNDOS = 100  # changes by hand that can be taken back
@@ -714,9 +714,9 @@ class Viewer:
         """Call a function with what has changed, whether by hand, by playback or from Python.
 
         It gets a dictionary with the new values of `time`, `center`, `span`, `playing`, `range`,
-        `selection`, `editing`, `edits` and `thresholds`, but only of those that differ from the
-        last call. Changes that come together make one call. During playback the time comes about
-        ten times a second.
+        `selection`, `editing`, `edits`, `thresholds` and `threshold_methods`, but only of those
+        that differ from the last call. Changes that come together make one call. During playback
+        the time comes about ten times a second.
 
         The call comes after a draw, on the thread that draws. So the function can use the
         viewer, but should start long work elsewhere. Return a function that ends the calls.
@@ -1059,37 +1059,52 @@ class Viewer:
             dest.set_gain(gain)
         self._wake()
 
-    def set_threshold(self, name, value):
+    def set_threshold(self, name, value, method=None):
         """Draw a line at a value of a trace, which the pointer can move, or none with None.
 
-        For a TsdFrame give the values by column, such as {"theta": 0.5}. Columns that are left
-        out keep theirs. The viewer only shows a threshold. What it means is up to a function
-        given to `on_change`, which hears of each move.
+        The time that `Tsd.threshold` of Pynapple finds with this value and `method`, which is
+        "above" or "below", is shaded. Without a method a threshold keeps the one that it has,
+        first "above". For a TsdFrame give the values by column, such as {"theta": 0.5}. Columns
+        that are left out keep theirs. `threshold_intervals` returns what is found.
         """
+        if method not in (None, "above", "below"):
+            raise ValueError(f'The method of a threshold is "above" or "below", not {method!r}')
         panel = self._panel(name, "trace", spatial=True)
         if value is None:
-            new = {}
+            new = dict.fromkeys(panel.thresholds)
         elif panel.track.is_frame:
             if not isinstance(value, Mapping):
                 raise ValueError(
                     f"{panel.name} has columns, so give its thresholds as {{column: value}}"
                 )
-            new = panel.thresholds | {
+            new = {
                 panel.track.position(column): _checked_threshold(q)
                 for column, q in value.items()
             }
         else:
             new = {0: _checked_threshold(value)}
-        panel.thresholds = {i: q for i, q in new.items() if q is not None}
-        self._wake()
+        for column, number in new.items():
+            self._set_threshold(panel, column, number, method)
+
+    def _set_threshold(self, panel, column, value, method=None):
+        """The same for the column at a position, also while others have the same label."""
+        panel.set_threshold(column, value, method)
+        self._present(refresh=False)
         self._notice()
 
-    def _set_threshold(self, panel, column, value):
-        """The same for the column at a position, also while others have the same label."""
-        others = {i: q for i, q in panel.thresholds.items() if i != column}
-        panel.thresholds = others if value is None else others | {column: value}
-        self._wake()
-        self._notice()
+    def threshold_intervals(self, name, column=None):
+        """The intervals of the whole recording that the threshold of a trace finds.
+
+        This is `tsd.threshold(value, method).time_support`. For a TsdFrame name the column.
+        """
+        panel = self._panel(name, "trace", spatial=True)
+        if panel.track.is_frame != (column is not None):
+            needs = "columns, so name one" if panel.track.is_frame else "no columns to name"
+            raise ValueError(f"{panel.name} has {needs}")
+        i = panel.track.position(column) if panel.track.is_frame else 0
+        if i not in panel.thresholds:
+            raise ValueError(f"{panel.name} has no threshold there")
+        return panel.threshold_reader(i).whole()
 
     @property
     def thresholds(self):
@@ -1097,10 +1112,18 @@ class Viewer:
 
         That of a Tsd is a number, and those of a TsdFrame are a dictionary by column.
         """
+        return self._by_column("thresholds")
+
+    @property
+    def threshold_methods(self):
+        """Whether each of the `thresholds` finds what is "above" or "below", in the same form."""
+        return self._by_column("methods")
+
+    def _by_column(self, kind):
         found = {}
         for panel in self.panels:
-            if panel.thresholds:
-                labels, values = panel.track.labels, panel.thresholds
+            if values := getattr(panel, kind):
+                labels = panel.track.labels
                 named = {_plain(labels[i]): values[i] for i in sorted(values)}
                 found[panel.name] = named if panel.track.is_frame else values[0]
         return found
@@ -1660,13 +1683,21 @@ class Viewer:
         start, stop = self._clock.checked((start, stop), "cleared time")
         self._edit(view, *edits.painted(view.track, start, stop, clear=True))
 
-    def take_intervals(self, name, source):
+    def take_intervals(self, name, source, column=None):
         """Put a copy of the intervals called `source` in place of those called `name`.
 
-        It is one edit, so `undo` brings the former ones back. They need the field that labels
-        those of `name`.
+        A `source` can also be a trace with a threshold, and a `column` of it, for what
+        `threshold_intervals` returns. It is one edit, so `undo` brings the former ones back.
+        Copied intervals need the field that labels those of `name`.
         """
-        view, other = self._panel(name, "intervals"), self._panel(source, "intervals")
+        view, other = self._panel(name, "intervals"), self._view(source)
+        if other in self.panels and other.track.kind == "trace":
+            found = self.threshold_intervals(source, column)
+            if view.track.groups and len(found):
+                raise ValueError(f"What {other.name} finds has no labels, but {view.name} has")
+            self._edit(view, found)
+            return
+        other = self._panel(source, "intervals")
         groups = view.track.groups
         if groups and other.count and groups.name not in other.track.fields:
             raise ValueError(f"{other.name} has no field {groups.name!r} to label {view.name}")

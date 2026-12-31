@@ -547,6 +547,47 @@ def interval_window(epochs, window, *, codes=None):
     return Bands(bounds, wide, window, codes, first, paint)
 
 
+@dataclass(frozen=True)
+class ThresholdReader:
+    """Where a trace or a column lies above or below a value, as Pynapple finds it."""
+
+    source: nap.Tsd | nap.TsdFrame
+    column: int | None  # None for a Tsd
+    value: float
+    method: str  # "above" or "below", as in Tsd.threshold
+
+    @property
+    def read_key(self):
+        settings = self.column, self.value, self.method
+        return ReadKey(id(self.source), "threshold", settings)
+
+    def _find(self, rows, support):
+        values = self.source.d[rows if self.column is None else (rows, self.column)]
+        trace = nap.Tsd(t=self.source.t[rows], d=np.asarray(values), time_support=support)
+        return trace.threshold(self.value, self.method).time_support
+
+    def whole(self):
+        """The intervals of the whole recording."""
+        return self._find(slice(None), self.source.time_support)
+
+    def read(self, window):
+        """Those of a window. A sample more on each side tells where they cross its edges."""
+        rows, support = self.source.get_slice(*window.bounds), self.source.time_support
+        first, stop = max(0, rows.start - 1), min(len(self.source), rows.stop + 1)
+        times = self.source.t[first:stop]
+        epochs = support.start.searchsorted(times, side="right") - 1
+        # One beyond a gap tells nothing, and Pynapple would join it to the last epoch.
+        if len(epochs) > 1 and stop > rows.stop and epochs[-1] != epochs[-2]:
+            stop, epochs = stop - 1, epochs[:-1]
+        if len(epochs) > 1 and first < rows.start and epochs[0] != epochs[1]:
+            first, epochs = first + 1, epochs[1:]
+        window.check()
+        if len(epochs) < 2 or epochs[0] < 0:
+            return interval_window(nap.IntervalSet([], []), window)
+        support = support[epochs[0] : epochs[-1] + 1]
+        return interval_window(self._find(slice(first, stop), support), window)
+
+
 class IntervalGroups:
     """One label per interval, and which of the labels are on show."""
 

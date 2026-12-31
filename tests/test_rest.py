@@ -115,7 +115,7 @@ CHANGES |= {
 STILL = {  # tell something, or end the figure
     *("close", "code", "error", "focused", "frame_indices", "maximized", "on_change"),
     *("playing", "quit", "selected_contacts", "selection", "data", "edits", "save", "unsaved"),
-    "thresholds",
+    *("thresholds", "threshold_methods", "threshold_intervals"),
 }
 FILMED = {"show_pose"}  # needs a video, as in the next test
 

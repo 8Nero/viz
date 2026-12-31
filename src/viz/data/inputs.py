@@ -74,6 +74,7 @@ class Traces(_Colored):
 
     `scale` is "shared", or "independent" to fit each row for itself. A `probe` links the
     columns to its contacts. `threshold` is a number, or one for each of some columns.
+    What lies "above" it is shaded, or "below" with that as the `threshold_method`.
     """
 
     takes = nap.Tsd, nap.TsdFrame
@@ -85,6 +86,7 @@ class Traces(_Colored):
     descending: bool | None = None
     scale: str = "shared"
     threshold: float | Mapping | None = None
+    threshold_method: str | None = None
 
     def _draw(self, viewer, name):
         viewer.set_traces(name)
@@ -92,7 +94,7 @@ class Traces(_Colored):
         if self.scale != "shared":
             viewer.set_scale(name, self.scale)
         if self.threshold is not None:
-            viewer.set_threshold(name, self.threshold)
+            viewer.set_threshold(name, self.threshold, self.threshold_method)
 
 
 @dataclass(frozen=True, eq=False)

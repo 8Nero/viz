@@ -6,6 +6,7 @@ from typing import NamedTuple
 import numpy as np
 from imgui_bundle import imgui
 
+from ..data.adapters import ThresholdReader
 from ..data.fields import first_fields
 from ..layout import FOOT, HEAD, LOW
 from ..style import overlays
@@ -78,6 +79,9 @@ class Panel(View):
         self.angle = None  # of the last path in 3D
         self.statistic = "mean"  # of the next image
         self.thresholds = {}  # values by the position of their column
+        self.methods = {}  # and whether what lies "above" or "below" them is meant
+        self.found = {}  # the key of the last read for each of them, and the bands it found
+        self._asked = {}  # the reader whose bands come next
         self._limits = {}  # color limits of the statistic that is not on show
         self.named = True  # whether intervals show their labels, in every plot of intervals
         self.selected = None  # name of the interval set that a loop takes, None for the first
@@ -509,6 +513,10 @@ class Panel(View):
         for layer in (*self.time_layers, *self.tints.values()):
             if not enabled_only or layer.enabled:
                 reads |= layer.readers()
+        if self._has_lines or not enabled_only:
+            for column, reader in self._asked.items():
+                if not enabled_only or self.rows.find(column) is not None:
+                    reads[reader.read_key] = reader.read
         return reads
 
     def refit(self):
@@ -751,16 +759,47 @@ class Panel(View):
             return closest
         return self.rows.find(units[apart.argmin()])
 
+    def threshold_reader(self, column):
+        """What finds the intervals of a threshold."""
+        index = column if self.track.is_frame else None
+        value, method = self.thresholds[column], self.methods[column]
+        return ThresholdReader(self.track.source, index, value, method)
+
+    def set_threshold(self, column, value, method=None):
+        """Put the threshold of a column somewhere else, or nowhere with None."""
+        if value is None:
+            for known in (self.thresholds, self.methods, self.found, self._asked):
+                known.pop(column, None)
+            return
+        self.thresholds[column] = value
+        self.methods[column] = method or self.methods.get(column, "above")
+        self._ask()
+
+    def _ask(self, failures=()):
+        """Go on to the present thresholds, but only once the bands of the last ones are there.
+
+        A line that moves is somewhere else whenever a read is done. Its bands would else stand
+        still until the line does.
+        """
+        for column in self.thresholds:
+            asked = self._asked.get(column)
+            done = self.found[column][0] if column in self.found else None
+            if asked is None or asked.read_key == done or asked.read_key in failures:
+                self._asked[column] = self.threshold_reader(column)
+
+    @property
+    def _has_lines(self):
+        """Whether the columns are drawn as lines, which can have thresholds."""
+        lines = self.track.kind == "trace" and self.state is None and not self.primary.fills
+        return lines and self.primary.enabled
+
     def threshold_row(self, column):
         """The row of a column while it is drawn as a line, or None.
 
         Rows with one range reach into each other, as their lines do. Others end at their edge,
         because beyond it a threshold would seem to belong to a neighbor.
         """
-        if self.track.kind != "trace" or self.state is not None or self.primary.fills:
-            return None
-        row = self.rows.find(column)
-        if row is None or not self.primary.enabled:
+        if not self._has_lines or (row := self.rows.find(column)) is None:
             return None
         scale, height = self.scale.row(self.rows.loaded[row]), self.row_height
         if not scale.known:
@@ -805,6 +844,7 @@ class Panel(View):
         else:
             for layer in (*self.layers.values(), *self.tints.values()):
                 layer.clear()
+            self.found.clear()
 
     def present(self, results, failures, refresh):
         """Give every layer its data for this window, or none, also after a late read.
@@ -815,6 +855,10 @@ class Panel(View):
             patient = self.visible and self.state.reader.read_key not in failures
             self.state.present(results if self.visible else {}, patient)
             return
+        for column, reader in self._asked.items():
+            if (bands := results.get(reader.read_key)) is not None:
+                self.found[column] = reader.read_key, bands
+        self._ask(failures)
         changed = waiting = False
         traces = []
         lane = 0
@@ -999,6 +1043,8 @@ class Panel(View):
                 item = hover.item if hover is not None and layer is self.primary else None
                 layer.draw_details(draw, window, item)
             draw.pop_clip_rect()
+        for column in self.thresholds:
+            self._shade_found(draw, column, window)
         for column, value in self.thresholds.items():
             if (y := self.threshold_y(column, value)) is not None:
                 overlays.threshold_line(draw, self, y)
@@ -1009,6 +1055,20 @@ class Panel(View):
             return
         if self.picked_row is not None and not self.areas:
             overlays.selected_row(draw, self)
+
+    def _shade_found(self, draw, column, window):
+        """Shade the row of a column where its threshold finds something."""
+        row = self.threshold_row(column)
+        if row is None or column not in self.found:
+            return
+        _, bands = self.found[column]
+        left, _, width, _ = self.subplot.viewport.rect
+        top = max(row.top, row.middle - row.height / 2)
+        bottom = min(row.bottom, row.middle + row.height / 2)
+        ends = self.x(bands.paint[0] + bands.window.center, window).clip(left, left + width)
+        ink = veil(self.colors, 0.1)
+        for start, end in ends[ends[:, 1] > ends[:, 0]].tolist():
+            draw.add_rect_filled((start, top), (max(end, start + 1), bottom), ink)
 
     def _draw_guides(self, draw, row):
         """The values of a plot, or the names of its rows with their scale. One `row` is lit.

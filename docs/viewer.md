@@ -47,7 +47,7 @@ viewer = viz.show(session)
 
 | Input | Data | Options besides `cmap` and `limits` | The same as |
 |---|---|---|---|
-| `viz.Traces` | `Tsd`, `TsdFrame` | `color`, `color_by`, `unit`, `probe`, `sort_by`, `descending`, `scale`, `threshold` | `set_traces`, `sort_by`, `set_scale`, `set_threshold` |
+| `viz.Traces` | `Tsd`, `TsdFrame` | `color`, `color_by`, `unit`, `probe`, `sort_by`, `descending`, `scale`, `threshold`, `threshold_method` | `set_traces`, `sort_by`, `set_scale`, `set_threshold` |
 | `viz.Image` | `TsdFrame` | `unit`, `probe`, `statistic`, `scale`, `sort_by`, `descending` | [`set_heatmap`](#images), `sort_by` |
 | `viz.Areas` | `TsdFrame` | `color`, `color_by`, `unit` | [`set_areas`](#probabilities) |
 | `viz.Path` | `TsdFrame` | `x`, `y`, `z`, `color`, `color_by`, `unit`, `trail`, `reference`, `equal_aspect`, `follow`, `angle` | [`set_state_space`](#paths) |
@@ -502,23 +502,31 @@ For descending order, pass `descending=True`. On a scale the highest value is on
 
 A threshold is a dashed line across a trace, or across the row of a column. Drag it, and **Esc** puts it back during the drag. The inspector of the view shows where the values of the whole recording lie, with the threshold as a handle, and how many samples lie above it. Click the histogram to put a threshold on a single trace or on the selected row. Double-click takes it away. A trace on disk has only the number, because a histogram would read all of it.
 
-viz only shows the line. What it means is up to your function, which hears of each move and can put new intervals in the open figure:
+The plot is shaded where Pynapple's `Tsd.threshold` finds something, and follows the line during a drag. Under **Finds** choose whether that is above or below the line. The icon beside it copies the Python for a notebook, such as `session["speed"].threshold(5.0, "above").time_support`.
 
 ```python
-runs = speed.threshold(5).time_support
-viewer = viz.show({"speed": viz.Traces(speed, threshold=5), "runs": runs})
+viewer = viz.show({"speed": viz.Traces(speed, threshold=5), "runs": nap.IntervalSet([], [])})
+viewer.set_threshold("speed", 2, "below")
+rests = viewer.threshold_intervals("speed")  # of the whole recording
+```
 
+To correct what is found, [edit](#edit-intervals) a set of intervals and choose the threshold under **Copy from**. The set can be empty at first, as `runs` is here. It is a copy, so a later drag of the line never touches your edits. A set with labels does not take these intervals, because they have none, and a trace on disk is not in the list. For that call `viewer.take_intervals("runs", "speed")`, which reads all of it.
 
+The columns of a `TsdFrame` have their own: `viewer.set_threshold("metrics", {"theta": 0.5})`, then `viewer.threshold_intervals("metrics", "theta")`. `viewer.thresholds` and `viewer.threshold_methods` give all of them.
+
+A detector of your own can follow the line too:
+
+```python
 def changed(change):
-    if "speed" in change.get("thresholds", {}):
-        value = change["thresholds"]["speed"]
-        viewer.replace("runs", speed.threshold(value).time_support)
+    if "thresholds" in change or "threshold_methods" in change:
+        found = viewer.threshold_intervals("speed")
+        viewer.replace("runs", found.merge_close_intervals(0.2).drop_short_intervals(0.5))
 
 
 viewer.on_change(changed)
 ```
 
-The columns of a `TsdFrame` have their own: `viewer.set_threshold("metrics", {"theta": 0.5})`. `viewer.thresholds` gives all of them. A function that takes longer than a few milliseconds makes the drag stutter.
+This replaces all of `runs`, so do not edit them by hand as well. The function runs on the thread that draws and has the whole recording to go through. If it takes longer than a few milliseconds, the drag stutters.
 
 ### The looks of a TsdFrame
 
@@ -672,7 +680,7 @@ Click a set of intervals and press **E**, or turn on **Edit** in its inspector. 
 - **Move an end.** Drag it, in the row of the intervals or in any plot that shows them as a layer or a tint. It stops at its neighbors and snaps to the cursor, such as at a frame of a video. The ends of two intervals that touch move together, unless you hold Alt.
 - **Add** without replacing anything. Measure a time, then press **A**. Neighbors cut off what they cover, so a rough drag fills a gap exactly. The new interval gets the label that you gave last.
 - **Label.** Select an interval and choose its label under **Selected** in the inspector, or type a new one.
-- **Begin again** from other intervals of the session, such as the result of a detector, with **Copy from** in the inspector. This replaces all that are there. It is one edit, so Cmd Z brings them back.
+- **Begin again** from other intervals of the session, such as the result of a detector, or from a [threshold](#thresholds), with **Copy from** in the inspector. This replaces all that are there. It is one edit, so Cmd Z brings them back.
 - **Delete** takes out the selected interval.
 - **Undo** with Cmd Z, up to 100 edits in a row.
 - **Save** with Cmd S. This writes an `.npz` file for `pynapple.load_file`, first a new one in the current folder and then the same one again. It never touches the file that the data came from. One call of `viewer.save("Behavior", path)` chooses another file for the key. A window with unsaved edits asks before it closes. `viewer.close()` does not.
@@ -689,7 +697,7 @@ viz.Intervals(states, label_by="state", labels=["Wake", "NREM", "REM"])
 | `viewer.add_interval("Behavior", 10.5, 12, "Rest")` | Add an interval. |
 | `viewer.paint_interval("Behavior", 10.5, 12, "Rest")` | Give that time one label, whatever was there. |
 | `viewer.clear_intervals("Behavior", 10.5, 12)` | Leave nothing there. |
-| `viewer.take_intervals("Behavior", "Detected")` | Replace all of them by a copy of others. |
+| `viewer.take_intervals("Behavior", "Detected")` | Replace all of them by a copy of others, or of what the threshold of a trace finds. |
 | `viewer.move_interval("Behavior", 0, stop=2.5)` | Give the first one another end. |
 | `viewer.label_interval("Behavior", 0, "Groom")` | Label it. |
 | `viewer.remove_interval("Behavior", 0)` | Take it out. |
@@ -719,7 +727,7 @@ viewer.on_change(changed)
 
 - **Without controls** the plots take the whole figure. The bar, the rulers, the inspector, the menus, the corner tools and all keys are gone, and so are drags of names and borders. Pointing, clicks, double-clicks, Shift + drag, scrolling and drags of the plots work as [always](#pointer), except for Alt + scroll.
 - **Your controls** call the viewer, such as `viewer.play()`, `viewer.seek(t)` or `viewer.span = 2`. The time of the cursor has no ruler to stand on, so show it yourself if it matters.
-- **Changes** by hand, by playback and from Python all come to `on_change`, with or without controls. It gets the new values of `time`, `center`, `span`, `playing`, `range`, `selection`, `editing`, `edits` and `thresholds` that differ from the last call. Setting a value that the viewer already has tells nothing, so a slider and the viewer can follow each other.
+- **Changes** by hand, by playback and from Python all come to `on_change`, with or without controls. It gets the new values of `time`, `center`, `span`, `playing`, `range`, `selection`, `editing`, `edits`, `thresholds` and `threshold_methods` that differ from the last call. Setting a value that the viewer already has tells nothing, so a slider and the viewer can follow each other.
 - **New results** of your own computation go in with `viewer.replace("bursts", found)`, so far for intervals only. The figure stays open and keeps its place.
 - **Long work** belongs in another thread or process, because the function runs on the thread that draws. `on_change` returns a function that ends the calls.
 - **Rest.** While nothing moves the figure draws once a second. Input and every call of the viewer wake it. After a change that you make to `viewer.figure` itself, call `viewer.figure.canvas.request_draw()` to see it at once.

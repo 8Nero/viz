@@ -91,6 +91,10 @@ The guide tells more about [scale and row order](../viewer.md#scale-and-row-orde
 
 ::: viz.Viewer.thresholds
 
+::: viz.Viewer.threshold_methods
+
+::: viz.Viewer.threshold_intervals
+
 ::: viz.Viewer.refit
 
 ## Colors and marks

@@ -1,11 +1,14 @@
 """Thresholds of traces: lines to drag in the plots, and histograms in the inspector."""
 
+from functools import partial
 from time import perf_counter
 from typing import NamedTuple
 
 import numpy as np
+from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
+from .. import code
 from ..data.adapters import in_memory
 from ..style.overlays import threshold_line
 from ..style.scales import within
@@ -91,7 +94,10 @@ class Thresholds:
         return grip is not None
 
     def draw(self, hovered):
-        """Light the line that the pointer holds or would take, and tell its value. Return if there is one."""
+        """Light the line that the pointer holds or would take. Return whether there is one.
+
+        A note tells its value.
+        """
         view, column = hovered, None
         if self._grip is not None:
             view, column = self._grip.view, self._grip.column
@@ -139,6 +145,7 @@ class Thresholds:
 
     def _line(self, inspector, view, column, name):
         w, value = self.ui.widgets, view.thresholds.get(column)
+        below = view.methods.get(column) == "below"
         values = self._samples(view, column)
         role, new = f"threshold{column}", value
         ends = self._ends(view, column, values, value)
@@ -156,15 +163,17 @@ class Thresholds:
             inspector.at += 28
             counts, _ = np.histogram(np.clip(values, low, high), BARS, (low, high))
             w.rect(x, y + 9, width, 4, self.ui.colors.surface, 0)
-            new = w.level(name, role, counts, (low, high), value, x, y, width)
+            new = w.level(name, role, counts, (low, high), value, x, y, width, below=below)
             new = new if new in (value, None) else rounded(new)
             y += 30
         text = "none"
         if new is not None:
             text = f"{within(new, high - low)} {view.value_unit}".rstrip()
             if len(values):
-                above = 1 - values.searchsorted(new, side="right") / len(values)
-                text += f", {100 * above:.0f} % above"
+                side = "left" if below else "right"
+                share = values.searchsorted(new, side=side) / len(values)
+                share = share if below else 1 - share
+                text += f", {100 * share:.0f} % {'below' if below else 'above'}"
         now = (low + high) / 2 if new is None else new
         changed, typed = w.knob(
             "",
@@ -180,6 +189,20 @@ class Thresholds:
         new = typed if changed else new
         if new != value:
             self.viewer._set_threshold(view, column, new)
+        if new is not None and value is not None:
+            self._method(inspector, view, column, below)
+
+    def _method(self, inspector, view, column, below):
+        """Which side the intervals are on, and the Python that finds them."""
+        w = self.ui.widgets
+        x, y, width = inspector._row("Finds")
+        side = w.choice(f"method{column}", ("Above", "Below"), below, x, y, width - 30)
+        if side is not None:
+            value = view.thresholds[column]
+            self.viewer._set_threshold(view, column, value, ("above", "below")[side])
+        tip = "Copy the Python that finds these intervals"
+        if w.icon(icons.ICON_FA_COPY, tip, f"found{column}", inspector.right - 9, y):
+            self.ui.copy(partial(code.found, self.viewer, view, column))
 
     def _ends(self, view, column, values, value):
         """Between which values to look for a threshold. A few extreme ones share a last bar."""

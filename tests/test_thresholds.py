@@ -1,10 +1,14 @@
 """Thresholds of traces, in the plots, in the inspector and from Python."""
 
+from time import sleep
+
 import numpy as np
 import pynapple as nap
 import pytest
 
 import viz
+from viz.data.adapters import ThresholdReader
+from viz.data.reductions import Window
 
 from ._offscreen import (
     click,
@@ -31,7 +35,7 @@ def frame(**columns):
 def viewer():
     """One trace from 0 to 10, and two rows with ranges of their own."""
     rows = frame(slow=T / 10, fast=100 * np.sin(T))
-    objects = {"speed": nap.Tsd(t=T, d=T), "rows": viz.Traces(rows, scale="independent")}
+    objects = {"speed": nap.Tsd(t=T, d=T.copy()), "rows": viz.Traces(rows, scale="independent")}
     with open_viewer(objects, center=5, span=10) as v:
         draw(v)
         yield v
@@ -313,3 +317,165 @@ def test_intervals_can_start_again_from_others_and_come_back(widgets):
         with pytest.raises(ValueError, match="state"):
             v.take_intervals("mine", "plain")
         assert v.data("mine").values.tolist() == [[0, 2]]
+
+
+def found(v, name, column=0):
+    """The bands on show for a threshold, in session seconds."""
+    _, bands = v.views[name].found[column]
+    return bands.bounds + bands.window.center
+
+
+@pytest.mark.parametrize("method", ["above", "below"])
+def test_the_plot_is_shaded_where_pynapple_finds_something(method):
+    # Two epochs with a gap, over which nothing may reach.
+    support = nap.IntervalSet([0, 6], [4, 10])
+    wave = nap.Tsd(t=T, d=np.sin(3 * T)).restrict(support)
+    with open_viewer({"wave": wave}, center=5, span=10) as v:
+        v.set_threshold("wave", 0.3, method)
+        draw(v)
+        expected = wave.threshold(0.3, method).time_support
+        assert np.allclose(found(v, "wave"), expected.values)
+        assert np.allclose(v.threshold_intervals("wave").values, expected.values)
+        # A window that cuts through them finds the same ones, up to its edges.
+        v.center, v.span = 3.1, 1.7
+        draw(v)
+        cut = expected.intersect(nap.IntervalSet(3.1 - 0.85, 3.1 + 0.85))
+        assert np.allclose(found(v, "wave"), cut.values)
+
+
+def test_a_window_in_a_gap_and_a_value_out_of_reach_find_nothing():
+    trace = nap.Tsd(t=T, d=T).restrict(nap.IntervalSet([0, 8], [2, 10]))
+    with open_viewer({"trace": trace}, center=5, span=2) as v:
+        v.set_threshold("trace", 1)
+        draw(v)
+        assert not len(found(v, "trace")) and v.error is None
+        v.set_threshold("trace", 50)
+        v.span = 10
+        draw(v)
+        assert not len(found(v, "trace")) and v.error is None
+        assert not len(v.threshold_intervals("trace"))
+
+
+def test_the_shade_keeps_up_with_a_line_that_never_rests(viewer):
+    viewer.set_threshold("speed", 2)
+    draw(viewer)
+    seen = set()
+    for value in np.linspace(3, 7, 60):
+        viewer.set_threshold("speed", value)
+        viewer.figure.canvas.draw()
+        seen.add(round(float(found(viewer, "speed")[0, 0]), 1))
+        sleep(0.003)
+    assert len(seen) > 5
+    draw(viewer)
+    assert found(viewer, "speed")[0, 0] == pytest.approx(7, abs=0.02)
+
+
+def test_the_shade_lies_in_the_row_of_its_column(viewer):
+    viewer.set_threshold("rows", {"fast": 50})
+    draw(viewer)
+    view = viewer.views["rows"]
+    row = view.threshold_row(1)
+    tall = pytest.approx(row.height, abs=0.5)
+    drawn = [
+        a
+        for n, a in overlaid(viewer)
+        if n == "add_rect_filled" and a[1][1] - a[0][1] == tall and a[1][0] - a[0][0] > 6
+    ]
+    assert len(drawn) >= len(found(viewer, "rows", 1)) > 0
+    assert min(a[0][1] for a in drawn) == pytest.approx(row.top, abs=0.5)
+    viewer.set_threshold("rows", {"fast": None})
+    assert not view.found and not view.methods
+
+
+def test_a_threshold_keeps_its_method_until_it_goes(viewer):
+    viewer.set_threshold("speed", 4, "below")
+    viewer.set_threshold("speed", 5)
+    assert viewer.threshold_methods == {"speed": "below"}
+    viewer.set_threshold("speed", None)
+    viewer.set_threshold("speed", 5)
+    assert viewer.threshold_methods == {"speed": "above"}
+    with pytest.raises(ValueError, match="above"):
+        viewer.set_threshold("speed", 6, "over")
+    assert viewer.thresholds == {"speed": 5}
+
+
+def test_intervals_of_a_threshold_need_one(viewer):
+    viewer.set_threshold("rows", {"slow": 0.5})
+    for args in (("speed",), ("rows",), ("rows", "fast"), ("speed", "slow")):
+        with pytest.raises(ValueError):
+            viewer.threshold_intervals(*args)
+    source = viewer.data("rows")
+    expected = source.loc["slow"].threshold(0.5).time_support
+    assert np.allclose(viewer.threshold_intervals("rows", "slow").values, expected.values)
+
+
+def test_the_method_comes_back_from_code(viewer):
+    given = {"rows": viz.Traces(frame(a=T, b=T), threshold={"a": 2}, threshold_method="below")}
+    with open_viewer(given) as v:
+        assert v.code() == ""
+        v.set_threshold("rows", {"a": 2}, "above")
+        v.set_threshold("rows", {"b": 3}, "below")
+        with open_viewer(given) as other:
+            exec(v.code(), {"viewer": other})
+            assert other.thresholds == v.thresholds
+            assert other.threshold_methods == v.threshold_methods
+
+
+def test_the_inspector_chooses_the_side_and_copies_python_that_runs(viewer, widgets):
+    copied = []
+    viewer.set_threshold("rows", {"fast": 50})
+    inspect(viewer, widgets, "rows")
+    click(viewer, widgets["method11"])
+    assert viewer.threshold_methods == {"rows": {"fast": "below"}}
+    viewer.controls.copy = lambda write: copied.append(write())
+    draw(viewer)
+    click(viewer, widgets["found1"])
+    session = {"rows": viz.Traces(viewer.data("rows"))}
+    again = eval(copied[0], {"session": session})
+    assert np.allclose(again.values, viewer.threshold_intervals("rows", "fast").values)
+
+
+def test_an_empty_set_takes_what_a_threshold_finds(widgets):
+    speed = viz.Traces(nap.Tsd(t=T, d=T), threshold=5)
+    with open_viewer({"speed": speed, "runs": nap.IntervalSet([], [])}, span=10) as v:
+        v.editing = "runs"
+        inspect(v, widgets, "runs")
+        click(v, widgets["take"])
+        draw(v)
+        click(v, widgets["speed above 5"])
+        draw(v)
+        assert v.data("runs").start[0] == pytest.approx(5, abs=0.02)
+        v.set_threshold("speed", 8)
+        draw(v)
+        assert v.data("runs").start[0] == pytest.approx(5, abs=0.02)
+        v.undo()
+        assert not len(v.data("runs"))
+
+
+def test_a_threshold_reads_a_file_only_in_view(tmp_path):
+    np.save(tmp_path / "big.npy", np.column_stack([T, -T]))
+    values = np.load(tmp_path / "big.npy", mmap_mode="r")
+    mapped = nap.TsdFrame(t=T, d=values, columns=["a", "b"], load_array=False)
+    with open_viewer({"mapped": mapped}, center=5, span=2) as v:
+        v.set_threshold("mapped", {"b": -5}, "below")
+        draw(v)
+        assert found(v, "mapped", 1)[0, 0] == pytest.approx(5, abs=0.02)
+        assert v.threshold_intervals("mapped", "b").end[0] == pytest.approx(10)
+
+
+def test_every_window_finds_what_the_whole_recording_does():
+    """Also with edges in gaps, on samples and between them."""
+    rng = np.random.default_rng(1)
+    support = nap.IntervalSet([0, 3, 5.5, 8], [2, 5, 7, 10])
+    trace = nap.Tsd(t=T, d=rng.standard_normal(len(T)).cumsum()).restrict(support)
+    for method in ("above", "below"):
+        reader = ThresholdReader(trace, None, float(np.median(trace.d)), method)
+        whole = reader.whole()
+        for _ in range(200):
+            low, high = np.sort(rng.choice(np.linspace(-1, 11, 2401), 2, replace=False))
+            bands = reader.read(Window((low + high) / 2, high - low, 500))
+            kept = whole.values.clip(low, high)
+            kept = kept[kept[:, 1] - kept[:, 0] > 1e-9]
+            here = bands.bounds + bands.window.center
+            here = here[here[:, 1] - here[:, 0] > 1e-9]
+            assert np.allclose(here, kept), (method, low, high)
