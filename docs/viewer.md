@@ -80,10 +80,28 @@ The `viz` command does the same from any folder of a project. It comes with viz,
 
 ```sh
 viz                          # list the subjects
-viz 23                       # list the sessions of sub-023
+viz 23                       # print the folders and files of sub-023
 viz 23 2                     # open session 2
 viz 23 2 --window 280 300    # open on 280–300 s
-viz 23 2 --only probe-A_units --project ~/data/my_project
+viz 23 2 --list              # print the inputs with their types and times
+viz 23 2 --only "*units"     # show just these, by name or pattern
+viz 23 2 --without speed     # show all but these
+viz 23 2 --project ~/data/my_project
+```
+
+Outside of a project, `viz` takes the one in the environment variable `VIZ_PROJECT`, unless `--project` tells another.
+
+The tree tells what viz calls each file, after an arrow, or in brackets why it does not open it. It goes by the names alone, so it is quick, and only opening a session tells whether a file is damaged. Folders with many files of other kinds show their count.
+
+```text
+~/data/my_project
+└── derivatives/sub-023/
+    └── ses-02_date-20261015/
+        ├── behav/
+        │   ├── sub-023_ses-02_camera-top.mp4  → camera-top
+        │   ├── sub-023_ses-02_camera-top_data-times.npz  → times of camera-top
+        │   └── sub-023_ses-02_camera-side.mp4  (needs its frame times in sub-023_ses-02_camera-side_data-times.npz)
+        └── notes.npz  (not read: it is in no folder of the session, such as behav)
 ```
 
 Files are read from each folder directly inside of the session, in `rawdata` and in `derivatives`. If both have a file of the same name in the same folder, such as `behav`, that of `derivatives` counts. All times of a session are in seconds on one clock.
@@ -107,7 +125,7 @@ my_project/
 
 - **Names.** A file is called what its name says beyond the subject, the session and `data-`. These are `camera-top` and `probe-A_units`. Objects in an NWB file keep their own names. If files in two folders have the same name, in one tree or across both, each gets its folder in front, such as `ephys/events`.
 - **Videos.** A movie needs `_data-times`, `_data-poses` or both beside its own name, in either tree. [Poses](#video-pose-overlays) are in image pixels with one row per frame.
-- **What is left out.** One warning lists files that cannot be read or drawn, with the reason. Files of other kinds are passed over. Pynapple before 0.12 saved text in a way that can run code when it is read. Pass `allow_pickle=True` or `--allow-pickle` for such files if you trust them.
+- **What is left out.** One warning lists files that cannot be read or drawn, with the reason. Files of other kinds are passed over. Pynapple before 0.12 saved text in a way that can run code when it is read. viz does not read such files. If you trust one, save it again with `nap.load_file(path, allow_pickle=True).save(path)`. Pynapple before 0.12 may then no longer read it.
 - **Units.** The probes come with the LFP of joined sessions below. A unit finds its contact by the metadata field `nearest_channel`, the number of its channel in `eeg.dat` counted from 0, or by the fields of a [shared probe](#shared-probes). Such units are linked to the probe in their name, or to the only one. They come as a `viz.Raster`, and `session["probe-A_units"].data` is the `TsGroup`.
 
 **LFP of joined sessions.** A recording that joins several sessions stays in one place, such as `joined/ProbeA`. This is a folder with the name of the probe, in any folder of the subject that is not a session. viz takes out the part of the session without reading the rest, and calls it `probe-A_lfp`. It opens as an image in raw counts. `viz.Traces(session["probe-A_lfp"])` draws lines instead and keeps the probe.

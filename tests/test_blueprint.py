@@ -14,6 +14,7 @@ import viz
 from tests._offscreen import draw, open_viewer
 from viz import cli
 from viz.data.blueprint import read_probe
+from viz.project import tree as folder_tree
 
 T = np.arange(0, 3, 0.01)
 RATE, CHANNELS = 100.0, 6
@@ -83,17 +84,17 @@ def join(project, folder="joined/ProbeA", **columns):
     return path, samples
 
 
-def load(project, **options):
+def load(project):
     """A session that must be complete."""
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        return viz.load_session(project, 7, 2, **options)
+        return viz.load_session(project, 7, 2)
 
 
-def load_part(project, **options):
+def load_part(project):
     """A session with something left out, and what the warning says."""
     with pytest.warns(UserWarning, match="sub-007 ses-02") as caught:
-        session = viz.load_session(project, 7, 2, **options)
+        session = viz.load_session(project, 7, 2)
     return session, "\n".join(str(warning.message) for warning in caught)
 
 
@@ -228,13 +229,15 @@ def test_a_raw_file_that_fails_is_not_missed_if_derivatives_has_it(project):
     assert set(load(project)) == {"speed"}
 
 
-def test_files_with_pickled_text_need_consent(project):
+def test_files_with_pickled_text_need_to_be_saved_again(project):
     arrays = {"t": T, "d": np.zeros((len(T), 1)), "start": [0], "end": [3]}
     names = {"columns": np.array(["x"], dtype=object), "type": np.array(["TsdFrame"])}
-    np.savez(file(project, "behav/data-old.npz"), **arrays, **names)
+    path = file(project, "behav/data-old.npz")
+    np.savez(path, **arrays, **names)
     session, told = load_part(project)
-    assert not session and "--allow-pickle" in told
-    assert list(load(project, allow_pickle=True)["old"].columns) == ["x"]
+    assert not session and "nap.load_file(path, allow_pickle=True).save(path)" in told
+    nap.load_file(path, allow_pickle=True).save(path)  # what the warning says
+    assert list(load(project)["old"].columns) == ["x"]
 
 
 def test_an_nwb_file_gives_each_of_its_objects(project):
@@ -495,6 +498,69 @@ def test_a_subject_reads_a_session_when_asked(project, monkeypatch):
         subject[3]
 
 
+def notes(project):
+    """What the printed tree says after each name that it has a word for."""
+    lines = folder_tree(project, 7).splitlines()
+    parts = [line.split("── ")[-1].split("  ", 1) for line in lines[1:]]
+    return {part[0]: part[1] for part in parts if len(part) == 2}
+
+
+def test_a_subject_prints_as_a_tree(project):
+    folder = file(project, "behav")
+    SPEED.save(folder / "sub-007_ses-02_data-speed.npz")
+    for i in range(11):
+        (file(project, "ephys") / f"{i}.npy").touch()
+    (file(project, "ephys") / "phy" / "deep").mkdir(parents=True)
+    shutil.rmtree(project / "rawdata")
+    assert folder_tree(project, 7).splitlines() == [
+        str(project),
+        "└── derivatives/sub-007/",
+        "    └── ses-02_date-20261015/",
+        "        ├── behav/",
+        "        │   └── sub-007_ses-02_data-speed.npz  → speed",
+        "        └── ephys/",
+        "            ├── phy/",
+        "            └── (11 other files)",
+    ]
+
+
+def test_the_names_in_a_tree_are_those_of_the_session(project):
+    SPEED.save(file(project, "behav/data-speed.npz", tree="rawdata"))
+    for name in ("behav/data-speed", "behav/data-events", "ephys/data-events", "ephys/probe-A"):
+        SPEED.save(file(project, f"{name}.npz"))
+    join(project)
+    text = folder_tree(project, 7)
+    names = {
+        line.split("→ ")[1].split(" in the ")[0] for line in text.splitlines() if "→" in line
+    }
+    assert names == set(load(project))
+    assert text.count("(replaced by the one in derivatives)") == 1
+
+
+def test_a_tree_tells_what_is_not_read(project):
+    path, _ = join(project)
+    (path / "probe.json").unlink()
+    SPEED.save(file(project, "loose.npz"))
+    for name in ("top.mp4", "side.mp4"):
+        file(project, f"behav/{name}", tree="rawdata").touch()
+    nap.Ts(T).save(file(project, "behav/top_data-times.npz"))
+    file(project, "behav/gone.npz").symlink_to(project / "nowhere.npz")
+    assert notes(project) == {
+        "ProbeA/": "(needs probe.json)",
+        "loose.npz": "(not read: it is in no folder of the session, such as behav)",
+        "top.mp4": "→ top",
+        "top_data-times.npz": "→ times of top",
+        "side.mp4": "(needs its frame times in side_data-times.npz)",
+        "gone.npz": "(a link to a file that is not here)",
+    }
+
+
+def test_a_tree_shows_two_folders_of_one_session(project):
+    file(project, "behav", ses="ses-2").mkdir(parents=True)
+    several = "(one of several folders for this session)"
+    assert notes(project) == {"ses-02_date-20261015/": several, "ses-2/": several}
+
+
 def test_a_session_opens_with_its_rows_from_the_top_of_the_probe(project, offscreen):
     join(project)
     save = units(nearest_channel=[0, 1, 2]).save
@@ -531,7 +597,9 @@ def test_the_command_lists_subjects_and_sessions(project, shown, capsys):
     cli.main([])
     assert capsys.readouterr().out == "sub-007\n"
     cli.main(["7"])
-    assert capsys.readouterr().out == "ses-02\nses-10\n"
+    out = capsys.readouterr().out
+    assert out == f"{folder_tree(project, 7)}\n"
+    assert out.index("ses-02_date-20261015/") < out.index("ses-10/")
     assert not shown
 
 
@@ -555,6 +623,9 @@ def test_the_command_opens_a_session(project, shown, capsys):
     [
         (["7", "3"], "Found: ses-02"),
         (["7", "2", "--only", "lfp"], "There is no lfp. The session has: speed"),
+        (["7", "2", "--without", "lfp"], "There is no lfp. The session has: speed"),
+        (["7", "2", "--without", "*"], "Nothing is left to show. The session has: speed"),
+        (["7", "--list"], "--list needs a subject and a session"),
         (["7", "2", "--window", "2", "1"], "a start before its stop"),
     ],
 )
@@ -563,6 +634,45 @@ def test_the_command_explains_a_mistake(project, shown, capsys, words, reason):
     with pytest.raises(SystemExit) as stop:
         cli.main(words)
     assert reason in f"{stop.value} {capsys.readouterr().err}" and not shown
+
+
+@pytest.mark.parametrize(
+    "words, names",
+    [
+        (["--only", "*s"], {"licks", "a_units"}),
+        (["--only", "*s", "speed", "--without", "a_*"], {"licks", "speed"}),
+        (["--without", "speed"], {"licks", "a_units"}),
+    ],
+)
+def test_the_command_chooses_by_name_or_pattern(project, shown, words, names):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    nap.Ts(T).save(file(project, "behav/data-licks.npz"))
+    units().save(file(project, "ephys/a_data-units.npz"))
+    cli.main(["7", "2", *words])
+    assert set(shown[0][0]) == names
+
+
+def test_the_command_lists_what_a_session_has(project, shown, capsys):
+    SPEED.save(file(project, "behav/data-speed.npz"))
+    units(nearest_channel=[0, 1, 2]).save(file(project, "ephys/data-units.npz"))
+    join(project)
+    file(project, "behav/top.mp4").touch()
+    nap.Ts(T).save(file(project, "behav/top_data-times.npz"))
+    cli.main(["7", "2", "--list"])
+    rows = {line.split()[0]: line.split()[1:] for line in capsys.readouterr().out.splitlines()}
+    assert rows["speed"] == ["Tsd", "0.00", "to", "2.99", "s"]
+    assert rows["units"] == ["TsGroup", "0.00", "to", "3.00", "s"]
+    assert rows["top"] == ["Video", "0.00", "to", "2.99", "s"]
+    assert rows["probe-A_lfp"][0] == "TsdFrame" and not shown
+
+
+def test_the_command_finds_the_project_of_the_environment(
+    project, shown, capsys, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("VIZ_PROJECT", str(project))
+    monkeypatch.chdir(tmp_path)
+    cli.main([])
+    assert capsys.readouterr().out == "sub-007\n"
 
 
 def test_the_command_explains_what_the_window_refuses(project, monkeypatch):

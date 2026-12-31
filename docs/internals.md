@@ -9,6 +9,7 @@ This page is for changing viz. The [guide](viewer.md) tells how to use it.
 | To change | Start in |
 |---|---|
 | How inputs become tracks, share a probe or set the session bounds | [data/session.py](https://github.com/8Nero/viz/blob/main/src/viz/data/session.py) |
+| The tree of a subject that the `viz` command prints | [project.py](https://github.com/8Nero/viz/blob/main/src/viz/project.py) |
 | How the cursor and window move during a seek or playback | [clock.py](https://github.com/8Nero/viz/blob/main/src/viz/clock.py) |
 | How a layout divides the available pixels | [layout.py](https://github.com/8Nero/viz/blob/main/src/viz/layout.py), which works with names and shapes alone |
 | Which plots open, what can lie on top of them and where their subplots go | [views/viewport.py](https://github.com/8Nero/viz/blob/main/src/viz/views/viewport.py) |

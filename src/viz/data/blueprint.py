@@ -22,19 +22,18 @@ MOVIES = {".avi", ".m4v", ".mkv", ".mov", ".mp4"}
 BESIDE_LFP = "probe.json", "sessions.csv", "sync_map.npy"
 
 
-def load_session(project, sub, ses, *, allow_pickle=False):
+def load_session(project, sub, ses):
     """Read one session of a NeuroBlueprint project as a dictionary for `viz.show`.
 
     A subject and a session are the numbers or the text in their folder names, so 23 finds
     sub-023. The keys are the rest of the file names: sub-023_ses-02_data-units.npz is "units".
-    A warning lists what could not be read. Pass `allow_pickle` only for files that you trust,
-    such as your own from before Pynapple 0.12.
+    A warning lists what could not be read.
     """
     subject = _pick(trees(project), "sub", sub)
     session = _pick(subject, "ses", ses)
     problems, read = {}, []
     for folder in reversed(session):  # what the last one has takes the place of raw files
-        read.append(_read(folder, allow_pickle, problems, set().union(*read)))
+        read.append(_read(folder, problems, set().union(*read)))
     files = {key: item for found in reversed(read) for key, item in found.items()}
     recordings = list(_recordings(subject, _value(session[0]), problems))
     names = _names(files, {name for name, *_ in recordings})
@@ -50,28 +49,28 @@ def load_session(project, sub, ses, *, allow_pickle=False):
     if problems:
         lines = [f"{subject[0].name} {session[0].name} is shown without:"]
         lines += [f"  {what}: {why}" for what, why in problems.items()]
-        if not allow_pickle and any("allow_pickle" in why for why in problems.values()):
-            lines.append("If you trust these files, use allow_pickle=True or --allow-pickle.")
+        if any("allow_pickle" in why for why in problems.values()):
+            lines.append("Files from before Pynapple 0.12 need to be saved again. If you trust")
+            lines.append("one, use nap.load_file(path, allow_pickle=True).save(path).")
         warnings.warn("\n".join(lines), stacklevel=2)
     return found
 
 
-def load_subject(project, sub, *, allow_pickle=False):
+def load_subject(project, sub):
     """The sessions of a subject by the value in their folder names, such as "02".
 
     The number 2 finds "02" as well. Each one is read by `load_session` when it is first asked
     for, and then kept. They do not share a clock, so show one at a time.
     """
-    return Subject(project, sub, allow_pickle)
+    return Subject(project, sub)
 
 
 class Subject(Mapping):
     """Sessions that are read on demand. They do not share a clock, so show one at a time."""
 
-    def __init__(self, project, sub, allow_pickle):
+    def __init__(self, project, sub):
         # Sessions are read later, perhaps after a change of the working directory.
         self.project = Path(project).expanduser().absolute()
-        self.allow_pickle = allow_pickle
         folders = _pick(trees(self.project), "sub", sub)
         self.sub = _value(folders[0])
         self._sessions = dict.fromkeys(level(folders, "ses"))
@@ -84,8 +83,7 @@ class Subject(Mapping):
         if key is None:
             raise KeyError(ses)
         if self._sessions[key] is None:
-            options = {"allow_pickle": self.allow_pickle}
-            self._sessions[key] = load_session(self.project, self.sub, key, **options)
+            self._sessions[key] = load_session(self.project, self.sub, key)
         return self._sessions[key]
 
     def __contains__(self, ses):
@@ -150,7 +148,7 @@ def _pick(parents, key, wanted):
     return paths
 
 
-def _read(session, allow_pickle, problems, taken):
+def _read(session, problems, taken):
     """What the files one folder below a session hold, by folder and name.
 
     A movie is only its path yet. Nobody misses a file that fails if its name is `taken`.
@@ -162,7 +160,7 @@ def _read(session, allow_pickle, problems, taken):
         if path.is_dir() or any(part.startswith(".") for part in file.parts):
             continue
         try:
-            for name, item in _open(path, _name(path, known), allow_pickle):
+            for name, item in _open(path, _name(path, known)):
                 try:
                     if item is not path:
                         Track(name, item)  # says why viz cannot draw it
@@ -201,7 +199,7 @@ def _names(files, probes):
     return names
 
 
-def _open(path, name, allow_pickle):
+def _open(path, name):
     """The named contents of a file, or nothing if it is of another kind."""
     suffix = path.suffix.lower()
     if suffix in MOVIES | {".npz", ".nwb"} and not path.exists():
@@ -211,7 +209,7 @@ def _open(path, name, allow_pickle):
     elif suffix == ".npz":
         if not is_zipfile(path):
             raise ValueError("This is not an NPZ file, or it is damaged")
-        item = nap.load_file(path, allow_pickle=allow_pickle)
+        item = nap.load_file(path)
         if isinstance(item, np.lib.npyio.NpzFile):
             raise ValueError("It holds arrays, not a Pynapple object")
         yield name, item
