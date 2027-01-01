@@ -16,6 +16,13 @@ Use synthetic data for regression tests. An [example](examples/README.md) makes 
 
 For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)`](tests/_offscreen.py) to wait for the requested window. In standalone checks, set `RENDERCANVAS_FORCE_OFFSCREEN=1` before importing fastplotlib. See [testing](docs/internals.md#testing) for image captures, CPU-only runs and desktop checks.
 
+What deserves a test:
+
+- Test behavior that could plausibly break, above all where a bug would mislead about the data. Leave out trivial shortcuts, details of looks and further cases that work the same way.
+- A bug fix brings a test that fails without it.
+- Look for a test to extend or parametrize before adding one. Keep one behavior per test.
+- Act through the interface or a public call and check what the user gets, not internal state. Wait for a condition, never for a fixed time.
+
 ## Where changes belong
 
 Each module's opening docstring states its responsibility. The [source guide](docs/internals.md#where-a-change-belongs) shows how `viewer.py` joins `views` and `interface`. They share `style` and `data` and never import each other. Names without an underscore on `Viewer` are public.
