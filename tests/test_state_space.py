@@ -113,10 +113,10 @@ def test_playback_across_a_support_gap_and_independent_axis_fit(monkeypatch):
         room = (height - 68) / height / ((width - 68) / width)  # beside the name line
         assert np.ptp(ranges[0]) / np.ptp(ranges[1]) == pytest.approx(1000 * room)
         v.play()
-        for now, point in ((2, None), (4.5, None), (5, (6, 2000, 92))):
+        for now, current in ((2, None), (4.5, None), (5, (6, 2000, 92))):
             draw(v)
-            assert v.time == now + 1 and panel.state.current == point
-            assert panel.state.marker.visible == (point is not None)
+            assert v.time == now + 1 and panel.state.current == current
+            assert panel.state.marker.visible == (current is not None)
             assert (area.x_range, area.y_range) == ranges
         area.camera.local.x += 50
         v.reset()

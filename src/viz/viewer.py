@@ -453,7 +453,7 @@ class Viewer:
         if view.look == "path":
             traces = [p for p in self.panels if p.track.kind == "trace"]
             return TIME, *(p.name for p in traces if not p.track.is_frame)
-        if view.look == "image" or track.kind == "trace" and not track.is_frame:
+        if view.look == "image" or (track.kind == "trace" and not track.is_frame):
             return (VALUE,)
         if track.kind == "intervals":
             return ("length",)
@@ -752,7 +752,7 @@ class Viewer:
         state, now = self._state(), perf_counter()
         changes = {name: new for name, new in state.items() if new != self._known[name]}
         moves = changes.keys() <= {"time", "center"}
-        if not changes or self.playing and moves and now - self._told_at < TELLS:
+        if not changes or (self.playing and moves and now - self._told_at < TELLS):
             return
         self._known, self._told_at = state, now
         for entry in tuple(self._listeners):
@@ -1810,9 +1810,9 @@ class Viewer:
         if by != ONE and not (field and field.plain):
             raise ValueError(f"The colors of {new.name} need the field {by!r}")
         own = {}
-        for (name, code), color in rule.own.items():
+        for (name, label), color in rule.own.items():
             if name in new.fields and new.fields[name].plain:
-                moved = new.fields[name].code_of(old.fields[name], code)
+                moved = new.fields[name].code_of(old.fields[name], label)
                 if moved is not None:
                     own[name, moved] = color
         if own != rule.own:
@@ -1880,7 +1880,7 @@ class Viewer:
         # An animation that raises would stop all later drawing.
         try:
             self._advance()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (_report shows and logs it)
             self._report(exc)
             # A newer seek still gets its read.
             self._stalled = not self.loader.cancelled.is_set()

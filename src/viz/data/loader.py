@@ -52,7 +52,7 @@ def _read(requests, decoders, indices, window, cancelled, playing, previous):
             return call(*args)
         except Abandoned:
             raise  # nobody waits for this window any more
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (the view tells about it)
             failures[source] = describe_error(exc), perf_counter() - start, format_exc()
             exc.with_traceback(None)  # its frames hold the samples of this window
 

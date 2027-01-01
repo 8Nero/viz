@@ -170,7 +170,7 @@ def _read(session, problems, taken):
                     key = str(file.parent), name
                     found.setdefault(key, item)
                     sources.setdefault(key, []).append(str(file))
-        except Exception as exc:  # a damaged file can fail in any way
+        except Exception as exc:  # noqa: BLE001 (a damaged file can fail in any way)
             if (str(file.parent), _name(path, known)) not in taken:
                 problems[str(file)] = _reason(exc)
     for (folder, name), files in sources.items():
@@ -290,7 +290,7 @@ def _recordings(subject, ses, problems):
                 raise ValueError(f"Another recording of {name} also has session {ses}")
             probe, contacts = read_probe(path / "probe.json", name)
             lfp = _cut(path, part, contacts)
-        except Exception as exc:  # a damaged file can fail in any way
+        except Exception as exc:  # noqa: BLE001 (a damaged file can fail in any way)
             problems[place] = _reason(exc)
         else:
             names.add(name)

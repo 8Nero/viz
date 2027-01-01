@@ -501,7 +501,7 @@ class Timeline:
         """The event or interval that is selected or under the pointer, in bright."""
         viewer, spot, stamps = self.viewer, self._spot, self.stamps[lane.name]
         view, ink = viewer.views[lane.name], u32(self.ui.colors.bright)
-        if stamps.kind == "samples" or stamps.kind == "events" and view.has_rows:
+        if stamps.kind == "samples" or (stamps.kind == "events" and view.has_rows):
             return
         chosen = {view.picked, spot.position if spot and spot.name == lane.name else None}
         for i in chosen - {None}:
@@ -612,7 +612,7 @@ class Timeline:
         near = stamps.spans[:, 1].searchsorted(t)
         inside = near < len(stamps.spans) and stamps.spans[near, 0] <= t
         # Without a position there is no event or interval here. A group tells its rate.
-        if not inside or stamps.kind != "samples" and not view.has_rows:
+        if not inside or (stamps.kind != "samples" and not view.has_rows):
             return "none here"
         if stamps.kind == "events":
             row, count = view.told, self._columns

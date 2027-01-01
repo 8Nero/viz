@@ -592,7 +592,7 @@ class Controls(ImguiWindow):
             event["stop_propagation"] = True
         if not text.isascii():
             text = place  # Greek and Cyrillic letters keep the US place
-        wanted = turn == "first" or turn == "repeat" and text in HELD
+        wanted = turn == "first" or (turn == "repeat" and text in HELD)
         if text and wanted and not self._typing and self._act(text):
             event["stop_propagation"] = True  # or it would be the first one in Find
 
@@ -616,7 +616,7 @@ class Controls(ImguiWindow):
         busy = self._typing or self._in_menu or imgui.is_mouse_down(0)
         before, self._down = self._down, imgui.is_key_down(key)
         # ImGui can take the press a frame late, after a click or the end of the last press.
-        if busy or before and not self._down:
+        if busy or (before and not self._down):
             self._held = None
         elif before and imgui.get_key_pressed_amount(key, *REPEAT):
             self._act(shortcut)  # the press itself has acted already
@@ -695,7 +695,7 @@ class Controls(ImguiWindow):
         imgui.internal.error_recovery_store_state(state)
         try:
             self._draw()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (the viewer reports it)
             io = imgui.get_io()
             # Close what the widget left open without raising or printing on every frame.
             io.config_error_recovery_enable_assert = False
@@ -1147,7 +1147,7 @@ class Controls(ImguiWindow):
         imgui.push_id(self.view_ids[view.name])
         v = self.viewer
         # The name of a narrow view needs the room of the other button.
-        if v.maximized or len(v.placed.views) > 1 and width >= 160:
+        if v.maximized or (len(v.placed.views) > 1 and width >= 160):
             if self.icon(
                 icons.ICON_FA_COMPRESS if v.maximized else icons.ICON_FA_EXPAND,
                 "Bring the others back" if v.maximized else "Fill the window",

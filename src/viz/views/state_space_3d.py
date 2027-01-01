@@ -507,7 +507,7 @@ class StateSpace3D(StateSpace):
         A line below a pointed sample tells its height.
         """
         self._names = {}
-        if not self.box.visible or hover is None and not self.panel.guides:
+        if not self.box.visible or (hover is None and not self.panel.guides):
             return
         (x0, y0, level), (x1, y1, _) = self._sides
         # Two axes along the rim in front, and an upright edge. From the places inside a line of

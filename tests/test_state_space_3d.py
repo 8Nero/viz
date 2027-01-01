@@ -1081,7 +1081,7 @@ def test_the_walls_have_a_grid_at_the_numbers_which_no_turn_changes(flight, labe
             draw(v)
             # Where one side fills the plot there is room for more lines.
             straight = angle in ((-90, 90), (0, 0))
-            assert state.steps == steps or straight and max(state.steps) <= 1
+            assert state.steps == steps or (straight and max(state.steps) <= 1)
             assert state.grid.visible
             lines, (back, front) = drawn(state.grid).reshape(-1, 4, 3)[:, :3], state._sides
             for axis, step in enumerate(state.steps):
@@ -1364,7 +1364,7 @@ def test_the_theme_and_the_spikes_of_a_unit_reach_the_box(flight):
 def test_a_flat_path_and_two_in_3d_of_one_frame_keep_apart(flight):
     units = nap.TsGroup({3: nap.Ts([46, 48, 55]), 8: nap.Ts([50])})
     columns = {"flat": "xy", "deep": "xyz", "turned": "zxy"}
-    objects = {name: flight for name in columns} | {"units": units}
+    objects = dict.fromkeys(columns, flight) | {"units": units}
     with open_viewer(objects, center=50, span=20) as v:
         for name, axes in columns.items():
             v.set_state_space(name, *axes, reference=flight.time_support)

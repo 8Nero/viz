@@ -342,7 +342,7 @@ class Facts:
         # The table reaches down to the bar. A drag can also end outside the window.
         low = imgui.get_io().display_size.y - self.ui.size
         inside = mouse.x >= self.x and y <= mouse.y < low and not self.ui._outside
-        if not inside or self._kept and self._kept[0] != self._table_key():
+        if not inside or (self._kept and self._kept[0] != self._table_key()):
             self._kept = None
         order = self._kept[1] if self._kept else self._order()
         reveal = None
@@ -482,7 +482,7 @@ class Facts:
     def _squares(self):
         """The color of every row, or None if they say nothing."""
         view = self.view
-        if self._tinted() or view.track.kind == "intervals" and view.paint.by != ONE:
+        if self._tinted() or (view.track.kind == "intervals" and view.paint.by != ONE):
             return view.paint.table
         return None
 
@@ -495,12 +495,12 @@ class Facts:
         fields = self.view.fields
         for k, (name, left, width) in enumerate(columns):
             sorts = self.view in self.viewer.panels
-            sorts &= name is None or name in fields and fields[name].plain
+            sorts &= name is None or (name in fields and fields[name].plain)
             clicked, hot = w.target(name or self.view.noun, f"column{k}", left, y, width)
             if clicked and sorts:
                 self._sort(name)
             sorted_by = sorts and by == name and (name is not None or down)
-            ink = colors.bright if sorted_by or hot and sorts else colors.hint
+            ink = colors.bright if sorted_by or (hot and sorts) else colors.hint
             with w.font(bold=True):
                 text = fit(name or self.view.noun, width - 10)
                 extent = text_width(text)

@@ -181,7 +181,7 @@ def test_no_intervals_at_all_and_some_again():
         draw(viewer)
         view = viewer.views["stages"]
         assert view.track.groups.separate and view.lanes == 3
-        assert [color for color in view.chosen.own.values()] == ["#ff0000"]
+        assert list(view.chosen.own.values()) == ["#ff0000"]
 
 
 @pytest.mark.parametrize(

@@ -51,7 +51,7 @@ class Unsaved:
             if chosen or not self.viewer.unsaved:
                 imgui.close_current_popup()
             imgui.end_popup()
-            if chosen == "save" and self._save() or chosen == "discard":
+            if (chosen == "save" and self._save()) or chosen == "discard":
                 self.viewer.quit()
 
     def _ask(self):
@@ -79,4 +79,5 @@ class Unsaved:
 
     def _save(self):
         """Save all of them. Return whether that worked, or else the window stays."""
-        return all([self.ui.editing.write(name) for name in self.viewer.unsaved])
+        written = [self.ui.editing.write(name) for name in self.viewer.unsaved]
+        return all(written)  # after every one had its try

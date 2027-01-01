@@ -2836,6 +2836,7 @@ notebook = [
 dev = [
     { name = "jupyterlab" },
     { name = "pytest" },
+    { name = "ruff" },
 ]
 docs = [
     { name = "mkdocstrings", extra = ["python"] },
@@ -2865,6 +2866,7 @@ provides-extras = ["notebook"]
 dev = [
     { name = "jupyterlab", specifier = ">=4.7.0" },
     { name = "pytest", specifier = ">=8" },
+    { name = "ruff", specifier = ">=0.17" },
 ]
 docs = [
     { name = "mkdocstrings", extras = ["python"], specifier = ">=1.0" },

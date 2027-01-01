@@ -19,8 +19,8 @@ from .layers import (
     BandLayer,
     EventLayer,
     Glow,
-    Levels,
     HeatmapLayer,
+    Levels,
     TintLayer,
     TraceLayer,
 )
@@ -183,7 +183,7 @@ class Panel(View):
     @property
     def color_fields(self):
         """The fields that can color the rows of this look, or the intervals."""
-        if self.look != "rows" or self.track.kind == "events" and not self.track.is_group:
+        if self.look != "rows" or (self.track.kind == "events" and not self.track.is_group):
             return {}
         return {name: field for name, field in self.track.fields.items() if field.plain}
 
@@ -1074,7 +1074,7 @@ class Panel(View):
         """
         levels = ()
         stacked = self.has_trace and len(self.labels) > 1
-        if self.axis is not None or self.areas or self.has_trace and not stacked:
+        if self.axis is not None or self.areas or (self.has_trace and not stacked):
             levels = overlays.value_axis(draw, self)
             if self.track.is_group and row is not None:
                 overlays.row_names(draw, self, row)  # only the pointed unit, by its value

@@ -113,7 +113,7 @@ class Field:
     @property
     def labeling(self):
         """Whether the values can label groups of rows, as a few directions can."""
-        return self.kind == "label" or self.kind == "angle" and self.values.nunique() <= 12
+        return self.kind == "label" or (self.kind == "angle" and self.values.nunique() <= 12)
 
     @property
     def measured(self):

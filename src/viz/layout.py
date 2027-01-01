@@ -327,7 +327,7 @@ class Tree:
             return self._chosen(across).get(node, size) + self._foot(node, across, ruled)
         sizes = [self._fixed(kid, across, ruled) for kid in node.kids]
         standing = node.across and any(self._fixed(kid, True) is not None for kid in node.kids)
-        if None in sizes or standing and not across:
+        if None in sizes or (standing and not across):
             return None
         return sum(sizes) + len(sizes) - 1 if node.across == across else max(sizes)
 
@@ -337,7 +337,7 @@ class Tree:
     def _beside(self, split, beside):
         """Whether the members of a split stand if they are probes. Those of a column do if it
         is in a row and has nothing but probes. They share its height."""
-        return split.across or beside and self._fixed(split, True) is not None
+        return split.across or (beside and self._fixed(split, True) is not None)
 
     def _stands(self, node, beside=False):
         """Of each view whether its width counts and not its height, as for a probe that stands."""
@@ -397,7 +397,7 @@ class Tree:
         fixed = [self._fixed(kid, across, ruled) for kid in node.kids]
         least = [self._least(kid, across, ruled) for kid in node.kids]
         feet = [self._foot(kid, across, ruled) for kid in node.kids]
-        if beside and not across or None not in fixed and room > sum(fixed):
+        if (beside and not across) or (None not in fixed and room > sum(fixed)):
             fixed = [None] * n  # nothing else would fill the space
         sizes = _allot(room, fixed, least, feet, node.shares)
         # Round the edges, not the sizes, so that nothing is lost.
@@ -659,7 +659,7 @@ class Tree:
         beside = self._beside(node, beside)
         kids = [self._write(kid, over, beside) for kid in node.kids]
         sharing = [i for i, free in enumerate(self._free(node.kids, node.across)) if free]
-        if beside and not node.across or not sharing:
+        if (beside and not node.across) or not sharing:
             sharing = range(len(kids))
         usual = self._usual_shares(node.kids, node.across)
         ratios = [node.shares[i] / usual[i] for i in sharing]

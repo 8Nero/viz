@@ -140,7 +140,7 @@ class Moving:
             return
         if self._named is None and viewer.maximized:
             viewer.maximize()  # a view from the session goes to a place among all of them
-        if viewer.maximized or self._shown and len(viewer.layout.shown) < 2:
+        if viewer.maximized or (self._shown and len(viewer.layout.shown) < 2):
             return  # there is no other place
         drop, on_top, words = self._aim(view, *io.mouse_pos)
         if released:

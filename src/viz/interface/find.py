@@ -329,7 +329,7 @@ def gestures(viewer):
         if viewer.editing is not None:
             yield "Shift + drag, then 1 … 9", "Label that time. 0 clears it"
             yield "Drag an end", f"Move it in {viewer.editing}. Alt leaves a neighbor in place"
-        if any(p.has_rows and p.count > 1 or p.track.groups for p in panels):
+        if any((p.has_rows and p.count > 1) or p.track.groups for p in panels):
             yield "Inspector row", "Point at a row or label to see it stand out in the plots"
             yield "An eye in the inspector", "Hide one. Shift for a range, Alt for all others"
         if any(probe.visible for probe in viewer.probe_views):

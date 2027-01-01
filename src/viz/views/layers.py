@@ -124,7 +124,7 @@ class TraceLayer(Layer):
         super().__init__(panel, track, owner, slot)
         # Without a unit of its own a line has that of the scale it lies on.
         axis = None if self.alone else panel.axis
-        self.turn = owner.turn or axis and TURNS.get(axis.unit)
+        self.turn = owner.turn or (axis and TURNS.get(axis.unit))
         self.reader = track.frame_reader(None, turn=self.turn)
         self._colored = None  # how many vertices were there when the colors were written last
         self.own = TraceScale()  # for a line over rows that have no values

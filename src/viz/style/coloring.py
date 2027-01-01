@@ -67,7 +67,7 @@ def full_turn(paint):
 
 def _endless(cmap, limits, turn):
     """Whether a map starts over at its ends, so that every value has a place on it."""
-    return cmap.kind == "cyclic" or bool(turn) and math.isclose(limits[1] - limits[0], turn)
+    return cmap.kind == "cyclic" or (bool(turn) and math.isclose(limits[1] - limits[0], turn))
 
 
 def _bent(cmap, limits):
@@ -149,14 +149,14 @@ class Paint:
         cmap = self.automatic if chosen is None else colormap(chosen, palette)
         # Rows and texts always count as labels. Numbers do with a map that is made for labels,
         # and those that look like labels also with one that has single colors.
-        by_label = not numeric or cmap.kind == "labels" or labels and cmap.colors is not None
+        by_label = not numeric or cmap.kind == "labels" or (labels and cmap.colors is not None)
         if by_label:
             cmap = spread(cmap, self.count if field is None else len(field.names))
         self.map = cmap = cmap.clear_of(palette.surface)
         self._missing = missing = rgba([palette.muted])
         if not by_label:
             # A full turn gives an angle the same color, whatever the others are.
-            turn = field.turn or cmap.kind == "cyclic" and _turn(*field.limits)
+            turn = field.turn or (cmap.kind == "cyclic" and _turn(*field.limits))
             usual = _around(cmap, turn) if turn else field.limits
             self.limits = rule.limits.get(by, usual)
             return
@@ -212,12 +212,12 @@ class ValueColors:
         """
         if self.span is None:
             self.first = self.span = self.seen = span
-        elif self.turn or not grow and self.map.kind != "cyclic":
+        elif self.turn or (not grow and self.map.kind != "cyclic"):
             return
         else:
             known, turn = self.seen, _turn(*self.seen)
             self.seen = min(span[0], known[0]), max(span[1], known[1])
-            if self.seen == known or not grow and turn and turn == _turn(*self.seen):
+            if self.seen == known or (not grow and turn and turn == _turn(*self.seen)):
                 return
             if grow:
                 self.span = self.seen
@@ -255,7 +255,7 @@ class ValueColors:
 
     def _fitted(self, cmap, low, high):
         """Limits for values in this span, with zero where a map has a place for it."""
-        if turn := self.turn or cmap.kind == "cyclic" and _turn(low, high):
+        if turn := self.turn or (cmap.kind == "cyclic" and _turn(low, high)):
             return _around(cmap, turn)
         if self.kind == "density":
             return 0.0, high or 1.0

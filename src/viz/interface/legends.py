@@ -177,7 +177,7 @@ class Legends:
         if panel.track.kind == "intervals":
             return self._labels(panel) if layer.enabled else ()
         by_label = panel.state is None and paint.swatches is not None
-        if not (layer.visible or panel.state) or panel.areas and not by_label:
+        if not (layer.visible or panel.state) or (panel.areas and not by_label):
             return ()
         if panel.has_rows and not layer.fills and panel.state is None:
             low = panel.subplot.viewport.rect[3] < LOW  # where pointing at the key hits a row

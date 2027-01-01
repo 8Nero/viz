@@ -30,6 +30,14 @@ requires = ["uv_build>=0.11.1,<0.12"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["jupyterlab>=4.7.0", "pytest>=8"]
+dev = ["jupyterlab>=4.7.0", "pytest>=8", "ruff>=0.17"]
 # Ruff breaks long signatures into lines.
 docs = ["mkdocstrings[python]>=1.0", "ruff>=0.8", "zensical>=0.1.8"]
+
+[tool.ruff]
+line-length = 96
+target-version = "py312"
+
+[tool.ruff.lint]
+# Mistakes and unclear code only. Names, annotations and sizes are left to the reader.
+select = ["BLE001", "C4", "F", "I", "RUF021"]

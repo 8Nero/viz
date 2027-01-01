@@ -772,7 +772,7 @@ class Track:
             return f"{self.name} holds {self.source.dtype} and needs floats that add up to one"
         try:
             fits = adds_up(self.source)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (a file can fail in any way)
             return f"Could not read {self.name}. {type(exc).__name__}: {exc}"
         return None if fits else f"The rows of {self.name} do not add up to one"
 
@@ -846,7 +846,7 @@ class Track:
         labels in their order is for edits by hand, where no row should jump or lose its color.
         """
         for name, field in old.fields.items():
-            kept = field.defined or keep and field.kind == "label"
+            kept = field.defined or (keep and field.kind == "label")
             new = self.fields.get(name)
             if kept and new and new.plain and not new.defined:
                 self.define(name, field.labels)
