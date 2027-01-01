@@ -80,11 +80,11 @@ KEYS = [
     Shortcut(
         "←  →",
         "step",
-        "Previous or next spike, event, interval or frame",
+        "Previous or next spike, event, interval, frame or sample",
         ["ArrowLeft", "ArrowRight"],
         both=(
-            "Previous spike, event, interval or frame",
-            "Next spike, event, interval or frame",
+            "Previous spike, event, interval, frame or sample",
+            "Next spike, event, interval, frame or sample",
         ),
     ),
     Shortcut(
@@ -527,6 +527,8 @@ class Controls(ImguiWindow):
             self.steps.release()
         elif self.timeline.open:
             self.timeline.toggle()
+        elif self.steps.line is not None:
+            self.steps.release()
 
     # Actions without a key.
 

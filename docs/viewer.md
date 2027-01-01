@@ -170,12 +170,14 @@ Each input has a view with its name at the top left. The strong line through the
 
 Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the unit under the pointer, or to the start or end of the interval under the pointer. On a [path](#paths) it goes to the time of the nearest sample.
 
+**Samples.** Zoom in until the samples of a trace are 22 pixels apart, and each gets a dot. The line between them steps back, because it only tells their order. It stays as it is for `"steps"` and for a trace colored by its value. The cursor then goes from dot to dot: a click takes it to the nearest sample of the trace under the pointer, and **←**, **→** and a drag on the ruler to those of the view clicked last. After **Esc** the arrows and the ruler move freely again. Playback always does. Zooming in ends at ten samples of the fastest trace, or at 10 ms if that is longer and there are events, intervals or videos.
+
 **Ruler.** Drag it to move the cursor in a window that holds still. Click the yellow time to type an exact one, then press Enter. If the cursor is out of view, its time waits at that edge with an arrow, and a click goes there.
 
 **Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, where a click goes to the next view like **Tab**, the [session](#the-session), the length of the window, the playback speed, an arrow for the session rows and [Find](#find).
 
 - **Session.** The box is the window. Drag it to move the window together with the cursor. A click goes to that time, or to the event or interval under the pointer. Cmd or Ctrl with scroll [zooms](#the-session) the session.
-- **Window length.** Drag it, or click and type one, such as `2`, `250 ms` or `5 min`. The cursor keeps its place, as with **−** and **+**. A double-click brings back the length that the figure opened with. A narrow window leaves it out.
+- **Window length.** Drag it, or click and type one, such as `2`, `250 ms` or `5 min`. The cursor keeps its place, as with **−** and **+**, and the [same limit](#pointer) holds. A double-click brings back the length that the figure opened with. A narrow window leaves it out.
 - **Speed.** Drag it, or click and type one. A double-click plays in real time.
 - **Loop.** While a loop is on, its icon turns it off.
 
@@ -184,7 +186,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | Key | Action |
 |---|---|
 | Space | Play or pause |
-| ← → | Previous or next spike, event, interval or frame |
+| ← → | Previous or next spike, event, interval, frame or sample |
 | Shift ← → | Step a whole window |
 | Cmd ← → | Previous or next start or end in the view that Tab or a click chose last: of its intervals, or of the epochs in its `time_support` |
 | Tab, Shift Tab | Go to the next view or the one before. The keys, an open inspector and a view that fills the window follow, and the bar shows its row |
@@ -213,7 +215,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 
 Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever its layout. Hold an arrow, `+` or `-` to repeat it. In an open menu or list the arrows and Enter move and choose.
 
-**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in the bar. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright until **Esc**, and its timestamps take the bar. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
+**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals, to video frames or to the [samples](#pointer) of a trace that is close enough to show them, if the next one is within a quarter window. For anything else, such as a trace from further away, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in the bar. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright until **Esc**, and its timestamps take the bar. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
 
 **Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Ranges and gains stay as they are. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval or measured time, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
 

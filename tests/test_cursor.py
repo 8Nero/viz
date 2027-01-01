@@ -9,13 +9,16 @@ import pytest
 
 import viz
 from tests._offscreen import (
+    drag,
     draw,
     log_reads,
+    on_ruler,
     open_viewer,
     overlaid,
     pending_read,
     place,
     rgb,
+    strike,
     told,
 )
 
@@ -349,3 +352,49 @@ def test_a_span_zooms_around_the_cursor_only_while_it_is_in_view():
         v._pan(70)
         v.span = 10
         assert (v.time, v.center) == (53, 70)
+
+
+def test_the_cursor_goes_from_sample_to_sample_while_each_has_a_dot():
+    t = np.arange(5000) / 1000
+    with open_viewer({"lfp": nap.Tsd(t=t, d=np.sin(t))}, center=2, span=0.02) as v:
+        draw(v)
+        for between in 2.0033, 2.0038:  # a click and a drag on the ruler
+            x, y = place(v, "lfp", between)
+            drag(v, y, x)
+            assert v.time == t[round(between * 1000)]
+            v.seek(2)
+            (start, y), (stop, _) = on_ruler(v, "lfp", 2), on_ruler(v, "lfp", between)
+            drag(v, y, start, (start + stop) / 2, stop)
+            assert v.time == t[round(between * 1000)]
+        v.seek(2)
+        draw(v)
+        for key, to in ("ArrowRight", 2001), ("ArrowRight", 2002), ("ArrowLeft", 2001):
+            strike(v, key)
+            assert v.time == t[to]
+        strike(v, "Escape")  # gives the arrows back to the time
+        strike(v, "ArrowRight")
+        assert v.time == pytest.approx(t[2001] + 0.005)
+        v.seek(2, 0.2)  # too close for dots
+        draw(v)
+        x, y = place(v, "lfp", 2.0335)
+        drag(v, y, x)
+        assert v.time == pytest.approx(2.0335, abs=0.0002)
+
+
+def test_a_step_to_a_sample_far_away_stays_a_quarter_of_the_window():
+    with open_viewer({"level": nap.Tsd(t=[0, 900], d=[0, 1])}, center=10, span=4) as v:
+        draw(v)
+        strike(v, "ArrowRight")
+        assert v.time == 11
+
+
+@pytest.mark.parametrize(
+    ("others", "least"),
+    [({}, 0.1), ({"spikes": nap.Ts(t=[1, 2])}, 0.01), ({"laps": nap.IntervalSet(1, 2)}, 0.01)],
+)
+def test_zooming_stops_at_ten_samples_unless_other_data_can_be_closer(others, least):
+    t = np.arange(5000) / 100
+    with open_viewer({"speed": nap.Tsd(t=t, d=t)} | others, center=2, span=1) as v:
+        for _ in range(12):
+            strike(v, "+", "+")
+        assert v.span == pytest.approx(least)

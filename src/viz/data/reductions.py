@@ -45,6 +45,10 @@ class Window:
         """Whether the cursor is in the window. A zoom can round one at an edge to just outside."""
         return abs(self.time - self.center) <= 0.501 * self.span
 
+    def holds(self, t):
+        """Whether the cursor can go to a time without taking the window along."""
+        return abs(t - self.center) <= 0.48 * self.span  # as the clock has it with its MARGIN
+
     def check(self):
         """Stop a long read as soon as nobody waits for it."""
         if self.abandoned is not None and self.abandoned.is_set():

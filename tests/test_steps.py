@@ -46,7 +46,7 @@ def step(viewer, *keys):
 def test_the_arrows_step_through_what_was_clicked_last(session):
     v, steps = session, session.controls.steps
     left, right = "ArrowLeft", "ArrowRight"
-    assert steps.label == "2 s" and step(v, right, left) == [7, 5]
+    assert steps.label == "sample" and step(v, right, left) == [6, 5]
     assert step(v, "Shift+ArrowRight", "Shift+ArrowLeft") == [13, 5] and v.span == 8
     v.seek(5, 8)
     draw(v)
@@ -80,7 +80,7 @@ def test_tab_goes_through_the_views_as_they_lie_and_esc_gives_the_arrows_to_the_
         assert not v.controls._told[0]  # the name of the view and the bar tell it
     assert [name for name, _ in seen] == [*order[at + 1 :], *order[: at + 1]]
     labels = {"camera": "frame", "units": "unit", "licks": "licks", "laps": "laps"}
-    assert dict(seen) == {**labels, "signals": "2"}  # a trace has no steps of its own
+    assert dict(seen) == {**labels, "signals": "sample"}  # each of them has a dot
     assert v.views["units"].picked is None and steps.target is None
 
     assert step(v, "Tab", "ArrowDown", "ArrowLeft") == [5, 5, 2] and steps.label == "unit 5"
@@ -159,7 +159,7 @@ def test_tab_skips_hidden_views_without_steps_and_stays_in_a_field(session, widg
     draw(v)
     assert [view.name for view in steps.stops] == ["signals"]
     step(v, "Tab")
-    assert steps.label == "2 s"
+    assert steps.label == "sample"
 
     v.show("licks")
     draw(v)
@@ -168,7 +168,7 @@ def test_tab_skips_hidden_views_without_steps_and_stays_in_a_field(session, widg
         draw(v)
     assert v.controls._typing
     step(v, "Tab")
-    assert steps.label == "2 s"
+    assert steps.label == "sample"
 
 
 def test_ctrl_and_an_arrow_go_to_the_starts_and_ends_in_the_focused_view(session):
@@ -224,7 +224,7 @@ def test_a_step_through_time_neither_skips_data_nor_goes_back(session):
 
     v.center = 9
     draw(v)
-    click(v, (place(v, "signals", 9.9),) * 2)
+    click(v, (place(v, "signals", 9.9),) * 2)  # the sample at the edge would move it
     assert v._window.bounds == (8, 10)
     step(v, "Shift+ArrowRight")
     assert v._window.bounds == (10, 12)
@@ -339,7 +339,7 @@ def test_what_is_left_out_of_a_plot_is_neither_told_nor_copied_nor_stepped_throu
     v._select(v.views["units"], 1)
     assert tells("units")[1:] == ('session["units"][5]', "unit 5")
     v.set_columns("units", [3])
-    assert tells("units") == ("units", time, "2 s")
+    assert tells("units") == ("units", time, "sample")
     v._select(v.views["signals"], 2)
     v.set_columns("signals", ["a", "b"])
     assert tells("signals")[:2] == ("signals", time)

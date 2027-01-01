@@ -723,7 +723,7 @@ def test_traces_return_in_the_theme_colors_and_sizes_of_the_meantime(signals, st
         lines = v.views["states"].graphic
         colors = rgba([v.palette.labels[0], "#ff0000", v.palette.labels[2]])
         np.testing.assert_array_equal(drawn(lines).reshape(3, -1, 4)[:, 0], colors)
-        assert lines.alpha == 0.5
+        assert v.views["states"].primary.samples.alpha == 0.5
 
 
 def test_every_line_of_an_input_shares_the_map_and_limits_of_its_values():

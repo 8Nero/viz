@@ -637,6 +637,20 @@ class IntervalGroups:
         self.n_visible = int(self.shown.sum())
 
 
+def closest(tracks, whole, videos=False):
+    """The fewest seconds worth a look: ten samples of the fastest trace, or a tenth of the
+    `whole` session if it has only a few of them.
+
+    Events, the ends of intervals and frames can lie closer, so those ask for 10 ms or less.
+    """
+    steps = [np.diff(track.source.t[:10_000]) for track in tracks if track.kind == "trace"]
+    spans = [10 * float(np.median(step[step > 0])) for step in steps if (step > 0).any()]
+    if not spans:
+        return 0.001
+    alone = not videos and all(track.kind == "trace" for track in tracks)
+    return min(whole / 10 if alone else 0.01, *spans)
+
+
 def neighbor(times, t, forward):
     """The first time after t, or the last one before it, in a sorted array.
 

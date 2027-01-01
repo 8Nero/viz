@@ -354,8 +354,8 @@ def test_invalid_placements_and_conflicting_units():
 
 def test_export_contains_both_lines_and_aligned_bands_in_each_theme():
     objects = {
-        "raw": nap.Tsd(t=[0, 4], d=[0, 0]),
-        "other": nap.Tsd(t=[0.5, 3.5], d=[1, 1]),
+        "raw": nap.Tsd(t=np.linspace(0, 4, 100), d=np.zeros(100)),
+        "other": nap.Tsd(t=np.linspace(0.5, 3.5, 100), d=np.ones(100)),
         "licks": nap.Ts(t=[1, 2, 3]),
         "trials": nap.IntervalSet(1, 3),
     }
@@ -441,7 +441,7 @@ def test_dots_mark_samples_and_not_the_vertices_of_reduced_epochs():
 
 def test_comparison_color_is_independent_of_primary_row_colors():
     raw = nap.TsdFrame(t=[0, 2], d=[[0], [0]], metadata={"region": ["CA1"]})
-    reference = nap.Tsd(t=[0, 2], d=[1, 1])
+    reference = nap.Tsd(t=np.linspace(0, 2, 100), d=np.ones(100))
     with open_viewer({"raw": raw, "reference": reference}, center=1, span=2) as v:
         v.hide("reference")
         v.set_color("raw", by="region", cmap="Set2")

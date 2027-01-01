@@ -18,7 +18,7 @@ from pandas.api.types import is_scalar
 from . import code
 from .clock import Clock
 from .data import edits
-from .data.adapters import StateReader, Track, neighbor
+from .data.adapters import StateReader, Track, closest, neighbor
 from .data.loader import WindowLoader, describe_error
 from .data.reductions import Window
 from .data.session import Session
@@ -102,7 +102,8 @@ class Viewer:
             span = min(10.0, self.stop - self.start) or 1.0
         if center is None:
             center = self.start + min(span, self.stop - self.start) / 2
-        self._clock = Clock(self.start, self.stop, center, span)
+        shortest = closest(self.tracks, self.stop - self.start, videos=bool(session.videos))
+        self._clock = Clock(self.start, self.stop, center, span, shortest)
         self._fits = set()  # panels to fit once the window has loaded
         self._fault = None  # an unexpected error while drawing
         self._reported = set()  # unexpected errors that are already in the log

@@ -1022,7 +1022,18 @@ class Panel(View):
             snap = self.track.event_at(primary.data, t, self.order[row], reach)
             if snap is not None and not self.has_rows:
                 item = self.track.position_at(snap)
+        if snap is None:
+            snap = self._dot_at(t, row)
         return Hover(t, row, cell, item, snap)
+
+    def _dot_at(self, t, row):
+        """Time of the sample next to t in this row, while each of them has a dot, or None.
+
+        One at the very edge would take the window along after a click, and is left out.
+        """
+        lines = [q for q in self.samples_at(t, row).items() if q[0].spaced]
+        times = [float(time) for layer, (time, _) in lines if layer.data.window.holds(time)]
+        return min(times, key=lambda time: abs(time - t), default=None)
 
     @property
     def has_trace(self):

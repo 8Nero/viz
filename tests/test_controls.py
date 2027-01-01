@@ -332,7 +332,7 @@ def test_the_bar_plays_and_takes_back_a_speed_or_a_loop(widgets, wall):
 
 def test_the_bar_takes_the_length_of_the_window(widgets):
     """It changes around the cursor, and no length leaves the window without any time."""
-    with open_viewer({"lfp": nap.Tsd(t=np.arange(6000) / 10, d=np.zeros(6000))}) as v:
+    with open_viewer({"lfp": nap.Tsd(t=np.arange(60000) / 100, d=np.zeros(60000))}) as v:
         refresh(v, widgets)
         opening = v.span
         v.seek(300)

@@ -18,6 +18,8 @@ from .buffers import capacity_for, draw_quads, shade, tint, upload
 COVER = -1, 2  # beyond the rows on both sides, over the whole height of any view
 TICK = 0.74  # height of an event tick, as a fraction of its row
 FAINT = 0.25  # brightness of a tick for the smallest part of the most events per pixel
+APART = 22  # pixels from one sample of a trace to the next from which each gets a dot
+BETWEEN = 0.35  # opacity of the line between those dots, which only tells their order
 EDGE = 3  # pixels that the edge of a tick marker adds to its height
 
 
@@ -148,6 +150,7 @@ class TraceLayer(Layer):
         axis = None if self.alone else panel.axis
         self.turn = owner.turn or axis and TURNS.get(axis.unit)
         self.reader = track.frame_reader(None, turn=self.turn)
+        self.spaced = False  # whether the samples are so far apart that each has a dot
         self._colored = None  # how many vertices were there when the colors were written last
         self.own = TraceScale()  # for a line over rows that have no values
         self.usual = None  # the lowest and the highest value of each row in the session
@@ -257,7 +260,15 @@ class TraceLayer(Layer):
     def resize(self):
         marks = self.owner.marks
         self.samples.sizes = (6 if self.single else 5) * marks.width
-        self.graphic.alpha = self.samples.alpha = marks.opacity
+        self.samples.alpha = marks.opacity
+        self._fade()
+
+    def _fade(self):
+        """Let the line step back between dots, unless it holds values or has their colors."""
+        between = self.spaced and not (self.stepped or self.by_value)
+        alpha = self.owner.marks.opacity * (BETWEEN if between else 1)
+        if alpha != self.graphic.alpha:
+            self.graphic.alpha = alpha
 
     def fit(self):
         # In a stack that is squeezed, lines of full width would leave no gap between the rows.
@@ -268,7 +279,7 @@ class TraceLayer(Layer):
 
     def clear(self):
         super().clear()
-        self._colored = None
+        self._colored, self.spaced = None, False
 
     def beyond(self):
         """The (start, end) session times at which the line is above and below the plot."""
@@ -296,6 +307,7 @@ class TraceLayer(Layer):
         return tuple(g.data.buffer.draw_range[1] if g.visible else 0 for g in self.graphics)
 
     def recolor(self):
+        self._fade()
         self._colored = self._counts if self.data is not None else None
         if self.by_value and (span := self.span) is not None:
             if (usual := self.session_extent) is not None:
@@ -324,6 +336,7 @@ class TraceLayer(Layer):
         data, self._beyond = self.data, None
         if self.span is None:
             self.graphic.visible = self.samples.visible = False
+            self.spaced = False
             self._colored = None  # the rows can change places before the next samples
             return
         scale = self.scale
@@ -336,8 +349,9 @@ class TraceLayer(Layer):
             # One NaN separator per row lets a single line draw the whole stack.
             upload(self.graphic, scale.project(self._line, rows).reshape(-1, 2))
         # Dots mark samples, so the vertices of a reduced line get none by themselves.
-        apart = len(data.times) <= max(1, self.panel.subplot.viewport.rect[2] / 22)
-        if apart or shape == "dots":
+        self.spaced = len(data.times) <= max(1, self.panel.subplot.viewport.rect[2] / APART)
+        self._fade()
+        if self.spaced or shape == "dots":
             dots = scale.project(data.placed(scale.axis)[:, data.dots], rows)[:, :-1]
             upload(self.samples, dots.reshape(-1, 2))
         else:
