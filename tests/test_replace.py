@@ -115,6 +115,20 @@ def test_a_choice_for_a_label_goes_with_it_and_not_with_its_place():
         assert [names[code] for _, code in own] == ["Wake"]
 
 
+def test_a_filter_goes_with_its_field_and_hides_no_label_that_is_new():
+    first = epochs([1, 4], [2, 6], stage=["Wake", "REM"], depth=[1.0, 5])
+    with opened(first) as viewer:
+        viewer.filter_rows("stages", "stage", labels=["REM"])
+        viewer.filter_rows("stages", "depth", low=2)
+        more = epochs(
+            [1, 4, 7, 9], [2, 6, 8, 10], stage=["Wake", "REM", "A", "A"], depth=[9.0, 5, 3, 1]
+        )
+        viewer.replace("stages", more)
+        assert viewer.views["stages"].track.visible.tolist() == [False, True, True, False]
+        with pytest.raises(ValueError, match="needs the field 'depth'"):
+            viewer.replace("stages", epochs([1], [2], stage=["REM"]))
+
+
 def test_a_color_of_missing_labels_stays_theirs():
     gaps = epochs([1, 4], [2, 6], stage=["Wake", None])
     more = epochs([1, 4, 7], [2, 6, 8], stage=["Wake", None, "A"])

@@ -327,7 +327,7 @@ class Facts:
         return self.view.name, *self._sorting(), self.view.columns
 
     def _order(self):
-        """Source positions from top to bottom, hidden rows last and without hidden intervals."""
+        """Source positions from top to bottom, hidden ones last."""
         view = self.view
         if self._shared():
             hidden = tuple(i for i in range(view.count) if not view.shows(i))
@@ -345,11 +345,9 @@ class Facts:
                 order = np.arange(view.count)[:: -1 if down else 1]
             else:
                 order = view.fields[by].order(down)
-            if shown is not None and view.has_rows:
-                here = np.isin(order, shown)
+            if shown is not None:
+                here = np.isin(order, shown) if view.has_rows else shown[order]
                 order = np.concatenate((order[here], order[~here]))
-            elif shown is not None:
-                order = order[shown[order]]
             self._orders[view.name] = key, shown, order
         return order
 
@@ -777,13 +775,11 @@ class Facts:
         self._seen[view.name] = None if first else view.picked
 
     def _show_all(self):
-        viewer, view, track = self.viewer, self.view, self.view.track
-        if track.kind != "intervals":
+        viewer, view = self.viewer, self.view
+        if view.track.kind == "intervals":
+            viewer._filter(view, None, None)
+        else:
             viewer._select_columns(view, tuple(range(view.count)))
-            return
-        viewer.show_lengths(view.name)
-        if track.groups:
-            viewer.show_categories(view.name)
 
     def _toggle(self, i):
         """Hide or show a column or unit. With Alt keep only this one, or bring all back.

@@ -110,9 +110,26 @@ def words_on(viewer, name):
     return [text for (_, y), _, text in words if top <= y < top + height]
 
 
-def handles(widgets):
+def look_at(viewer, widgets, name):
+    """Leave only this column in the table, so that no other moves it out of sight."""
+    viewer.show_fields(viewer.controls.inspector.view.name, name)
+    refresh(viewer, widgets)
+
+
+def head(viewer, widgets, name, *path):
+    """Open what the head of a column offers, click some of it and close it again."""
+    look_at(viewer, widgets, name)
+    menu(viewer, widgets, f"More about {name}", *path)
+    strike(viewer, "Escape")
+    refresh(viewer, widgets)
+
+
+def handles(viewer, widgets):
     """The x of both handles at rest and the y of the histogram of lengths."""
-    (left, _), (right, bottom) = widgets["lengths"]
+    if "filter" not in widgets:
+        look_at(viewer, widgets, "length")
+        menu(viewer, widgets, "More about length")
+    (left, _), (right, bottom) = widgets["filter"]
     return left + 8, right - 8, bottom - 10
 
 
@@ -146,14 +163,13 @@ def test_labels_rows_and_filter_are_local_and_preserve_layout(annotations, widge
     inspect(v, widgets, "Behavior")
     reads = log_reads(v)
     window, sizes = v._window, [p.subplot.viewport.rect for p in v.time_panels]
-    menu(v, widgets, "labels", "location")
+    head(v, widgets, "location", "label by")
     groups = behavior.track.groups
     assert groups.name == "location" and groups.names == ("Arena", "Feeder", "Nest")
     assert behavior.lanes == 3 and behavior.paint.by == "location"
-    menu(v, widgets, "labels", "None")
+    head(v, widgets, "location", "label by")
     assert behavior.track.groups is None and behavior.lanes == 1
-    menu(v, widgets, "labels", "action")
-    menu(v, widgets, "rows1")
+    head(v, widgets, "action", "rows")
     loaded = behavior.primary.data
     menu(v, widgets, "source", "location")
     stages, actions = sleep.track.groups, behavior.track.groups
@@ -161,7 +177,7 @@ def test_labels_rows_and_filter_are_local_and_preserve_layout(annotations, widge
     assert stages.name == "stage" and "Sleep" not in reads
 
     inspect(v, widgets, "Sleep")
-    menu(v, widgets, "rows1")
+    head(v, widgets, "stage", "rows")
     assert sleep.lanes == 3 and behavior.lanes == 4
     menu(v, widgets, "show1")  # REM
     assert sleep.lanes == 2 and behavior.lanes == 4
@@ -171,7 +187,7 @@ def test_labels_rows_and_filter_are_local_and_preserve_layout(annotations, widge
     assert behavior.track.interval_at(300) == pytest.approx((264, 362 - 1e-6))
     menu(v, widgets, "every")
     assert stages.shown.all() and sleep.lanes == 3
-    menu(v, widgets, "rows0")
+    head(v, widgets, "stage", "rows")
     assert sleep.lanes == 1 and behavior.lanes == 4 and sleep.graphic.visible
     assert sizes == [p.subplot.viewport.rect for p in v.time_panels] and v._window == window
 
@@ -553,12 +569,14 @@ def test_missing_values_and_the_text_missing_hide_independently(widgets):
         assert track.neighbor(0.5, True) == 4 and track.interval_at(2.5) is None
         menu(v, widgets, "show2", "show0")
         assert drawn(v, "Periods") == [2, 4]
-        v.group_intervals("Periods", "side")  # another field starts with all of its labels
+        v.group_intervals("Periods", "side")  # other labels bring nothing back
         draw(v)
+        assert drawn(v, "Periods") == [2, 4] and track.groups.shown.all()
+        menu(v, widgets, "every")
         assert drawn(v, "Periods") == [0, 2, 4]
 
 
-def test_a_number_is_on_the_list_of_labels_while_python_uses_it_and_rows_stay_apart(widgets):
+def test_a_number_can_be_taken_off_as_label_while_python_uses_it_and_rows_stay_apart(widgets):
     fields = {
         "score": [0.5, 1.25],
         "mixed": np.array(["left", 1], dtype=object),
@@ -569,13 +587,14 @@ def test_a_number_is_on_the_list_of_labels_while_python_uses_it_and_rows_stay_ap
         panel = v.panels[0]
         v.group_intervals("Periods", "score", separate=True)
         inspect(v, widgets, "Periods")
-        menu(v, widgets, "labels")
-        for line, text in enumerate(("None", "mixed", "side", "score")):
-            assert widgets[text] is widgets[f"item{line}"]
-        menu(v, widgets, "side")
+        head(v, widgets, "score", "label by")
+        assert panel.track.groups is None and panel.lanes == 1
+        v.group_intervals("Periods", "score", separate=True)
+        head(v, widgets, "side", "label by")
         assert panel.track.groups.name == "side" and panel.lanes == 2
-        menu(v, widgets, "labels")
-        assert "item2" in widgets and "item3" not in widgets
+        look_at(v, widgets, "score")
+        menu(v, widgets, "More about score")
+        assert "filter" in widgets and "label by" not in widgets
 
 
 def test_a_search_finds_one_of_569_labels_in_a_small_light_window(widgets):
@@ -694,12 +713,12 @@ def test_trials_can_be_labeled_and_filtered_by_a_few_directions(widgets):
         inspect(v, widgets, "trials")
         view = v.views["trials"]
         assert view.track.groups is None
-        click(v, widgets["labels"])
+        look_at(v, widgets, "phase_deg")
+        menu(v, widgets, "More about phase_deg")
+        assert "filter" in widgets and "label by" not in widgets  # there are too many
+        strike(v, "Escape")
         refresh(v, widgets)
-        assert "item1" in widgets and "item2" not in widgets  # there are too many phases
-        click(v, widgets["item1"])
-        refresh(v, widgets)
-        menu(v, widgets, "rows1")
+        head(v, widgets, "orientation", "rows")
         assert view.lanes == 4 and view.track.groups.names == ("0", "45", "90", "135")
         menu(v, widgets, "show1")
         assert view.lanes == 3 and len(view.track.starts) == 12
@@ -734,16 +753,47 @@ def test_the_table_and_the_label_counts_follow_the_filters_until_show_all(laps, 
         refresh(v, widgets)
         return [i for i in range(5) if f"row{i}" in widgets]
 
+    def hidden():
+        """Those that stay in the table in gray, below the others."""
+        assert rows() == [0, 1, 2, 3, 4]
+        below = sorted(range(5), key=lambda i: widgets[f"row{i}"][0].y)
+        return sorted(below[v.views["laps"].shown_count :])
+
     assert rows() == [0, 1, 2, 3, 4] and groups.counts.tolist() == [3, 2]
     assert "every" not in widgets
     v.show_lengths("laps", 1, 3)
-    assert rows() == [0, 2, 3] and groups.counts.tolist() == [2, 1]
+    assert hidden() == [1, 4] and groups.counts.tolist() == [2, 1]
     click(v, widgets["show1"])  # right
-    assert rows() == [0, 2] and groups.counts.tolist() == [2, 1]
+    assert hidden() == [1, 3, 4] and groups.counts.tolist() == [2, 1]
     assert drawn(v, "laps") == drawn(v, "laps", over="signal") == [0, 6]
     click(v, widgets["every"])
     assert rows() == [0, 1, 2, 3, 4] and "every" not in widgets
     assert drawn(v, "laps") == [0, 3, 6, 10, 15] and not reads
+
+
+def test_any_column_filters_the_intervals_in_every_plot_whatever_their_labels(laps, widgets):
+    v, _ = laps
+    head(v, widgets, "place", "nest")  # takes it out
+    assert drawn(v, "laps") == drawn(v, "laps", over="signal") == [6, 10, 15]
+    assert v.views["laps"].track.groups.counts.tolist() == [2, 1]
+    code = v.code()
+    v.group_intervals("laps", None)
+    v.filter_rows("laps", "score", low=1)
+    draw(v)
+    assert drawn(v, "laps") == [6, 10]  # without labels the other filter still counts
+    v.filter_rows("laps")
+    v.group_intervals("laps", "side")
+    exec(code, {"viewer": v})
+    draw(v)
+    assert drawn(v, "laps") == [6, 10, 15]
+
+
+def test_a_field_called_length_does_not_stand_in_for_the_time_that_intervals_take():
+    runs = nap.IntervalSet([0, 4], [1, 7], metadata={"length": [90.0, 20.0]})  # in cm
+    with open_viewer({"runs": runs}, center=5, span=10) as v:
+        v.show_lengths("runs", shortest=2)
+        draw(v)
+        assert drawn(v, "runs") == [4]
 
 
 def test_the_eye_behind_a_long_count_stays_in_reach_in_a_small_window(widgets):
@@ -760,7 +810,7 @@ def test_the_eye_behind_a_long_count_stays_in_reach_in_a_small_window(widgets):
 def test_length_handles_filter_while_they_move_and_a_double_click_lets_go(laps, widgets):
     v, reads = laps
     window = v._window
-    left, right, y = handles(widgets)
+    left, right, y = handles(v, widgets)
 
     def press(x):
         sweep(v, (x, y))
@@ -792,14 +842,14 @@ def test_length_handles_split_lengths_that_differ_by_little(widgets):
     trials = nap.IntervalSet(starts, starts + 10 + np.arange(10) / 100)
     with open_viewer({"trials": trials}, center=55, span=110) as v:
         inspect(v, widgets, "trials")
-        left, right, y = handles(widgets)
+        left, right, y = handles(v, widgets)
         drag(v, y, left, left + 12, (left + right) / 2)
         assert drawn(v, "trials") == starts[5:].tolist()
 
 
 def test_a_length_handle_leaves_the_other_bound_as_it_is(laps, widgets):
     v, _ = laps
-    left, right, y = handles(widgets)
+    left, right, y = handles(v, widgets)
     v.show_lengths("laps", shortest=2.004)
     draw(v)
     drag(v, y, right, right - 12, right - 20)
@@ -812,14 +862,14 @@ def test_a_length_handle_leaves_the_other_bound_as_it_is(laps, widgets):
 
 def test_a_length_handle_tells_the_new_length_from_its_first_move_on(laps, widgets):
     v, _ = laps
-    left, right, y = handles(widgets)
+    left, right, y = handles(v, widgets)
     sweep(v, (right, y))
-    with patch.object(v.controls.widgets, "middle") as said:
+    knobs = v.controls.widgets.knobs
+    with patch.object(v.controls.widgets, "knobs", side_effect=knobs) as said:
         pull_to(v, (left + right) / 2, y)
-    texts = {call.args[3] for call in said.call_args_list}
-    _, longest = v.views["laps"].track.lengths
-    told = {text for text in texts if text.endswith(" s")} - {f"{v.span:g} s"}  # of the bar
-    assert told == {f"up to {longest:g} s"}
+    told = {call.args[1][1] for call in said.call_args_list if call.args[0] == "end"}
+    _, longest = v.views["laps"].filters.chosen["length"]
+    assert told == {longest}
 
 
 def test_a_band_shorter_than_a_pixel_shows_where_its_neighbors_are_filtered_out():
@@ -900,7 +950,7 @@ def test_yes_and_no_a_single_value_and_no_value_can_all_be_labels():
             draw(v)
             assert drawn(v, "trials") == left
             assert track.neighbor(1, True) == (6 if left else None)
-        v.show_categories("trials")
+            v.show_categories("trials")
         draw(v)
         assert drawn(v, "trials") == [0, 3, 6]
 
@@ -919,7 +969,7 @@ def test_a_set_with_one_interval_has_a_table_and_loops_but_no_lengths_to_choose(
     signal = nap.Tsd(t=np.arange(6), d=np.arange(6))
     with open_viewer({"signal": signal, "rest": nap.IntervalSet(1, 3)}, center=5, span=10) as v:
         inspect(v, widgets, "rest")
-        assert {"row0", "shade"} <= set(widgets) and "lengths" not in widgets
+        assert {"row0", "shade"} <= set(widgets) and "More about length" not in widgets
         menu(v, widgets, "row0")
         assert v.time == 1 and tuple(v._picked_interval) == (1, 3)
         strike(v, "l")
@@ -949,7 +999,7 @@ def test_two_intervals_that_touch_stay_apart_for_jumps_loops_and_the_pointer(wid
     states = nap.IntervalSet([0, 4], [4 - 1e-6, 8], metadata={"state": ["NREM", "REM"]})
     with open_viewer({"states": states}, center=0, span=16) as v:
         inspect(v, widgets, "states")
-        assert drawn(v, "states") == [0, 4] and "lengths" not in widgets
+        assert drawn(v, "states") == [0, 4] and "More about length" not in widgets
         strike(v, "l")
         assert v.loop == (0, 4 - 1e-6)
         v.controls.steps.step(True)

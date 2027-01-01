@@ -14,7 +14,7 @@ from ..style.scales import TURNS, grouped, number
 IDS = {"id", "index", "uuid", "number"}
 ANGLES = {"angle", "phase", "heading", "direction", "orientation", "azimuth", "theta", "phi"}
 # What viz knows itself, in seconds, and the fewest decimals of each.
-SECONDS = {"start": 2, "end": 2, "length": 2, "time": 3, "since last": 3}
+SECONDS = {"start": 2, "end": 2, "length": 2, "duration": 2, "time": 3, "since last": 3}
 
 
 def fields_of(source):
@@ -28,7 +28,8 @@ def fields_of(source):
         own["start"] = source.start
         own["end"] = source.end
         # Rounded to a nanosecond, so that equal lengths stay equal.
-        own["length"] = lambda: np.round(source.end - source.start, 9)
+        name = "length" if "length" not in fields else "duration"  # one of the user stays
+        own[name] = lambda: np.round(source.end - source.start, 9)
     elif isinstance(source, nap.Ts):
         own["time"] = source.t
         own["since last"] = lambda: np.round(np.diff(source.t, prepend=np.nan), 9)
@@ -114,6 +115,11 @@ class Field:
     def labeling(self):
         """Whether the values can label groups of rows, as a few directions can."""
         return self.kind == "label" or self.kind == "angle" and self.values.nunique() <= 12
+
+    @property
+    def lasting(self):
+        """Whether these are the lengths of intervals, as viz works them out."""
+        return self.own and self.name in ("length", "duration")
 
     @property
     def measured(self):
@@ -208,7 +214,7 @@ class Field:
         if self.kind == "signed":
             high = max(-low, high)
             low = -high
-        elif self.own and self.name == "length":
+        elif self.lasting:
             # A few long ones would leave one color for the rest. Epochs that touch lose a
             # microsecond in pynapple, so lengths that read the same get one color too.
             high = float(self.values[np.isfinite(self.values)].quantile(0.97))

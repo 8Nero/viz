@@ -7,7 +7,7 @@ from functools import partial
 import numpy as np
 from imgui_bundle import imgui
 
-from ..data.filters import EVERYTHING, passes
+from ..data.filters import EVERYTHING
 from ..style.coloring import ONE
 from ..style.scales import counted, grouped, number, within
 from .pickers import Item, Popup, search
@@ -79,7 +79,7 @@ def told(field, kept):
 
 
 class Head:
-    """What can be done with one field of the channels or units of a view."""
+    """What can be done with one field of the channels, units or intervals of a view."""
 
     def __init__(self, ui, view, name):
         self.ui, self.viewer, self.view = ui, ui.viewer, view
@@ -90,7 +90,15 @@ class Head:
     def offered(view, name):
         """Whether there is anything to choose for this column."""
         field = view.fields.get(name)
-        if not view.has_rows or view.count < 2 or field is None:
+        if field is None:
+            return False
+        if view.track.kind == "intervals":
+            groups = view.track.groups
+            if field.labeling or groups and groups.name == name:
+                return True  # even one that tells nothing apart can be written on them
+        elif not view.has_rows:
+            return False
+        if view.count < 2:
             return False
         return field.plain and field.kind != "id" and not field.constant
 
@@ -110,7 +118,12 @@ class Head:
             several=True,
             foot=self._label_foot,
             foot_height=foot + 30,
+            valid=self.valid,
         )
+
+    def valid(self):
+        """Whether the view still has these values. An edit or a detector can replace them."""
+        return self.view.fields.get(self.name) is self.field
 
     def keep(self, kept):
         self.viewer._filter(self.view, self.name, kept)
@@ -119,11 +132,11 @@ class Head:
 
     def _shown(self):
         """The codes of the labels that the filter leaves in the plot."""
-        kept = self.view.filters.chosen.get(self.name)
-        if isinstance(kept, frozenset):
-            return kept
-        codes = self.field.groups[0]
-        return frozenset((codes if kept is None else codes[passes(self.field, kept)]).tolist())
+        return frozenset(np.flatnonzero(self.view.filters.labels(self.name)).tolist())
+
+    def _every(self):
+        """The codes of all labels, also of those that no row has yet."""
+        return frozenset(range(len(self.field.groups[1])))
 
     def _labels(self):
         codes, names = self.field.groups
@@ -135,7 +148,7 @@ class Head:
 
     def _toggle(self, code):
         """Take a label out or back in. With Alt keep only this one, or bring all back."""
-        shown, every = self._shown(), frozenset(self.field.groups[0].tolist())
+        shown, every = self._shown(), self._every()
         if imgui.get_io().key_alt:
             new = every if shown == {code} else frozenset([code])
         else:
@@ -145,11 +158,11 @@ class Head:
     def _label_foot(self, x, y, width):
         w, shown = self.ui.widgets, self._shown()
         every = frozenset(self.field.groups[0].tolist())
-        whole = shown == every
+        whole = every <= shown
         tip, role = ("Hide all", "none") if whole else ("Show all", "all")
         if w.eye(whole, tip, role, x + 17, y + 17):
             self.keep(frozenset() if whole else None)
-        text = f"{len(shown)} of {counted(len(every), 'label')}"
+        text = f"{len(shown & every)} of {counted(len(every), 'label')}"
         w.text(x + width - 14, y + 17, text, self.ui.colors.hint, right=True)
         self.draw_switches(x, y + 30, width)
 
@@ -171,7 +184,23 @@ class Head:
             down = view.descending if sorts else None
             change = partial(view.sort_by, name, down, not on)
             switches.append(("Place rows on its scale", "on scale", on, change))
+        if view.track.kind == "intervals":
+            switches += self._labelings()
         return switches
+
+    def _labelings(self):
+        """Whether these values are the labels of the intervals, and give them their rows."""
+        viewer, view, name, groups = self.viewer, self.view, self.name, self.view.track.groups
+        labels = bool(groups) and groups.name == name
+        if not (labels or self.field.labeling):
+            return
+        apart = bool(groups) and groups.separate
+        group = partial(viewer.group_intervals, view.name, named=view.named)
+        change = partial(group, None) if labels else partial(group, name, separate=apart)
+        yield "Label by it", "label by", labels, change
+        if self.ui.inspector.in_rows(view):
+            own = labels and apart
+            yield "A row for each", "rows", own, partial(group, name, separate=not own)
 
     def draw_switches(self, x, y, width):
         w = self.ui.widgets
@@ -190,7 +219,7 @@ class _Numbers(Popup):
     width = 236
 
     def __init__(self, head, rect, foot):
-        super().__init__(head.ui, head.key, head.view, rect)
+        super().__init__(head.ui, head.key, head.view, rect, head.valid)
         self._head = head
         self._bars = bars_of(head.field.values.to_numpy(float))
         self._filter = 88 if self._bars else 0

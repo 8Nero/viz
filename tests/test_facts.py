@@ -408,13 +408,13 @@ def test_sorting_intervals_or_events_changes_only_their_table(widgets):
         assert v._window == window and not reads
 
 
-def test_intervals_that_are_filtered_out_leave_the_table_too(widgets):
+def test_intervals_that_are_filtered_out_go_below_the_others(widgets):
     with open_viewer({"laps": laps()}, center=5, span=10) as v:
         inspect(v, widgets, "laps")
         menu(v, widgets, "score")
         v.show_lengths("laps", shortest=1)
         refresh(v, widgets)
-        assert rows(widgets) == [2, 0, 3] and "3 of 5 intervals" in lines(v)
+        assert rows(widgets) == [2, 0, 3, 4, 1] and "3 of 5 intervals" in lines(v)
         menu(v, widgets, "Show all")
         assert rows(widgets) == [2, 4, 0, 3, 1] and "5 intervals" in lines(v)
 

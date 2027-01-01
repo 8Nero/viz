@@ -11,6 +11,7 @@ import pynapple as nap
 
 from ..style.scales import short_names
 from .fields import Field, fields_of
+from .filters import Filters, carried
 from .reductions import (
     BLOCK_VALUES,
     Window,
@@ -622,17 +623,14 @@ class IntervalGroups:
         self.field = field
         self.codes, self.names = field.groups
         self.shown = np.ones(len(self.names), dtype=bool)
-        self.counts = None  # of the intervals with each label and a length on show
+        self.counts = None  # of the intervals with each label that pass the other filters
         self.positions = np.arange(len(self.names))  # row of each label among those on show
         self.n_visible = len(self.names)
         self.separate = False
 
-    def set_visible(self, code, visible):
-        """Keep the rows in sync with the labels on show. None stands for all labels."""
-        if code is None:
-            self.shown[:] = visible
-        else:
-            self.shown[code] = visible
+    def show(self, shown):
+        """Show these labels, with the rows in sync."""
+        self.shown = shown
         self.positions = np.cumsum(self.shown) - 1
         self.n_visible = int(self.shown.sum())
 
@@ -721,7 +719,8 @@ class Track:
         self.fields = fields_of(obj)
         support = obj if self.kind == "intervals" else obj.time_support
         self.support = support.values  # one (start, end) row per epoch
-        self.groups = self.lengths = self.visible = None
+        self.groups = self.visible = None
+        self.filters = Filters(self)
         if self.kind == "intervals":
             self.group_intervals(self.usual_labels())  # which also sets self.read
         # All timestamps in order, those of a group merged. A subclass reads them from a file,
@@ -908,10 +907,12 @@ class Track:
             self.group_intervals(None)  # they were turned off
         if self.groups and groups and name == self.groups.name:
             self.groups.separate = groups.separate
-            for code in np.flatnonzero(~groups.shown):
-                if (new := self.groups.field.code_of(groups.field, code)) is not None:
-                    self.groups.set_visible(new, False)
-        self.show_lengths(old.lengths)
+        for name, kept in old.filters.chosen.items():
+            new = self.fields.get(name)
+            if new is None or not (new.plain if isinstance(kept, frozenset) else new.numeric):
+                raise ValueError(f"The filter of {self.name} needs the field {name!r}")
+            self.filters.keep(name, carried(old.fields[name], new, kept))
+        self._filter()
 
     def become(self, new):
         """Hold the data of another track, for all views and layers that refer to this one."""
@@ -919,30 +920,29 @@ class Track:
 
     def show_label(self, code, visible):
         """Show or hide the intervals with one label, or all of them with None."""
-        self.groups.set_visible(code, visible)
+        shown = self.groups.shown.copy()
+        shown[slice(None) if code is None else code] = visible
+        kept = None if shown.all() else frozenset(np.flatnonzero(shown).tolist())
+        self.filter(self.groups.name, kept)
+
+    def filter(self, name, kept):
+        """Keep only these intervals in every plot. None lets go of the filter of a field."""
+        self.filters.keep(name, kept)
         self._filter()
 
-    def show_lengths(self, lengths):
-        """Leave out the intervals beyond these two lengths. None brings them back."""
-        self.lengths = lengths
-        self._filter()
+    @property
+    def lengths(self):
+        """The name of the field with the lengths of the intervals."""
+        return next(name for name, field in self.fields.items() if field.lasting)
 
     def _filter(self):
         """Work out once which intervals are left, for drawing, navigation and the table."""
-        groups, starts, masks = self.groups, self.support[:, 0], []
-        if self.lengths is not None:
-            # A difference of two times is not exact to the last digit, and pynapple cuts a
-            # microsecond off an interval that touches the next one.
-            low, high = self.lengths[0] - 1.5e-6, self.lengths[1] + 1.5e-6
-            taken = self.support[:, 1] - starts
-            masks.append((low <= taken) & (taken <= high))
+        groups, filters, starts = self.groups, self.filters, self.support[:, 0]
         if groups is not None:
-            # The only mask so far is that of the lengths. A hidden label counts as well.
-            codes = groups.codes[masks[0]] if masks else groups.codes
+            codes = groups.codes[filters.passing(but=groups.name)]  # also of a hidden label
             groups.counts = np.bincount(codes, minlength=len(groups.names))
-            if not groups.shown.all():
-                masks.append(groups.shown[groups.codes])
-        self.visible = np.logical_and.reduce(masks) if masks else None
+            groups.show(filters.labels(groups.name))
+        self.visible = filters.passing() if filters.chosen else None
         self.starts = starts if self.visible is None else starts[self.visible]
 
     @property
@@ -950,7 +950,7 @@ class Track:
         return self.visible is None or len(self.starts) > 0
 
     def interval_visible(self, row):
-        """Whether the labels and lengths on show leave the interval at a source position."""
+        """Whether the filters leave the interval at a source position."""
         return self.visible is None or self.visible[row]
 
     def _epoch(self, t):

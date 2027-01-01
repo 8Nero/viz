@@ -8,7 +8,6 @@ from imgui_bundle import imgui
 
 from ..data.adapters import ThresholdReader
 from ..data.fields import first_fields
-from ..data.filters import Filters
 from ..layout import FOOT, HEAD, LOW
 from ..style import overlays
 from ..style.coloring import AUTOMATIC, EACH, ONE, VALUE, Paint, ValueColors, check_paint
@@ -54,7 +53,6 @@ class Panel(View):
         self.rows = arrange(track.row_order(None), len(track.labels))
         self.columns = track.column_indices(None) if track.is_frame else None
         self.column_set = frozenset(self.columns or ())
-        self.filters = Filters(track)
         self.sort_field = None
         self.descending = None  # whether the highest is on top. None leaves it to viz
         self.unit = unit  # of the values, or of the scale that shares of one are spread along
@@ -190,13 +188,19 @@ class Panel(View):
             return {}
         return {name: field for name, field in self.track.fields.items() if field.plain}
 
+    @property
+    def filters(self):
+        """What the values of the fields leave on show."""
+        return self.track.filters
+
     def _usual_fields(self):
         fields = self.fields
         if self.track.unit:  # already next to every value
             fields = {k: v for k, v in fields.items() if k not in ("unit", "units")}
+        labels = [self.track.groups.name] if self.track.groups else []
         return first_fields(
             fields,
-            [self.follows("rows"), self.sort_field, *self.filters.chosen],
+            [self.follows("rows"), self.sort_field, *labels, *self.filters.chosen],
             self.live_fields,
         )
 

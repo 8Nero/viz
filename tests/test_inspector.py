@@ -916,7 +916,7 @@ def test_every_inspector_goes_from_what_is_shown_to_its_look_and_the_other_views
     orders = {
         "signals": ("look", "scale", "spread", "range", "color", "add"),
         "units": ("source", "add"),
-        "sides": ("labels", "lengths", "show0", "source", "shade"),
+        "sides": ("show0", "source", "shade"),
     }
     with open_viewer(objects, center=5, span=10) as v:
         v.group_intervals("sides", "side")

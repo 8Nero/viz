@@ -233,15 +233,16 @@ def _labels(panel):
 
 
 def _intervals(viewer, panel):
-    track, name, groups = panel.track, panel.name, panel.track.groups
+    name, groups = panel.name, panel.track.groups
     if (labels := _labels(panel)) != viewer.opened[name].labels:
         yield labels
-    for code in np.flatnonzero(~groups.shown) if groups else ():
-        yield _call("set_category_visible", name, _named(groups.field, code), False)
-    if track.lengths is not None:
-        low, high = track.lengths
-        ends = [low] if high == math.inf else [low or None, high]
-        yield _call("show_lengths", name, *ends)
+    for field, kept in panel.filters.chosen.items():
+        hidden = np.flatnonzero(~groups.shown) if groups and groups.name == field else ()
+        if isinstance(kept, frozenset) and 0 < len(hidden) <= len(kept):
+            for code in hidden:  # shorter than all that are left
+                yield _call("set_category_visible", name, _named(groups.field, code), False)
+        else:
+            yield _filter(panel, field, kept)
     if panel.shades != viewer._shades_first(panel):
         yield _call("shade", name, panel.shades)
 
@@ -310,8 +311,9 @@ def _columns(panel):
 def _filter(panel, name, kept):
     if isinstance(kept, frozenset):
         field = panel.track.field(name)
-        known = [*field.labels, None]  # the last one is a missing value
-        return _call("filter_rows", panel.name, name, labels=[known[k] for k in sorted(kept)])
+        missing = len(field.labels)
+        labels = [None if k == missing else _named(field, k) for k in sorted(kept)]
+        return _call("filter_rows", panel.name, name, labels=labels)
     ends = {key: end for key, end in zip(("low", "high"), kept) if math.isfinite(end)}
     return _call("filter_rows", panel.name, name, **ends)
 

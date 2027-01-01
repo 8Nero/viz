@@ -19,7 +19,6 @@ from ..style.scales import between, counted, grouped, number, visible_time
 from ..style.theme import u32
 from ..style.widgets import EYES, HEIGHT, NAME, fit, text_width
 from .facts import Facts
-from .heads import bars_of, filtered
 from .pickers import Item, search, used_colors
 from .sizes import Style, factor
 
@@ -77,12 +76,10 @@ class Inspector(ImguiWindow):
         self._wide = WIDTH
         self._edge = None  # its width when the border was pressed, and the one to go back to
         self._bars = None, None, None  # the last histogram: its data, its axis and the counts
-        self._lengths = {}  # the histogram of the lengths of each interval set
 
     def forget(self, view, fields):
         """Drop what is known about the intervals and fields that a view had until now."""
         self._about.pop(view.name, None)
-        self._lengths.pop(view.name, None)
         self._facts.forget(view, fields)
 
     def draw(self):
@@ -333,7 +330,7 @@ class Inspector(ImguiWindow):
             shown += (partial(q.inspect, self) for q in (self.ui.ranges, self.ui.thresholds))
         elif view.track.kind == "intervals":
             shown.append(partial(self.ui.editing.inspect, self))
-            shown += self._labels, self._length, self._label_list
+            shown.append(self._label_list)
             links.append(self._elsewhere)
         shown.append(self._order)
         links.append(self._probe)
@@ -407,7 +404,7 @@ class Inspector(ImguiWindow):
         """The button for the looks that few change. Return the room that it takes."""
         if view not in self.viewer.panels:
             return 0
-        named = view.track.kind == "intervals" and self._in_rows(view)
+        named = view.track.kind == "intervals" and self.in_rows(view)
         names, own = Style.told(self.viewer, view, named)
         if not names:
             return 0
@@ -584,65 +581,10 @@ class Inspector(ImguiWindow):
                 turned = [*now[:k], new, *now[k + 1 :]]
                 apply(angle=(turned[0], _clip(turned[1], -90, 90)))
 
-    def _labels(self, view):
-        """Which field names the intervals, and whether each name has its own row."""
-        viewer, groups = self.viewer, view.track.groups
-        now = groups.name if groups else None
-        names = [name for name, field in view.fields.items() if field.labeling]
-        if now is not None and now not in names:
-            names.append(now)
-        if not names:
-            return
-        apart = bool(groups) and groups.separate
-
-        def items():
-            group = partial(viewer.group_intervals, view.name, named=view.named)
-            yield Item("None", partial(group, None), now is None)
-            for name in names:
-                hint = counted(len(view.fields[name].groups[1]), "label")
-                yield Item(name, partial(group, name, separate=apart), name == now, hint)
-
-        self._drop(view, now or "None", "labels", items, *self._row("Labels"))
-        if groups and self._in_rows(view):
-            x, y, width = self._row("Rows")
-            chosen = self.w.choice("rows", ("One", f"By {now}"), int(apart), x, y, width)
-            if chosen is not None:
-                viewer.group_intervals(view.name, now, separate=bool(chosen), named=view.named)
-
-    def _in_rows(self, view):
+    def in_rows(self, view):
         """Whether these intervals have rows and names anywhere, and do not just shade data."""
         panels = self.viewer.time_panels
         return any(p.track.kind == "intervals" and view.name in p.layers for p in panels)
-
-    def _length(self, view):
-        """How long the intervals take. The handles leave out shorter and longer ones."""
-        viewer, track, w = self.viewer, view.track, self.w
-        if view.name not in self._lengths:
-            self._lengths[view.name] = bars_of(track.support[:, 1] - track.support[:, 0])
-        bars = self._lengths[view.name]
-        if bars is None:
-            return
-        now = track.lengths or (0.0, math.inf)
-        self.at += 6
-        x, y, width = self._row("Length", 50)
-        new = filtered(w, "Length", "lengths", bars, now, x, y, width)
-        if new is None:
-            viewer.show_lengths(view.name)
-        elif new != now:
-            viewer.show_lengths(view.name, max(0.0, new[0]), new[1])
-        if track.lengths is None:
-            text, ink = "any length", self.ui.colors.text
-        else:
-            shortest, longest = track.lengths  # a drag may just have changed them
-            low, high = (grouped(float(f"{length:.6g}")) for length in track.lengths)
-            if not shortest:
-                text = f"up to {high} s"
-            elif longest == math.inf:
-                text = f"from {low} s"
-            else:
-                text = f"{low} to {high} s"
-            ink = self.ui.colors.bright
-        w.middle(x, y + 27, width, text, ink)
 
     def _order(self, view):
         """Whether the distances in an image say how far apart its columns are."""

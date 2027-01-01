@@ -849,15 +849,13 @@ class Viewer:
 
         Leave out a bound to have none. Without any, all intervals are back.
         """
-        track = self._panel(name, "intervals").track
+        panel = self._panel(name, "intervals")
         low = 0.0 if shortest is None else float(shortest)
         high = math.inf if longest is None else float(longest)
         if not 0 <= low <= high:
             raise ValueError("The shortest length must not be above the longest or below zero")
-        lengths = (low, high) if low > 0 or high < math.inf else None
-        if track.lengths != lengths:
-            track.show_lengths(lengths)
-            self._relayout()
+        kept = (low or -math.inf, high) if low > 0 or high < math.inf else None
+        self._filter(panel, panel.track.lengths, kept)
 
     def show_pose(self, name, *, points=True, links=True):
         """Show or hide the body parts of a video and the links between them."""
@@ -930,17 +928,19 @@ class Viewer:
         self._present(refresh=changed)  # a line also comes back with the scale of its image
 
     def filter_rows(self, name, field=None, *, low=None, high=None, labels=None):
-        """Show only the columns of a TsdFrame or units of a TsGroup with these values of a field.
+        """Show only the columns, units or intervals with these values of a field.
 
         `low` and `high` are the ends of a range of numbers, and one of them is enough. `labels`
         are the values to keep of any other field. Several fields count together. A field
         without values lets go of its filter, and without a field all filters are gone. Rows
         that were hidden in another way stay hidden, such as those that a probe leaves out. To
         show one that a filter leaves out ends that filter.
+
+        Intervals are hidden in every plot, and steps and loops skip them.
         """
-        view = self._panel(name, "trace", "events")
-        if not view.has_rows:
-            raise ValueError(f"{view.name} has no columns or units to filter")
+        view = self._panel(name, "trace", "events", "intervals")
+        if not view.has_rows and view.track.kind != "intervals":
+            raise ValueError(f"{view.name} has no columns, units or intervals to filter")
         if field is not None:
             kept = wanted(view.track.field(field), low, high, labels)
         elif any(value is not None for value in (low, high, labels)):
@@ -951,7 +951,13 @@ class Viewer:
 
     def _filter(self, view, field, kept):
         """Set the filter of one field, or let go of it or of all."""
-        self._present(refresh=view.filter_rows(field, kept))
+        if view.track.kind != "intervals":
+            self._present(refresh=view.filter_rows(field, kept))
+            return
+        before = view.filters.chosen
+        view.track.filter(field, kept)
+        if view.filters.chosen != before:
+            self._relayout()
 
     def _detach_probe(self, panel):
         """A manual channel selection stops following the probe until rechecked."""
