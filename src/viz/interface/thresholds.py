@@ -1,123 +1,147 @@
-"""Thresholds of traces: their lines in the inspector, each a histogram with a handle."""
+"""Thresholds of traces: their numbers in the inspector and a drag of their lines in a plot."""
 
 from functools import partial
+from time import perf_counter
+from typing import NamedTuple
 
 import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
+from imgui_bundle import imgui
 
 from .. import code
-from ..data.adapters import in_memory
 from ..style.scales import within
+from ..style.widgets import drag_total
 
-SAMPLES = 200_000  # values of a column that its histogram counts at most
-BARS = 56
+REACH = 4  # pixels from a line within which a press takes it
+SIDES = "above", "below"
+
+
+class Grip(NamedTuple):
+    """The line that the pointer holds."""
+
+    panel: object
+    column: int
+    value: float  # at the press
 
 
 class Thresholds:
-    """Put, move and take away what `Viewer.set_threshold` gives. The plots only show it."""
+    """Move and take away what `Viewer.set_threshold` gives."""
 
     def __init__(self, ui):
         self.ui = ui
         self.viewer = ui.viewer
-        self._values = {}  # sorted samples of a column, by its view and position
+        self._grip = None
 
-    def forget(self):
-        """Count again, after values changed in place."""
-        self._values.clear()
+    # A line in a plot.
 
-    def _columns(self, view):
-        """The columns with a threshold and the selected one, or the only one."""
-        if len(view.track.labels) < 2:
-            return [0]
-        picked = {view.picked} if view.picked_row is not None else set()
-        return [i for i in view.order.tolist() if i in view.thresholds.keys() | picked]
+    @property
+    def busy(self):
+        return self._grip is not None
 
-    def _samples(self, view, column):
-        """Values of a whole column in their order, or none if they would have to be read."""
-        key = view.name, column
-        if key not in self._values:
-            values = np.empty(0)
-            if in_memory(source := view.track.source):
-                values = np.asarray(source.d)[:: max(1, len(source) // SAMPLES)]
-                values = values[:, column] if view.track.is_frame else values
-                values = np.sort(values[np.isfinite(values)].astype(float))
-            self._values[key] = values
-        return self._values[key]
+    def near(self, panel):
+        """The column whose line a press would take, in a tuple, or None."""
+        if not self.ui.shown or not panel.thresholds:
+            return None
+        found, pointer = [], imgui.get_io().mouse_pos.y
+        for column, value in panel.thresholds.items():
+            y = panel.threshold_y(column, value)
+            if y is not None and abs(y - pointer) <= REACH:
+                found.append((abs(y - pointer), column))
+        return min(found)[1:] if found else None
+
+    def press(self, panel):
+        """Take the line under the pointer. Return whether there is one."""
+        if (found := self.near(panel)) is None:
+            return False
+        self._grip = Grip(panel, *found, panel.thresholds[found[0]])
+        return True
+
+    def drag(self):
+        """Move the line that is held, as far as its row goes."""
+        if self._grip is None:
+            return
+        (panel, column, value), total = self._grip, drag_total()
+        row = panel.threshold_row(column) if column in panel.thresholds else None
+        if row is None or not imgui.is_mouse_down(0):
+            self._grip = None
+        if row is None or total is None:
+            return
+        scale, per_pixel = row.scale, row.scale.spacing / row.height
+        y = scale.screen_y(value, row.middle, row.height) + total.y
+        y = min(row.bottom, max(row.top, y))
+        new = float(within(scale.center + (row.middle - y) * per_pixel, scale.spacing))
+        if new != panel.thresholds[column]:
+            self.viewer._set_threshold(panel, column, new)
+        text = f"{within(new, scale.spacing)} {panel.value_unit}".rstrip()
+        if share := self._share(panel, column):
+            text += f", {share}"
+        self.ui._note = panel, text, perf_counter() + 1.4
+        self.viewer._wake(1.5)
+
+    def cancel(self):
+        """Put a line that is held back to its place. Return whether there was one."""
+        grip, self._grip = self._grip, None
+        if grip is None:
+            return False
+        if grip.column in grip.panel.thresholds:
+            self.viewer._set_threshold(grip.panel, grip.column, grip.value)
+        return True
+
+    # The inspector.
+
+    def _share(self, view, column):
+        """How much of the recording lies on the side that counts, or nothing if unknown."""
+        side = view.methods[column]
+        samples = getattr(view.primary.usual, "samples", None)
+        if samples is None:
+            return ""
+        values, threshold = samples[:-2, column], view.thresholds[column]
+        known = np.count_nonzero(np.isfinite(values))
+        found = values < threshold if side == "below" else values > threshold
+        return f"{100 * np.count_nonzero(found) / known:.0f} % {side}" if known else ""
 
     def inspect(self, inspector, view):
-        """A histogram with the threshold of each column, and its number to drag or to type."""
-        for column in self._columns(view):
-            name = view.track.row_names[column] if view.has_rows else "Threshold"
-            self._line(inspector, view, column, name)
+        """The number of each threshold, and that of the histogram also without one."""
+        shown = self.ui.ranges.column(view)
+        for column in view.order.tolist():
+            if column == shown or column in view.thresholds:
+                name = "Threshold" if column == shown else view.track.row_names[column]
+                self._line(inspector, view, column, name)
 
     def _line(self, inspector, view, column, name):
+        """A number to drag or to type, the side that counts, and the Python that finds it."""
         w, value = self.ui.widgets, view.thresholds.get(column)
-        below = view.methods.get(column) == "below"
-        values = self._samples(view, column)
-        role, new = f"threshold{column}", value
-        ends = self._ends(view, column, values, value)
-        low, high = w.held_ends(role) or ends
-
-        def rounded(number):
-            """With as many digits as the pointer can tell apart."""
-            return float(within(number, high - low))
-
-        bars = len(values) and values[0] < values[-1]
-        if bars:
-            inspector.at += 6
+        scale = view.scale.row(view.rows.loaded[view.rows.find(column)])
         x, y, width = inspector._row(name)
-        if bars:
-            inspector.at += 28
-            counts, _ = np.histogram(np.clip(values, low, high), BARS, (low, high))
-            w.rect(x, y + 9, width, 4, self.ui.colors.surface, 0)
-            new = w.level(name, role, counts, (low, high), value, x, y, width, below=below)
-            new = new if new in (value, None) else rounded(new)
-            y += 30
-        text = "none"
-        if new is not None:
-            text = f"{within(new, high - low)} {view.value_unit}".rstrip()
-            if len(values):
-                side = "left" if below else "right"
-                share = values.searchsorted(new, side=side) / len(values)
-                share = share if below else 1 - share
-                text += f", {100 * share:.0f} % {'below' if below else 'above'}"
-        now = (low + high) / 2 if new is None else new
-        changed, typed = w.knob(
+        text, room = "none", width
+        if value is not None:
+            text, room = (
+                f"{within(value, scale.spacing)} {view.value_unit}".rstrip(),
+                width - 113,
+            )
+        changed, new = w.knob(
             "",
-            f"{role}number",
+            f"threshold{column}",
             text,
-            now,
-            lambda held, pixels: rounded(held + pixels * (high - low) / 160),
+            scale.center if value is None else value,
+            lambda held, pixels: float(
+                within(held + pixels * scale.spacing / 160, scale.spacing)
+            ),
             x,
             y,
-            width,
+            room,
             own=value is not None,
         )
-        new = typed if changed else new
-        if new != value:
+        if changed and new != value:
             self.viewer._set_threshold(view, column, new)
-        if new is not None and value is not None:
-            self._method(inspector, view, column, below)
-
-    def _method(self, inspector, view, column, below):
-        """Which side the intervals are on, and the Python that finds them."""
-        w = self.ui.widgets
-        x, y, width = inspector._row("Finds")
-        side = w.choice(f"method{column}", ("Above", "Below"), below, x, y, width - 30)
-        if side is not None:
-            value = view.thresholds[column]
-            self.viewer._set_threshold(view, column, value, ("above", "below")[side])
+        if value is None or column not in view.thresholds:
+            return
+        side = view.methods[column]
+        words = self._share(view, column) or side
+        if w.button(words, f"method{column}", x + room + 5, y, 82):
+            other = SIDES[side == "above"]
+            self.viewer._set_threshold(view, column, view.thresholds[column], other)
+        imgui.set_item_tooltip(f"Find what is {SIDES[side == 'above']} the line instead")
         tip = "Copy the Python that finds these intervals"
         if w.icon(icons.ICON_FA_COPY, tip, f"found{column}", inspector.right - 9, y):
             self.ui.copy(partial(code.found, self.viewer, view, column))
-
-    def _ends(self, view, column, values, value):
-        """Between which values to look for a threshold. A few extreme ones share a last bar."""
-        if len(values) and values[0] < values[-1]:
-            low, high = np.quantile(values, (0.001, 0.999)).tolist()
-            if low == high:
-                low, high = float(values[0]), float(values[-1])
-        else:
-            row = view.scale.row(view.rows.loaded[view.rows.find(column)])
-            low, high = row.center - row.spacing / 2, row.center + row.spacing / 2
-        return (low, high) if value is None else (min(low, value), max(high, value))

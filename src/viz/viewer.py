@@ -1560,7 +1560,6 @@ class Viewer:
         values. One that was fitted or set stays.
         """
         self.loader.reload()
-        self.controls.thresholds.forget()
         self._after_seek()
 
     def replace(self, name, source):

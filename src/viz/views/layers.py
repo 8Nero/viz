@@ -153,7 +153,7 @@ class TraceLayer(Layer):
         self.spaced = False  # whether the samples are so far apart that each has a dot
         self._colored = None  # how many vertices were there when the colors were written last
         self.own = TraceScale()  # for a line over rows that have no values
-        self.usual = None  # the lowest and the highest value of each row in the session
+        self.usual = None  # the `RowEnds` of the session
         self._line = None  # the vertices behind the graphic, before they went into their rows
         self._beyond = None  # the heights of the plot, and where the line left it at these
         initial = np.zeros((2, 2), dtype=np.float32)
@@ -249,7 +249,8 @@ class TraceLayer(Layer):
         if self.usual is None:
             return None
         indices = getattr(self.reader, "indices", None)  # a track reads them all
-        low, high = (ends if indices is None else ends[list(indices)] for ends in self.usual)
+        ends = self.usual.low, self.usual.high
+        low, high = ends if indices is None else (end[list(indices)] for end in ends)
         if _span((low, high)) is None:
             return None
         if self.data is None:

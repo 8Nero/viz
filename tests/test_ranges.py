@@ -30,7 +30,7 @@ def test_artifacts_do_not_set_the_range_and_a_row_without_values_has_none(
     if statistic:
         assert 2.9 < min(np.abs(found)) and max(np.abs(found)) < 6.1
         return
-    low, high = found
+    low, high, _ = found
     np.testing.assert_array_less(high[:3], [3, 5, 7])  # an artifact leaves some room
     np.testing.assert_array_less([0.99, 1.98, 2.97], high[:3])
     np.testing.assert_array_less(low[:3], [-0.99, -1.98, -2.97])
@@ -40,13 +40,13 @@ def test_artifacts_do_not_set_the_range_and_a_row_without_values_has_none(
 def test_rare_values_of_a_trace_that_stands_still_are_its_signal():
     pulses = np.zeros(10_000)
     pulses[5000] = 5
-    low, high = RangeReader(nap.Tsd(t=np.arange(10_000.0), d=pulses)).read(WINDOW)
+    low, high, _ = RangeReader(nap.Tsd(t=np.arange(10_000.0), d=pulses)).read(WINDOW)
     assert (low[0], high[0]) == (0, 5)
 
 
 def test_an_angle_has_the_range_of_its_turn():
     t = np.arange(0, 20, 0.01)
-    low, high = RangeReader(nap.Tsd(t=t, d=100 * t % 360), turn=360).read(WINDOW)
+    low, high, _ = RangeReader(nap.Tsd(t=t, d=100 * t % 360), turn=360).read(WINDOW)
     assert (low[0], high[0]) == (0, 360)
 
 
@@ -75,5 +75,5 @@ def test_a_damaged_piece_leaves_the_range_to_the_others(monkeypatch, statistic):
     monkeypatch.setattr(ranges, "SAMPLED", 20_000)
     t, values = waves()
     frame = nap.TsdFrame(t=t, d=Damaged(values[:, :3]), load_array=False)
-    found = np.asarray(RangeReader(frame, None, statistic, cell=0.01).read(WINDOW))
-    assert found.max() == pytest.approx(3, rel=0.05)
+    found = RangeReader(frame, None, statistic, cell=0.01).read(WINDOW)[:2]
+    assert np.max(found) == pytest.approx(3, rel=0.05)

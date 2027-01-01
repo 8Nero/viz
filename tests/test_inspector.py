@@ -303,7 +303,9 @@ def test_every_look_keeps_its_own_settings(widgets):
             return *kept, scale.independent, scale.locked, scale.gain, ranges, panel.marks
 
         chosen = {}
-        menu(v, widgets, "depth", "depth", "Per row", "lock", "Dots")
+        menu(v, widgets, "depth", "depth", "Each row", "Dots")
+        v.set_scale("lfp", "independent", locked=True)
+        refresh(v, widgets)
         type_in(v, widgets, "gain", "2")
         type_in(v, widgets, "width", "3")
         v.set_color("lfp", by="depth", cmap="magma", limits=(1, 4))
@@ -383,7 +385,7 @@ def test_an_empty_number_and_a_double_click_are_automatic(widgets):
             )
 
 
-def test_rows_share_one_range_that_a_lock_or_a_number_holds(widgets):
+def test_rows_share_one_range_that_a_number_holds(widgets):
     with inspected(widgets, {"lfp": frame(range(400))}, "lfp") as v, nothing_read(v):
         scale = v.views["lfp"].scale
         fitted = scale.spacing
@@ -415,14 +417,14 @@ def test_a_number_holds_the_range_of_rows_far_from_zero_around_each_of_them(widg
         assert view.scale.spacing == fitted and not view.scale.locked
 
 
-def test_gain_lock_and_fit_follow_the_scale_in_use(widgets):
+def test_gain_and_fit_follow_the_scale_in_use(widgets):
     data = nap.TsdFrame(t=[0, 1, 2], d=[[1, 100], [2, 102], [3, 101]])
     with inspected(widgets, {"place": data}, "place", center=1, span=2) as v:
         panel = v.views["place"]
         loaded = panel.primary.data
         with nothing_read(v):
             assert "range" in widgets and "gain" not in widgets
-            menu(v, widgets, "Per row")
+            menu(v, widgets, "Each row")
             assert "gain" in widgets and "range" not in widgets
             pull(v, widgets, "gain", 80)
             assert panel.scale.gain == pytest.approx(np.e)
@@ -431,12 +433,13 @@ def test_gain_lock_and_fit_follow_the_scale_in_use(widgets):
             type_in(v, widgets, "gain", "2")
             for text in ("0", "-1", "nan"):
                 type_in(v, widgets, "gain", text)
-            menu(v, widgets, "lock")
+            v.set_scale("place", "independent", locked=True)
+            refresh(v, widgets)
             assert panel.scale.locked and panel.scale.gain == 2
             # Each row fills half of its height with 2 or with 102 - 100.
             drawn = line(panel.primary)[:, 1].reshape(2, -1)[:, :3]
             assert np.ptp(drawn, axis=1) == pytest.approx(2 / 1.1, rel=1e-5)
-            menu(v, widgets, "lock")
+            twice(v, widgets, "gain")
             assert not panel.scale.locked and panel.scale.gain == 1
             assert panel.scale.independent
             v.set_scale("place", "independent", locked=True)
@@ -448,7 +451,7 @@ def test_gain_lock_and_fit_follow_the_scale_in_use(widgets):
             assert not panel.scale.independent and "range" in widgets
 
 
-def test_the_lock_tells_that_a_range_was_fitted_to_a_window_and_frees_it(widgets):
+def test_a_double_click_frees_a_range_that_was_fitted_to_a_window(widgets):
     data = nap.Tsd(TIMES, np.where(TIMES < 10, 1, 100) * np.sign(np.sin(3 * TIMES)))
     with inspected(widgets, {"speed": data}, "speed", center=4, span=4) as v:
         panel = v.views["speed"]
@@ -460,7 +463,7 @@ def test_the_lock_tells_that_a_range_was_fitted_to_a_window_and_frees_it(widgets
         v.seek(15)
         refresh(v, widgets)
         assert value_range(panel) == small
-        menu(v, widgets, "lock")
+        twice(v, widgets, "spread")
         assert value_range(panel) == usual and not panel.scale.locked
 
 
@@ -469,8 +472,8 @@ def test_a_single_trace_offers_only_what_it_can_use(widgets):
     objects = {"voltage": trace, "rate": trace, "trials": nap.IntervalSet(0.2, 0.8)}
     units = {"voltage": "V", "rate": "Hz"}
     with inspected(widgets, objects, "voltage", center=1, span=2, units=units) as v:
-        assert {"range0", "range1", "lock", "shape0", "add"} <= widgets.keys()
-        assert not {"Shared", "Per row", "gain", "range", "Traces"} & widgets.keys()
+        assert {"range0", "range1", "spread", "shape0", "add"} <= widgets.keys()
+        assert not {"Shared", "Each row", "gain", "range", "Traces"} & widgets.keys()
         menu(v, widgets, "add")
         assert "trials" in widgets and "rate" not in widgets  # which has another unit
 
@@ -871,7 +874,7 @@ def test_a_view_without_values_opens_in_every_look_and_makes_up_no_range(widgets
         for name in objects:
             inspect(v, widgets, name)
             made_up |= {name} if {"-0.50", "0.50", "±0.50"} & widgets.keys() else set()
-            for look in ("Image", "Path", "Traces", "Per row"):
+            for look in ("Image", "Path", "Traces", "Each row"):
                 if look in widgets:
                     menu(v, widgets, look)
     assert not made_up
@@ -881,7 +884,7 @@ def test_every_inspector_goes_from_what_is_shown_to_its_look_and_the_other_views
     sides = nap.IntervalSet([1, 5], [2, 7], metadata={"side": ["left", "right"]})
     objects = {"signals": frame(depth=[3, 1, 2]), "units": raster(), "sides": sides}
     orders = {
-        "signals": ("look", "range", "scale", "color", "width", "add"),
+        "signals": ("look", "scale", "spread", "range", "color", "width", "add"),
         "units": ("placed", "color", "height", "add"),
         "sides": ("labels", "lengths", "show0", "source", "opacity", "names", "shade"),
     }

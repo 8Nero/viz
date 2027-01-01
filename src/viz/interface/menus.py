@@ -41,42 +41,54 @@ class Menus:
         imgui.pop_style_var(2)
 
     def _view(self, view):
-        viewer, keys = self.viewer, self.ui.shortcuts
-        if not viewer._has_plot(view):
+        if not self.viewer._has_plot(view):
             return False
         opened = self.ui.inspector.view is view
-        if imgui.menu_item("Inspect", keys["inspect"].label, opened)[0]:
-            self.ui.inspector.toggle(view)
-        if not view.visible:  # only its bands are here, over another plot
-            if imgui.menu_item("Show in its own view", "", False)[0]:
-                viewer.show(view.name)
-            return True
-        fits = view.fits and not view.areas
-        if fits and imgui.menu_item("Fit to the data", "", False)[0]:
-            viewer.refit(view.name)
-        full, several = bool(viewer.maximized), len(viewer.placed.views) > 1
-        label = "Bring the others back" if full else "Fill the window"
-        if (full or several) and imgui.menu_item(label, keys["fill"].label, False)[0]:
-            viewer.maximize(None if full else view.name)
-        if imgui.menu_item("Hide", "", False)[0]:
-            viewer.hide(view.name)
-        self._copy(view, view.picked if viewer.selected is view else None)
+        for text, key, action in self.for_view(view):
+            if imgui.menu_item(text, key, opened and text == "Inspect")[0]:
+                action()
         return True
+
+    def for_view(self, view):
+        """What can be done with a view, as a text, the label of a key and a function."""
+        viewer, keys = self.viewer, self.ui.shortcuts
+        yield "Inspect", keys["inspect"].label, partial(self.ui.inspector.toggle, view)
+        if not view.visible:  # only its bands are here, over another plot
+            yield "Show in its own view", "", partial(viewer.show, view.name)
+            return
+        if view.fits and not view.areas:
+            yield "Fit to the data", "", partial(viewer.refit, view.name)
+        full, several = bool(viewer.maximized), len(viewer.placed.views) > 1
+        if full or several:
+            label = "Bring the others back" if full else "Fill the window"
+            name = None if full else view.name
+            yield label, keys["fill"].label, partial(viewer.maximize, name)
+        yield "Hide", "", partial(viewer.hide, view.name)
+        yield self._copy(view, view.picked if viewer.selected is view else None)
 
     def _copy(self, view, index):
         """What is selected in the view, or all of its input."""
-        if imgui.menu_item("Copy as Python", "", False)[0]:
-            self.ui.copy(partial(source, self.viewer, view, index))
+        return (
+            "Copy as Python",
+            "",
+            partial(self.ui.copy, partial(source, self.viewer, view, index)),
+        )
+
+    def for_interval(self, view, index):
+        """The same for one interval."""
+        start, end = map(float, view.track.support[index])
+        if end > start:
+            yield "Fit interval", "", partial(self.viewer.frame, start, end)
+        yield self._copy(view, index)
 
     def _interval(self, layer, index):
         panel = layer.panel
         placed = panel.visible and panel.layers.get(layer.name) is layer
         if not (placed and layer.enabled and layer.track.interval_visible(index)):
             return False
-        start, end = layer.track.support[index]
         imgui.text_disabled(layer.name)
         imgui.separator()
-        if imgui.menu_item("Fit interval", "", False, bool(end > start))[0]:
-            self.viewer.frame(start, end)
-        self._copy(layer.owner, index)
+        for text, key, action in self.for_interval(layer.owner, index):
+            if imgui.menu_item(text, key, False)[0]:
+                action()
         return True

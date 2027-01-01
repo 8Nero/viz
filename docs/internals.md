@@ -16,6 +16,7 @@ This page is for changing viz. The [guide](viewer.md) tells how to use it.
 | Which plots open, what can lie on top of them and where their subplots go | [views/viewport.py](https://github.com/8Nero/viz/blob/main/src/viz/views/viewport.py) |
 | How time plots draw data and how all plots reuse graphics | [views/layers.py](https://github.com/8Nero/viz/blob/main/src/viz/views/layers.py) and [views/buffers.py](https://github.com/8Nero/viz/blob/main/src/viz/views/buffers.py) |
 | What the name in a corner shows and what a click does | [interface/legends.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/legends.py) and [interface/controls.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/controls.py) |
+| The range and the thresholds of traces in the inspector | [interface/ranges.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/ranges.py) and [interface/thresholds.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/thresholds.py) |
 | Colors, scales, guides or widgets shared by several views | [style](https://github.com/8Nero/viz/tree/main/src/viz/style) |
 | How a selection or the current settings become Python calls | [code.py](https://github.com/8Nero/viz/blob/main/src/viz/code.py) |
 

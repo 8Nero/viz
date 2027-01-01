@@ -7,6 +7,7 @@ artifacts, are left out.
 
 import math
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 import pynapple as nap
@@ -27,6 +28,17 @@ SAMPLED = 1 << 24  # values to read at the places of a longer recording
 PLACES = 200, 24, 8  # in memory, in a file, and in one whose chunks are decoded as a whole
 ROWS = 1 << 16  # at each place, or a file with few columns would take long
 CELLS = 64  # of an image at each place
+KEPT = 1 << 20  # values that tell how all of them are spread
+
+
+class RowEnds(NamedTuple):
+    """What each row of a trace spans, and some of its values."""
+
+    low: np.ndarray
+    high: np.ndarray
+    # Rows at even steps through what was read, then the lowest and the highest values of all,
+    # which `low` and `high` can leave out. What is missing is NaN.
+    samples: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -112,19 +124,23 @@ def _row_ends(reader, window):
             high = np.maximum(high, block.max(axis=0, where=finite, initial=-np.inf))
         parts.append(block[-first % step :: step])
     if not parts:
-        return low, high
+        return RowEnds(low, high, np.empty((0, columns)))
     part = np.concatenate(parts).astype(float)
     part[~np.isfinite(part)] = np.nan
     known = np.isfinite(part).any(axis=0)
+    ends = np.stack([low, high])
+    ends[~np.isfinite(ends)] = np.nan
+    samples = np.concatenate([part[:: max(1, math.ceil(part.size / KEPT))], ends])
     if reader.turn:
         # A line that goes around reaches both ends of its numbers.
         end = turn_ends(part, reader.turn)
         around = known & (high - low > reader.turn / 2)
-        return np.where(around, end - reader.turn, low), np.where(around, end, high)
+        low, high = np.where(around, end - reader.turn, low), np.where(around, end, high)
+        return RowEnds(low, high, samples)
     if known.any():
         usual = np.nanpercentile(part[:, known], (0.5, 99.5), axis=0)
         low[known], high[known] = _without_rare(low[known], high[known], *usual)
-    return low, high
+    return RowEnds(low, high, samples)
 
 
 def _without_rare(low, high, first, last):

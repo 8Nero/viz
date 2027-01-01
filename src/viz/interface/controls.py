@@ -29,6 +29,7 @@ from .legends import Legends
 from .menus import Menus
 from .moving import Moving
 from .pickers import Pickers
+from .ranges import Ranges
 from .rulers import Rulers
 from .steps import Steps
 from .thresholds import Thresholds
@@ -105,7 +106,7 @@ KEYS = [
     Shortcut(
         "Shift+Tab  Tab",
         "cycle",
-        "Go to the view before or the next one, which the keys act on",
+        "Previous or next view, which the keys act on",
         ["Shift+Tab", "Tab"],
         lambda viewer: bool(viewer.controls.steps.stops),
         ("Go to the view before", "Go to the next view"),
@@ -192,11 +193,12 @@ KEYS = [
     Shortcut("R", "reset", "Reset the window and all views", ["r"]),
     Shortcut("Backspace", "back", "Go back to the view before the last jump", ["Backspace"]),
     Shortcut(f"{COMMAND} C", "copy", "Copy the selection as Python", ["Control+c"]),
-    Shortcut(f"/  or  {COMMAND} K", "find", "Find anything, or see all keys", ["?"]),
+    Shortcut(f"/  or  {COMMAND} K", "find", "Find anything", ["/"]),
+    Shortcut("?", "keys", "All keys and what the pointer does", ["?"]),
     Shortcut("Esc", "leave", "Close or let go, one thing at a time", ["Escape"]),
 ]
-# Other ways to type a shortcut. Backends differ on Shift: GLFW sends ? as Shift with /.
-SAME = {"/": "?", "=": "+", "Control+k": "?"}
+# Other ways to type a shortcut.
+SAME = {"=": "+", "Control+k": "/"}
 HELD = "+", "=", "-"  # they go on while the system repeats their character
 ARROWS = {
     "ArrowLeft": imgui.Key.left_arrow,
@@ -292,6 +294,7 @@ class Controls(ImguiWindow):
         self.legends = Legends(self)
         self.moving = Moving(self)
         self.editing = Editing(self)
+        self.ranges = Ranges(self)
         self.thresholds = Thresholds(self)
         self.unsaved = Unsaved(self)
         self.rulers = Rulers(self)
@@ -477,6 +480,9 @@ class Controls(ImguiWindow):
     def _find(self):
         self.find.open()
 
+    def _keys(self):
+        self.find.open(keys=True)
+
     def _copy(self):
         self.copy(partial(code.selection, self.viewer))
 
@@ -491,7 +497,7 @@ class Controls(ImguiWindow):
 
         Return whether there was a drag over the plots.
         """
-        if self.editing.cancel():
+        if self.editing.cancel() or self.thresholds.cancel():
             return True
         grab, box, picture = self._grab, self._box, self._pressed_view
         self._grab = self._box = self._pressed_view = None
@@ -659,6 +665,8 @@ class Controls(ImguiWindow):
                 self._imgui.io.add_key_event(imgui.Key.keypad_enter, down)
         elif not self._typing:
             self._turn = "late"  # a character that still comes must not act again
+            if key == "/" and self._shifted:
+                key = "?"  # GLFW names the key by its place
             self._act(key)
 
     def _repeat(self):
@@ -844,7 +852,7 @@ class Controls(ImguiWindow):
         if imgui.is_mouse_clicked(0):
             self._pressed_view = hovered
         grabbed = (self._grab or self._box) is not None and imgui.is_mouse_dragging(0)
-        grabbed |= self.editing.busy and imgui.is_mouse_dragging(0)
+        grabbed |= (self.editing.busy or self.thresholds.busy) and imgui.is_mouse_dragging(0)
         hover = None if hovered is None or grabbed else self._aim(hovered)
         self.pointer = self.rulers.pointed if hover is None else hover.time
         for view in viewer.tiles:
@@ -932,7 +940,9 @@ class Controls(ImguiWindow):
                 if io.key_shift:
                     self._grab = Grab(hovered, hover.time)
                 elif not (self._edits_end(hovered) and self.editing.press(hovered)):
-                    self._grab = self._end_at(hovered) or Grab(hovered)
+                    self._grab = self._end_at(hovered)
+                    if self._grab is None and not self.thresholds.press(hovered):
+                        self._grab = Grab(hovered)
             self._panned = 0.0, 0.0
             if over_name:
                 self._pressed_view = None
@@ -941,6 +951,7 @@ class Controls(ImguiWindow):
             if hovered in viewer.probe_views and self._pressed_view is hovered:
                 self._box = hovered, tuple(io.mouse_pos), hovered.subplot.viewport.rect
         self.editing.drag()
+        self.thresholds.drag()
         total = drag_total()
         if self._box is not None:
             self._drag_box(*self._box)
@@ -960,6 +971,8 @@ class Controls(ImguiWindow):
             on_end = timed and not over_name and self._end_at(hovered) is not None
         if on_end:
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
+        elif self.thresholds.busy or timed and not over_name and self.thresholds.near(hovered):
+            imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ns)
         if hover is None:
             return
         if timed:

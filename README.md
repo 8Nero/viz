@@ -30,7 +30,7 @@ uv run examples/quickstart.py
 
 - **Space** plays. Drag to move the window, scroll to zoom and click to move the cursor.
 - Click the name of a plot to change how it looks, or drag the name to move the plot.
-- **D** shows the whole session. **/** finds anything and lists all keys.
+- **D** shows the whole session. **/** finds anything and **?** lists all keys.
 
 There are more [examples](docs/examples.md), with published recordings of head-direction cells, grid cells, ripples, theta and a tracked mouse.
 

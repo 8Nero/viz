@@ -532,41 +532,18 @@ def test_the_inspector_of_a_probe_sets_what_python_does(sources, probe, widgets)
     with linked(sources, probe) as v:
         frame, units = v.panels
         inspect(v, widgets, probe.name)
-        menu(v, widgets, "shank1")
-        assert v.selected_contacts(probe) == (10, 20, 30)
+        v.select_contacts(probe, [10, 20, 30])
         menu(v, widgets, "every1")
         assert list(frame.labels) == ["b", "e"] and list(units.labels) == [4, 8, 21]
         with patch.object(v.controls.widgets, "text") as said:
             draw(v)
         assert "3 of 6 contacts, 2 shanks" in [call.args[2] for call in said.call_args_list]
         v.select_contacts(probe, [10, 20, 30], step=2, targets=["LFP"])
-        menu(v, widgets, "shank1")
-        assert len(v.selected_contacts(probe)) == 6
+        v.select_contacts(probe, step=2, targets=["LFP"])
         assert list(frame.labels) == ["b", "c", "e"] and list(units.labels) == [4, 8, 21]
         inspect(v, widgets, "Units")
         menu(v, widgets, "follow")
         assert len(units.labels) == 4
-
-
-@pytest.mark.parametrize("shanks", [range(4), range(12), range(16), ["medial", "lateral"]])
-def test_the_name_of_every_shank_fits_its_button(widgets, shanks):
-    count = len(shanks)
-    sites = np.column_stack((np.repeat(np.arange(count) * 200, 2), [0, 20] * count))
-    probe = viz.Probe("probe", np.arange(2 * count), sites, np.repeat(shanks, 2))
-    lfp = nap.TsdFrame(
-        t=[0, 1], d=np.zeros((2, 2 * count)), metadata={"contact_id": probe.contact_ids}
-    )
-    with open_viewer({"lfp": lfp}, probes={"lfp": probe}) as v:
-        inspect(v, widgets, "probe")
-        with patch.object(v.controls.widgets, "text") as said:
-            draw(v)
-        assert {str(name) for name in shanks} <= {call.args[2] for call in said.call_args_list}
-        places = [widgets[f"shank{i}"] for i in range(count)]
-        assert max(high.x for _, high in places) <= v.figure.canvas.get_logical_size()[0]
-        for i, (_, high) in enumerate(places):
-            assert all(low.x >= high.x or low.y >= high.y for low, _ in places[i + 1 :])
-        menu(v, widgets, f"shank{count - 1}")
-        assert v.selected_contacts(probe) == probe.contact_ids[:-2]
 
 
 def test_contacts_take_the_colors_of_their_rows(sources, probe, widgets):
@@ -677,7 +654,9 @@ def test_bars_beside_the_shanks_count_the_units_on_show(sources, probe):
             assert a < b <= c < d  # side by side
         lit = view.lit_by()
         v.set_color(probe.name, by="shank")  # the color changes only the color
-        assert view.bars() == bars and (view.lit_by() == lit).all() and view.shown.name == "Units"
+        assert (
+            view.bars() == bars and (view.lit_by() == lit).all() and view.shown.name == "Units"
+        )
         v.set_columns("Units", [8])
         assert len(view.bars()) == 1
         v.set_columns("Units", [])
@@ -877,7 +856,7 @@ def test_a_shank_with_fewer_columns_has_them_in_its_middle():
         assert abs(at.x[8:].mean() - at.shanks[1]) <= 0.5 and len(np.unique(at.x[8:])) == 2
 
 
-def test_shanks_without_contacts_are_on_the_map_and_keep_their_colors(widgets):
+def test_shanks_without_contacts_are_on_the_map_and_keep_their_colors():
     ids, xy = range(4), [[500, 0], [500, 15], [750, 0], [750, 15]]
     probe = viz.Probe("P", ids, xy, [2, 2, 3, 3], range(4))
     assert probe.shanks == (0, 1, 2, 3) and viz.Probe("P", ids, xy, [3, 3, 2, 2]).shanks == (
@@ -902,8 +881,6 @@ def test_shanks_without_contacts_are_on_the_map_and_keep_their_colors(widgets):
         assert len(v.selected_contacts(probe)) == 4
         click(v, (number(v, probe, 3),) * 2)
         assert v.selected_contacts(probe) == (2, 3)
-        inspect(v, widgets, "P")
-        assert {"shank0", "shank1"} <= widgets.keys() and "shank2" not in widgets
 
 
 def test_each_probe_has_a_color_and_its_shanks_have_shades_of_it():
@@ -989,12 +966,12 @@ def test_a_probe_lies_on_its_side_where_there_is_more_width():
 
 
 @pytest.mark.parametrize("orientation, lies", [("upright", False), ("sideways", True)])
-def test_a_probe_keeps_its_orientation_wherever_it_is(sources, probe, widgets, orientation, lies):
+def test_a_probe_keeps_its_orientation_wherever_it_is(
+    sources, probe, widgets, orientation, lies
+):
     with linked(sources, probe) as v:
         view = v.views[probe.name]
-        inspect(v, widgets, probe.name)
-        menu(v, widgets, "orientation2" if lies else "orientation1")
-        assert view.orientation == orientation
+        v.set_orientation(probe.name, orientation)
         beside, above = (probe.name, ["LFP", "Units"]), [probe.name, "LFP", "Units"]
         for layout in beside, above:
             v.set_layout(layout)

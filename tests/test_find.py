@@ -206,7 +206,7 @@ def test_a_search_in_large_data_tells_how_many_rows_it_leaves_out():
         assert "laps 9" not in search(v, "laps 9")
 
 
-def test_the_empty_list_has_every_key_that_does_something_now(widgets, mp4_path):
+def test_the_list_of_keys_has_every_key_that_does_something_now(widgets, mp4_path):
     from viz.interface.controls import KEYS
 
     camera = viz.Video(mp4_path, t=[10, 11])
@@ -225,9 +225,12 @@ def test_the_empty_list_has_every_key_that_does_something_now(widgets, mp4_path)
             assert not v.controls.find.opened
             return {item.text for item in v.controls.find._items}
 
-        rows, measure = "Select the row below", "Measure a time. Drag its ends to adjust it"
-        keys = {text for key in KEYS for text in key.both or (key.description,)}
-        assert listed() >= keys - {"Find anything, or see all keys"} | {measure, "Light theme"}
+        rows, measure = (
+            "Select another row of the view clicked last",
+            "Measure a time. Drag its ends to adjust it",
+        )
+        keys = {key.description for key in KEYS if key.action != "keys"}
+        assert listed() >= keys | {measure, "Light theme"}
         v.hide("units")
         assert rows not in listed() and measure in listed()
         v.set_layout("camera")
@@ -236,7 +239,32 @@ def test_the_empty_list_has_every_key_that_does_something_now(widgets, mp4_path)
         assert search(v, "camera")["camera"] == "Video"  # without body parts to look through
 
 
-def test_every_line_of_the_empty_list_fits(monkeypatch):
+def test_the_empty_list_begins_with_what_was_clicked_last(widgets):
+    def opened():
+        press(v, "/", "/")
+        return [item.text for item in v.controls.find._items]
+
+    with open_viewer(session(), center=20, span=4) as v:
+        v._select(v.views["laps"], 1)
+        v._focus(v.views["laps"])
+        draw(v)
+        lines = opened()
+        assert lines[:2] == ["laps 1", "Fit interval"]
+        assert lines.index("laps") < lines.index("Edit its intervals") < lines.index("Inputs")
+        assert lines[lines.index("Inputs") + 1 :][:3] == ["units", "laps", "speed"]
+        press(v, "ArrowDown")
+        press(v, "Enter")
+        assert v.center == 2.75 and 1.5 < v.span < 3
+        v._select()
+        v._focus(v.views["units"])
+        assert opened()[0] == "units"
+        press(v, "ArrowUp")  # the last line leads to all keys
+        press(v, "Enter")
+        assert v.controls.find.opened
+        assert "Play or pause" in {item.text for item in v.controls.find._items}
+
+
+def test_every_line_of_the_list_of_keys_fits(monkeypatch):
     from viz.interface import find
 
     probe = viz.Probe("probe", tuple(range(6)), [(0, 20 * i) for i in range(6)])
@@ -248,7 +276,7 @@ def test_every_line_of_the_empty_list_fits(monkeypatch):
     )
     with open_viewer(objects, probes={"units": probe}) as v:
         draw(v)
-        press(v, "/", "/")
+        press(v, "?", "?", modifiers=("Shift",))
         point(v, 640, 400)
         send(v, "wheel", x=640, y=400, dx=0, dy=5000)
         draw(v)
@@ -256,7 +284,7 @@ def test_every_line_of_the_empty_list_fits(monkeypatch):
             "Measure a time. Drag its ends to adjust it",
             "Click to show the view, drag to place it",
         }
-        assert all(text == whole for whole, text in cut)
+        assert not [(whole, text) for whole, text in cut if text != whole]
 
 
 def test_actions_without_a_key_are_in_the_list(widgets):
@@ -279,6 +307,10 @@ def test_actions_without_a_key_are_in_the_list(widgets):
         assert v.selected_contacts("probe") == (2, 3, 4, 5)
         do("keep all contacts")
         assert len(v.selected_contacts(probe)) == 6
+        do("lay probe")
+        assert v.views["probe"].orientation == "sideways" and "sideways" in v.code()
+        do("turn probe as")
+        assert v.views["probe"].orientation == "auto"
 
         v.set_marks("units", height=2)
         v.set_color("units", "red")

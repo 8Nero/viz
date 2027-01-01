@@ -18,7 +18,7 @@ LINES = 13  # that it shows without scrolling
 
 
 class Find(Lines):
-    """With nothing typed it tells every key and what the pointer does."""
+    """With nothing typed it offers what fits now, or tells every key and what the pointer does."""
 
     row = 28  # height of one line
 
@@ -28,14 +28,16 @@ class Find(Lines):
         self.opened = False
         self._new = False  # whether this is the first draw, with the key that opened it
         self._text = ""
+        self._all_keys = False  # whether it has every key while nothing is typed
         self._items = []
         self._known = {}  # what a search in the rows of a view looks through
 
-    def open(self):
+    def open(self, keys=False):
         self.ui.moving.cancel()
         self.ui.drop_drag()
         self.ui.pickers.close()
         self.opened = self._new = True
+        self._all_keys = keys
         self._search("")
 
     def close(self):
@@ -50,7 +52,8 @@ class Find(Lines):
     def _search(self, text):
         self._text = text
         words = text.lower().split()
-        self._items = list(self._found(text, words) if words else self._keys_and_gestures())
+        usual = self._keys_and_gestures if self._all_keys else self._now
+        self._items = list(self._found(text, words) if words else usual())
         self.restart(arrows=bool(words))
 
     # What there is to find.
@@ -60,8 +63,7 @@ class Find(Lines):
         views = self.viewer.views.values()
         for view in views:
             if all(word in f"{view.name} {view.type_name}".lower() for word in words):
-                hidden = "" if self.viewer._shown(view) else ", hidden"
-                yield Item(view.name, partial(self._show, view), hint=view.type_name + hidden)
+                yield self._input(view)
         left, more = MOST, 0
         for view in views:
             rows, joined = self._matches(view, words)
@@ -70,9 +72,46 @@ class Find(Lines):
             left -= len(rows[:left])
         if more:
             yield Item(f"{grouped(more)} more rows. Type more of a name or a label")
-        for name, key, action in (*self._actions(), *self._for_views()):
+        ui = self.ui
+        keys = [key for key in self._keys_now() if key.action != "find"]
+        every = (action for key in keys for action in key.each(ui.commands[key.action]))
+        own = (action for view in views for action in self._for_view(view))
+        for name, key, action in (*every, *own, *self._for_all()):
             if all(word in name.lower() for word in words):
                 yield Item(name, action, hint=key)
+
+    def _input(self, view):
+        hidden = "" if self.viewer._shown(view) else ", hidden"
+        return Item(view.name, partial(self._show, view), hint=view.type_name + hidden)
+
+    def _now(self):
+        """What can be done with the interval and the view clicked last, then every input."""
+        ui, viewer = self.ui, self.viewer
+        keys, menus = ui.shortcuts, ui.menus
+        view, chosen = viewer.focused, viewer.selected
+        if chosen is not None and _has_intervals(chosen) and chosen.told is not None:
+            index = chosen.told
+            yield Item(f"{chosen.name} {chosen.row_name(index)}")
+            for text, key, action in menus.for_interval(chosen, index):
+                yield Item(text, action, hint=key)
+            if viewer.loop is None:
+                yield Item("Loop it", ui.commands["loop"], hint=keys["loop"].label)
+            if chosen is viewer._editing:
+                yield Item("Delete it", ui.commands["remove"], hint=keys["remove"].label)
+        if view is not None and viewer._has_plot(view):
+            yield Item(view.name)
+            actions = [*menus.for_view(view), *self._for_view(view)]
+            if view.has_guides and view.visible:
+                text = f"{'Hide' if view.guides else 'Show'} names and values"
+                actions.append((text, keys["guide"].label, partial(ui.switch_guides, view)))
+            if _has_intervals(view):
+                text = "Stop editing" if view is viewer._editing else "Edit its intervals"
+                actions.append((text, keys["edit"].label, ui.commands["edit"]))
+            yield from (Item(text, action, hint=key) for text, key, action in actions)
+        yield Item("Inputs")
+        yield from map(self._input, viewer.views.values())
+        yield Item("")
+        yield Item("All keys and gestures", ui.commands["keys"], hint=keys["keys"].label)
 
     def _time(self, text):
         viewer = self.viewer
@@ -144,28 +183,36 @@ class Find(Lines):
                 return f"{key} {field.text(i)}"
         return None
 
-    def _actions(self):
-        """What there is to do, as a text, its key and a function. The keys come first."""
-        ui, viewer = self.ui, self.viewer
-        for key in ui.shortcuts.values():
-            if key.available(viewer) and key.action != "find":
-                yield from key.each(ui.commands[key.action])
-        for probe in viewer.probe_views:
-            yield (
-                f"Swap the kept and hidden contacts of {probe.name}",
-                "",
-                partial(ui.invert_contacts, probe),
-            )
-            yield f"Keep all contacts of {probe.name}", "", partial(ui.keep_all, probe)
-        yield "Copy the layout and look as Python", "", ui.copy_look
+    def _keys_now(self):
+        """The keys that do something now."""
+        return [key for key in self.ui.shortcuts.values() if key.available(self.viewer)]
+
+    def _for_all(self):
+        """What there is to do without a key, as a text, no key and a function."""
+        viewer = self.viewer
+        yield "Copy the layout and look as Python", "", self.ui.copy_look
         other = "Light" if viewer.theme == "dark" else "Dark"
-        yield f"{other} theme", "", ui.switch_theme
+        yield f"{other} theme", "", self.ui.switch_theme
         yield "Reset the layout", "", viewer.reset_layout
         yield "Reset sizes, ranges and colors to automatic", "", viewer.reset_style
 
-    def _for_views(self):
-        """Some for each input, so only once something is typed."""
-        for view in self.viewer.spatial_panels:
+    def _for_view(self, view):
+        """The same for what only this view can do."""
+        viewer = self.viewer
+        if view in viewer.probe_views:
+            name, now, probe = view.name, view.orientation, view.link.probe
+            turns = {
+                "upright": f"Stand {name} upright",
+                "sideways": f"Lay {name} on its side",
+                "auto": f"Turn {name} as its place suits",
+            }
+            swap = f"Swap the kept and hidden contacts of {name}"
+            yield swap, "", partial(self.ui.invert_contacts, view)
+            yield f"Keep all contacts of {name}", "", partial(self.ui.keep_all, view)
+            for turn, text in turns.items():
+                if turn != now:
+                    yield text, "", partial(viewer.set_orientation, probe, turn)
+        elif view in viewer.spatial_panels:
             state = view.state
             for axis, name in enumerate(state.titles) if len(state.axes) == 3 else ():
                 text = f"Look along {name} of {view.name}"
@@ -174,7 +221,12 @@ class Find(Lines):
                 yield text, "", partial(self._look_along, view, axis)
 
     def _keys_and_gestures(self):
-        yield from (Item(text, action, hint=key) for text, key, action in self._actions())
+        """All there is, with one line for the two keys of a pair. A search has each of them."""
+        for key in self._keys_now():
+            act = None if len(key.events) > 1 else self.ui.commands[key.action]
+            if key.action != "keys":
+                yield Item(key.description, act, hint=key.label)
+        yield from (Item(text, action) for text, _, action in self._for_all())
         yield Item("With the pointer")
         yield from (Item(text, hint=gesture) for gesture, text in gestures(self.viewer))
 
@@ -326,6 +378,8 @@ def gestures(viewer):
             yield "Alt + scroll", "Size what is drawn. With Shift its width"
         if panels:
             yield "Shift + drag", "Measure a time. Drag its ends to adjust it"
+        if any(p.thresholds for p in panels):
+            yield "Drag a dashed line", "Move the threshold"
         if viewer.editing is not None:
             yield "Shift + drag, then 1 … 9", "Label that time. 0 clears it"
             yield "Drag an end", f"Move it in {viewer.editing}. Alt leaves a neighbor in place"
