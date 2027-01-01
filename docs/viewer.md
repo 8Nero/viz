@@ -284,6 +284,8 @@ The line below the name counts the rows, such as **3 of 12 units** when some are
 - The search bar above the table finds a row by its name, or by a text in one of the fields on show, such as `CA1` or `layer 5`. The eye beside it hides all other rows in the plot, and a second click brings them back.
 - Click a row to select it. An interval or event also moves the cursor to its start.
 
+![The list behind the arrow of the column rate, in the inspector of 20 head direction units. Its filter keeps the 12 units above 4 Hz, and the others are gray at the end of the table.](images/column-head.png)
+
 ```python
 viewer.inspect("units")  # without a name it closes
 viewer.show_fields("units", "depth", "region", "waveform")
