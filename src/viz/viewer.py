@@ -935,8 +935,8 @@ class Viewer:
         `low` and `high` are the ends of a range of numbers, and one of them is enough. `labels`
         are the values to keep of any other field. Several fields count together. A field
         without values lets go of its filter, and without a field all filters are gone. Rows
-        that were hidden in another way stay hidden. To show one that a filter leaves out ends
-        that filter.
+        that were hidden in another way stay hidden, such as those that a probe leaves out. To
+        show one that a filter leaves out ends that filter.
         """
         view = self._panel(name, "trace", "events")
         if not view.has_rows:
@@ -951,10 +951,7 @@ class Viewer:
 
     def _filter(self, view, field, kept):
         """Set the filter of one field, or let go of it or of all."""
-        changed = view.filter_rows(field, kept)
-        if changed:
-            self._detach_probe(view)
-        self._present(refresh=changed)
+        self._present(refresh=view.filter_rows(field, kept))
 
     def _detach_probe(self, panel):
         """A manual channel selection stops following the probe until rechecked."""
@@ -980,7 +977,8 @@ class Viewer:
         while a TsGroup keeps the units of all these contacts.
 
         `targets` are the views that follow, by default all that are linked to the probe. Others
-        keep the rows that they have.
+        keep the rows that they have. A filter of a view goes on to count for the rows that
+        follow.
         """
         link = self._linked(probe)
         selected = np.ones(len(link.selected), dtype=bool)
@@ -1025,8 +1023,7 @@ class Viewer:
         link.select(selected, step, targets)
         for name in targets:
             view = self.views[name]
-            view.filters.chosen = {}  # the probe alone chooses now
-            view.set_rows(link.source_rows(name))
+            view.follow_rows(link.source_rows(name))  # which its filters can narrow down
         view = self.selected
         linked = view is not None and view.name in targets | {link.probe.name}
         if linked and not view.shows(view.picked):

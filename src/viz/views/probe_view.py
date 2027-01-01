@@ -189,17 +189,26 @@ class ProbeView(View):
     def lit_by(self, selected=None):
         """The contacts to draw bright, now or after a box that would keep `selected`.
 
-        They are those with rows on show in the input that the probe shows. A kept contact without any row is
-        bright too, or nobody could see what a box keeps.
+        They are those with rows on show in the input that the probe shows. A kept contact
+        without any row is bright too, or nobody could see what a box keeps.
         """
         link = self.link
         selected = link.selected if selected is None else selected
         view = self.shown
-        if view is None or view.name in link.targets:
-            return link.sample(selected) if view and view.name in link.frames else selected
+        if view is None:
+            return selected
         sites, lit = link.contacts[view.name], selected.copy()
+        if view.name not in link.targets:
+            lit[sites] = False
+            lit[sites[self._on_show(view)]] = True
+            return lit
+        kept = link.sample(selected) if view.name in link.frames else selected
+        if not view.filters.chosen:
+            return kept
+        lit = kept.copy()
         lit[sites] = False
-        lit[sites[self._on_show(view)]] = True
+        passing = sites[view.filters.passing()]
+        lit[passing] = kept[passing]
         return lit
 
     @property

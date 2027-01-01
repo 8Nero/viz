@@ -37,8 +37,8 @@ def passes(field, kept):
 class Filters:
     """What is kept of each field, and the rows that these choose from.
 
-    The rows are source positions in the order of the view. Those that were hidden by hand are
-    not among them, so that they stay hidden when a filter goes.
+    The rows are source positions in the order of the view. Those that were hidden by hand or
+    by a probe are not among them, so that they stay hidden when a filter goes.
     """
 
     def __init__(self, track):
@@ -55,13 +55,17 @@ class Filters:
 
         Without a name all filters go.
         """
-        self._rows = self.rows(shown)
+        rows = self.rows(shown)
         chosen = {} if name is None else {k: v for k, v in self.chosen.items() if k != name}
         if kept is not None:
             chosen[name] = kept
         self.chosen = chosen
-        found = self._passing()
-        return tuple(i for i in self._rows if found[i])
+        return self.among(rows)
+
+    def among(self, rows):
+        """Choose from these rows from now on. Return those to show."""
+        self._rows, found = rows, self.passing()
+        return tuple(i for i in rows if found[i])
 
     def settle(self, new, shown):
         """Follow rows that were chosen by hand. A filter that one of them fails is over."""
@@ -72,13 +76,13 @@ class Filters:
             for name, kept in self.chosen.items()
             if new and passes(self._track.field(name), kept)[list(new)].all()
         }
-        found, now = self._passing(), set(new)
+        found, now = self.passing(), set(new)
         rows = tuple(i for i in self._rows if i in now or not found[i])
         if tuple(i for i in rows if i in now) != new:  # others, or in another order
             rows = *new, *(i for i in rows if i not in now)
         self._rows = rows
 
-    def _passing(self):
+    def passing(self):
         """Which source positions pass all filters."""
         found = np.ones(len(self._track.labels), bool)
         for name, kept in self.chosen.items():

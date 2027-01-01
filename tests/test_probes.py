@@ -245,6 +245,33 @@ def test_columns_can_rejoin_the_current_probe_selection(sources, probe, widgets)
         assert list(frame.labels) == ["b"] and link.targets == {"Units"}
 
 
+def test_a_probe_and_a_filter_count_together_in_either_order(sources, probe, widgets):
+    with linked(sources, probe) as v:
+        frame, link = v.views["LFP"], v._probe_for["LFP"]
+        v.select_contacts(probe, [10, 20, 40])
+        assert list(frame.labels) == ["b", "c", "d"]
+        v.filter_rows("LFP", "contact_id", low=20)
+        assert list(frame.labels) == ["c", "d"] and link.targets == {"LFP", "Units"}
+        contacts = v.probe_views[0]
+        contacts.chosen_input = "LFP"
+        lit = [i for i in range(contacts.count) if contacts.shows(i)]
+        assert [probe.contact_ids[i] for i in lit] == [20, 40]  # as the traces
+        v.select_contacts(probe, [10, 20, 30])
+        assert list(frame.labels) == ["d", "e"] and frame.filters.chosen
+        code = v.code()
+        assert "select_contacts" in code and "filter_rows" in code and "set_columns" not in code
+        v.filter_rows("LFP", "contact_id")
+        assert list(frame.labels) == ["b", "d", "e"]  # those of the contacts again
+        v.filter_rows("LFP", "contact_id", low=20)
+        inspect(v, widgets, "LFP")
+        menu(v, widgets, "follow")
+        v.select_contacts(probe, [40, 50], targets=["Units"])
+        assert list(frame.labels) == ["d", "e"]
+        refresh(v, widgets)
+        menu(v, widgets, "follow")
+        assert list(frame.labels) == ["a", "c"] and link.targets == {"LFP", "Units"}
+
+
 def test_pending_event_subset_cannot_replace_new_selection(sources, probe):
     with linked(sources, probe) as v:
         draw(v)

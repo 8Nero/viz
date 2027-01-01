@@ -503,6 +503,10 @@ class Panel(View):
         self.filters.settle(columns, self.columns)
         return self._show_rows(columns)
 
+    def follow_rows(self, columns):
+        """Show those of these rows that the filters let through."""
+        return self._show_rows(self.filters.among(columns))
+
     def _show_rows(self, columns):
         """Change the selection while retaining the active view and its settings."""
         changed = self._update_rows(columns)

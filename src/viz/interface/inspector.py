@@ -805,7 +805,9 @@ class Inspector(ImguiWindow):
         opened = self.w.button(probe.name, "probe", x, y, button)
         imgui.set_item_tooltip("Open its inspector")
         x += button + 11
-        if self.w.switch("", "follow", view.name in link.targets, x, y, self.right - x):
+        turned = self.w.switch("", "follow", view.name in link.targets, x, y, self.right - x)
+        imgui.set_item_tooltip("Show only the rows on the contacts picked on the probe")
+        if turned:
             viewer._select_probe(link, link.selected, link.step, link.targets ^ {view.name})
         if opened:
             if not probe.visible:
