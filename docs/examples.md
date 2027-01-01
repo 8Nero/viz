@@ -6,7 +6,7 @@ Each example is a script. Run it from the root of a [local copy](https://github.
 uv run examples/quickstart.py
 ```
 
-The first five make their own data. The others open published recordings, which arrive on the first run, are checked and stay in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The first four make their own data. The others open published recordings, which arrive on the first run, are checked and stay in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Every data type
 
@@ -51,21 +51,6 @@ The first five make their own data. The others open published recordings, which 
 - Click **z** beside the box to look from above, and again to turn back.
 - Click a unit to see where in the room it fires, and turn again to tell how high.
 - Click the name **flight** and choose **Z → None** for the flat path.
-
-## Inside a web page
-
-![A web page with a threshold slider, a small dark figure of an LFP, a score and the detected bursts, a play button and the time below it, and a table of bursts with the selected row ticked](images/example-embed.png)
-
-[embed.py](https://github.com/8Nero/viz/blob/main/examples/embed.py) is a [NiceGUI](https://nicegui.io) page that looks for bursts of 150 Hz in an LFP. The figure in it has [no controls](viewer.md#embed-a-figure), because the page brings the slider, the buttons and the table.
-
-```sh
-uv run --with nicegui examples/embed.py
-```
-
-- Click a row to go to its burst, and **All** to see the whole minute again.
-- Click a band in the figure. The table ticks its row.
-- Drag the threshold. The bands and the table follow, and the figure keeps its place, even while it plays.
-- Scroll and drag in the figure while it plays. The time below it follows.
 
 ## Head direction
 

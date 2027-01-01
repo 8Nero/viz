@@ -31,7 +31,7 @@ def example(request, monkeypatch):
     return import_module(request.param)
 
 
-@pytest.mark.parametrize("example", [s for s in SCRIPTS if s != "embed"], indirect=True)
+@pytest.mark.parametrize("example", SCRIPTS, indirect=True)
 def test_every_view_of_an_example_has_an_inspector(example, widgets):
     with closing_viewer(example.demo()) as viewer:
         draw(viewer)
@@ -40,19 +40,6 @@ def test_every_view_of_an_example_has_an_inspector(example, widgets):
         shown |= {name for panel in viewer.panels if panel.visible for name in panel.layers}
         assert shown == viewer.views.keys()
         inspect_all(viewer, widgets)
-
-
-@pytest.mark.parametrize("example", ["embed"], indirect=True)
-def test_the_figure_for_a_page_has_no_controls_and_a_threshold(example):
-    with closing_viewer(example.demo()) as viewer:
-        draw(viewer)
-        assert not viewer.controls.shown and viewer.panels[0].visible
-        score = viewer.views["score"].track.source
-        viewer.replace("bursts", example.detect(score, 8))
-        draw(viewer)
-    low, high = (example.session(threshold)["bursts"] for threshold in (3, 8))
-    assert 20 <= len(low) <= 24 and 0 < len(high) < len(low)  # of 24, some of them faint
-    assert len(high.intersect(low)) == len(high)
 
 
 @pytest.mark.parametrize("example", ["head_direction"], indirect=True)
