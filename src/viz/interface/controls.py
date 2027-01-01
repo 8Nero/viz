@@ -272,7 +272,6 @@ class Controls(ImguiWindow):
         self._turned = 0  # when it last pressed, let go, came or left
         self._pressed_view = None  # where the last press began, unless on a name
         self._grab = None  # the drag that began over a time plot
-        self._on_line = False  # whether the pointer is on a threshold
         self._pressed_range = None  # the measured time below the last press
         self._box = None  # the probe where a drag began, its place and that of the probe
         self._panned = 0.0, 0.0  # pixels of this drag, and those that moved the window
@@ -492,7 +491,7 @@ class Controls(ImguiWindow):
 
         Return whether there was a drag over the plots.
         """
-        if self.editing.cancel() or self.thresholds.cancel():
+        if self.editing.cancel():
             return True
         grab, box, picture = self._grab, self._box, self._pressed_view
         self._grab = self._box = self._pressed_view = None
@@ -843,8 +842,7 @@ class Controls(ImguiWindow):
         if imgui.is_mouse_clicked(0):
             self._pressed_view = hovered
         grabbed = (self._grab or self._box) is not None and imgui.is_mouse_dragging(0)
-        busy = self.editing.busy or self.thresholds.busy
-        grabbed |= busy and imgui.is_mouse_dragging(0)
+        grabbed |= self.editing.busy and imgui.is_mouse_dragging(0)
         hover = None if hovered is None or grabbed else self._aim(hovered)
         self.pointer = self.rulers.pointed if hover is None else hover.time
         for view in viewer.tiles:
@@ -865,11 +863,7 @@ class Controls(ImguiWindow):
                 # A drag of the name moves the view and not the picture. The wheel still zooms.
                 controller.let(not over_name)
         over_name = self._time_plots(hovered, hover)
-        # An end can be taken at any height, so a line under the pointer is what is meant.
-        self._on_line = (
-            not over_name and not self.editing.busy and self.thresholds.draw(hovered)
-        )
-        if not (over_name or self._on_line) and (self.editing.busy or self._edits_end(hovered)):
+        if not over_name and (self.editing.busy or self._edits_end(hovered)):
             self.editing.draw(hovered)
         self._gestures(hovered, hover, twice, over_name)
 
@@ -935,11 +929,7 @@ class Controls(ImguiWindow):
             if timed and not over_name:
                 if io.key_shift:
                     self._grab = Grab(hovered, hover.time)
-                elif not (
-                    self.thresholds.press(hovered)
-                    or self._edits_end(hovered)
-                    and self.editing.press(hovered)
-                ):
+                elif not (self._edits_end(hovered) and self.editing.press(hovered)):
                     self._grab = self._end_at(hovered) or Grab(hovered)
             self._panned = 0.0, 0.0
             if over_name:
@@ -949,7 +939,6 @@ class Controls(ImguiWindow):
             if hovered in viewer.probe_views and self._pressed_view is hovered:
                 self._box = hovered, tuple(io.mouse_pos), hovered.subplot.viewport.rect
         self.editing.drag()
-        self.thresholds.drag()
         total = drag_total()
         if self._box is not None:
             self._drag_box(*self._box)
@@ -966,8 +955,7 @@ class Controls(ImguiWindow):
         if imgui.is_mouse_down(0):
             on_end = self._grab is not None and self._grab.kept is not None
         else:
-            free = timed and not over_name and not self._on_line
-            on_end = free and self._end_at(hovered) is not None
+            on_end = timed and not over_name and self._end_at(hovered) is not None
         if on_end:
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
         if hover is None:
@@ -986,8 +974,8 @@ class Controls(ImguiWindow):
             if self.shown and imgui.is_mouse_clicked(1):
                 if hit := hovered.interval_hit(hover.time, io.mouse_pos.y):
                     self.menus.open_band(*hit)
-        if self.editing.busy or self.thresholds.busy:
-            return  # a second press soon after the first one takes the same thing again
+        if self.editing.busy:
+            return  # a second press soon after the first one takes the end again
         if twice:
             self._fit(hovered, hover)
         elif self._clicked(hovered):

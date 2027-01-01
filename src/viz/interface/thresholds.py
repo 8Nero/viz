@@ -1,122 +1,29 @@
-"""Thresholds of traces: lines to drag in the plots, and histograms in the inspector."""
+"""Thresholds of traces: their lines in the inspector, each a histogram with a handle."""
 
 from functools import partial
-from time import perf_counter
-from typing import NamedTuple
 
 import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
-from imgui_bundle import imgui
 
 from .. import code
 from ..data.adapters import in_memory
-from ..style.overlays import threshold_line
 from ..style.scales import within
-from ..style.widgets import drag_total
 
-REACH = 4  # pixels from a line within which a press takes it
 SAMPLES = 200_000  # values of a column that its histogram counts at most
 BARS = 56
 
 
-class Grip(NamedTuple):
-    """The threshold that the pointer holds."""
-
-    view: object
-    column: int
-    before: float
-    y: float  # where its line was at the press
-
-
 class Thresholds:
-    """What the pointer does to the thresholds that `Viewer.set_threshold` gives."""
+    """Put, move and take away what `Viewer.set_threshold` gives. The plots only show it."""
 
     def __init__(self, ui):
         self.ui = ui
         self.viewer = ui.viewer
-        self._grip = None
         self._values = {}  # sorted samples of a column, by its view and position
-
-    @property
-    def busy(self):
-        return self._grip is not None
 
     def forget(self):
         """Count again, after values changed in place."""
         self._values.clear()
-
-    # A line in a plot.
-
-    def _aim(self, view):
-        """The column whose line is next to the pointer, or None."""
-        if view not in self.viewer.time_panels:
-            return None
-        y, found = imgui.get_io().mouse_pos.y, []
-        for column, value in view.thresholds.items():
-            line = view.threshold_y(column, value)
-            if line is not None and abs(line - y) <= REACH:
-                found.append((abs(line - y), column))
-        return min(found)[1] if found else None
-
-    def press(self, view):
-        """Take the line under the pointer. Return whether there is one."""
-        column = self._aim(view)
-        if column is None:
-            return False
-        value = view.thresholds[column]
-        self._grip = Grip(view, column, value, view.threshold_y(column, value))
-        return True
-
-    def drag(self):
-        """Move the line that is held, within the row that it belongs to."""
-        if self._grip is None:
-            return
-        grip, total = self._grip, drag_total()
-        row = grip.view.threshold_row(grip.column)
-        if row is None:  # hidden meanwhile
-            self._grip = None
-            return
-        if total is not None:
-            y = min(row.bottom, max(row.top, grip.y + total.y))
-            value = row.value(y)
-            if total.y:
-                value = float(within(value, row.scale.spacing))
-                self.viewer._set_threshold(grip.view, grip.column, value)
-            self.viewer._focus(grip.view)
-        if not imgui.is_mouse_down(0):
-            self._grip = None
-
-    def cancel(self):
-        """Put a line that is held back to its place. Return whether there was one."""
-        grip, self._grip = self._grip, None
-        if grip is not None:
-            self.viewer._set_threshold(grip.view, grip.column, grip.before)
-        return grip is not None
-
-    def draw(self, hovered):
-        """Light the line that the pointer holds or would take. Return whether there is one.
-
-        A note tells its value.
-        """
-        view, column = hovered, None
-        if self._grip is not None:
-            view, column = self._grip.view, self._grip.column
-        elif hovered is not None:
-            column = self._aim(hovered)
-        if column is None or column not in view.thresholds:
-            return False
-        value = view.thresholds[column]
-        y = view.threshold_y(column, value)
-        if y is None:
-            return False
-        imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ns)
-        threshold_line(imgui.get_background_draw_list(), view, y, lit=True)
-        text = f"{within(value, view.threshold_row(column).scale.spacing)} {view.value_unit}"
-        name = f"{view.track.row_names[column]} " if view.has_rows else ""
-        self.ui._note = view, f"{name}threshold {text}".rstrip(), perf_counter() + 0.2
-        return True
-
-    # The inspector.
 
     def _columns(self, view):
         """The columns with a threshold and the selected one, or the only one."""

@@ -1060,7 +1060,7 @@ class Viewer:
         self._wake()
 
     def set_threshold(self, name, value, method=None):
-        """Draw a line at a value of a trace, which the pointer can move, or none with None.
+        """Draw a line at a value of a trace, or none with None. The inspector can move it.
 
         The time that `Tsd.threshold` of Pynapple finds with this value and `method`, which is
         "above" or "below", is shaded. Without a method a threshold keeps the one that it has,

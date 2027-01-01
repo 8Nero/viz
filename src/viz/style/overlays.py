@@ -135,13 +135,10 @@ def value_axis(draw, panel):
     return levels
 
 
-def threshold_line(draw, panel, y, *, lit=False):
-    """A dashed line across a plot, or a whole one for the pointer. An edge keeps it apart."""
+def threshold_line(draw, panel, y):
+    """A dashed line across a plot. An edge keeps it apart."""
     left, _, width, _ = panel.subplot.viewport.rect
     y, right, colors = round(y), left + width, panel.colors
-    if lit:
-        draw.add_rect_filled((left, y - 1), (right, y + 2), u32(colors.bright))
-        return
     draw.add_rect_filled((left, y - 1), (right, y + 2), u32(colors.surface, 0.6))
     ink, x = u32(colors.bright, 0.8), left
     while x < right:

@@ -40,10 +40,6 @@ class ThresholdRow(NamedTuple):
     top: float
     bottom: float
 
-    def value(self, y):
-        """The value at a height on the canvas."""
-        return self.scale.center + (self.middle - y) * self.scale.spacing / self.height
-
 
 class Panel(View):
     """Keep source identities and placements when changing views."""

@@ -500,9 +500,9 @@ For descending order, pass `descending=True`. On a scale the highest value is on
 
 ### Thresholds
 
-A threshold is a dashed line across a trace, or across the row of a column. Drag it, and **Esc** puts it back during the drag. The inspector of the view shows where the values of the whole recording lie, with the threshold as a handle, and how many samples lie above it. Click the histogram to put a threshold on a single trace or on the selected row. Double-click takes it away. A trace on disk has only the number, because a histogram would read all of it.
+A threshold is a dashed line across a trace, or across the row of a column. The inspector of the view shows where the values of the whole recording lie, and how many samples lie above the threshold. Click that histogram to put a threshold on a single trace or on the selected row. Drag its handle or the number below it to move the line, or type a number. Double-click takes it away. A trace on disk has only the number, because a histogram would read all of it.
 
-The plot is shaded where Pynapple's `Tsd.threshold` finds something, and follows the line during a drag. Under **Finds** choose whether that is above or below the line. The icon beside it copies the Python for a notebook, such as `session["speed"].threshold(5.0, "above").time_support`.
+The plot is shaded where Pynapple's `Tsd.threshold` finds something, and follows the line while you drag the handle. Under **Finds** choose whether that is above or below the line. The icon beside it copies the Python for a notebook, such as `session["speed"].threshold(5.0, "above").time_support`.
 
 ```python
 viewer = viz.show({"speed": viz.Traces(speed, threshold=5), "runs": nap.IntervalSet([], [])})
@@ -510,7 +510,7 @@ viewer.set_threshold("speed", 2, "below")
 rests = viewer.threshold_intervals("speed")  # of the whole recording
 ```
 
-To correct what is found, [edit](#edit-intervals) a set of intervals and choose the threshold under **Copy from**. The set can be empty at first, as `runs` is here. It is a copy, so a later drag of the line never touches your edits. A set with labels does not take these intervals, because they have none, and a trace on disk is not in the list. For that call `viewer.take_intervals("runs", "speed")`, which reads all of it.
+To correct what is found, [edit](#edit-intervals) a set of intervals and choose the threshold under **Copy from**. The set can be empty at first, as `runs` is here. It is a copy, so moving the line later never touches your edits. A set with labels does not take these intervals, because they have none, and a trace on disk is not in the list. For that call `viewer.take_intervals("runs", "speed")`, which reads all of it.
 
 The columns of a `TsdFrame` have their own: `viewer.set_threshold("metrics", {"theta": 0.5})`, then `viewer.threshold_intervals("metrics", "theta")`. `viewer.thresholds` and `viewer.threshold_methods` give all of them.
 

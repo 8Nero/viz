@@ -20,7 +20,6 @@ from ._offscreen import (
     overlaid,
     place,
     send,
-    strike,
 )
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -54,17 +53,18 @@ def line(v, name, column=0):
     return view.threshold_y(column, view.thresholds[column])
 
 
-def move(v, name, y, *through, up=True):
-    """Drag from one height to others at the middle of a plot."""
-    x = place(v, name, v.center)[0]
-    fields = {"x": x, "modifiers": ()}
-    send(v, "pointer_move", y=y, button=0, buttons=(), **fields)
-    send(v, "pointer_down", y=y, button=1, buttons=(1,), **fields)
-    for at in through:
-        send(v, "pointer_move", y=at, button=0, buttons=(1,), **fields)
+def drag_handle(v, widgets, *shares):
+    """Drag the handle of a trace to shares of its histogram, one after the other."""
+    (x0, _), (x1, _) = widgets["threshold0"]
+    left, width, y = x0 + 8, x1 - x0 - 16, middle(widgets["threshold0"])[1]
+    places = [left + width * share for share in shares]
+    fields = {"y": y, "modifiers": ()}
+    send(v, "pointer_move", x=places[0], button=0, buttons=(), **fields)
+    send(v, "pointer_down", x=places[0], button=1, buttons=(1,), **fields)
+    for x in places[1:]:
+        send(v, "pointer_move", x=x, button=0, buttons=(1,), **fields)
         notify()
-    if up:
-        send(v, "pointer_up", y=(y, *through)[-1], button=1, buttons=(), **fields)
+    send(v, "pointer_up", x=places[-1], button=1, buttons=(), **fields)
     draw(v)
 
 
@@ -96,84 +96,29 @@ def test_a_wrong_threshold_changes_nothing(viewer, name, value):
     assert viewer.thresholds == {"rows": {"slow": 0.5}}
 
 
-def test_a_line_follows_the_pointer_and_tells_each_step(viewer):
-    viewer.set_threshold("speed", 5)
+def test_a_line_ends_with_the_row_that_it_belongs_to(viewer):
+    viewer.set_threshold("rows", {"slow": 0.5, "fast": 0})
     draw(viewer)
-    told, y = [], line(viewer, "speed")
-    viewer.on_change(told.append)
-    move(viewer, "speed", y, y - 20, y - 40)
-    draw(viewer)
-    # The plot has the transform of the samples, so 40 pixels are as much as for the trace.
-    scale = viewer.views["speed"].scale
-    risen = 5 + 40 * scale.spacing / viewer.views["speed"].row_height
-    assert viewer.thresholds["speed"] == pytest.approx(risen, abs=0.01 * scale.spacing)
-    values = [change["thresholds"]["speed"] for change in told if "thresholds" in change]
-    assert len(values) >= 2 and values == sorted(values)
-    assert viewer.center == 5  # the window did not move along
+    row = viewer.views["rows"].threshold_row(0)
+    assert row.top < line(viewer, "rows") < row.bottom
+    viewer.set_threshold("rows", {"slow": -0.5})  # it would lie in the row below
+    assert line(viewer, "rows") is None
+    assert line(viewer, "rows", 1) is not None
 
 
-def test_a_press_beside_the_line_moves_the_window(viewer):
+def test_a_drag_on_the_line_moves_the_window_and_not_the_threshold(viewer):
     viewer.set_threshold("speed", 5)
     viewer.span = 4
     draw(viewer)
-    y = line(viewer, "speed") - 15
-    move(viewer, "speed", y, y - 20)
+    x, y = place(viewer, "speed", 5)[0], line(viewer, "speed")
+    fields = {"modifiers": ()}
+    send(viewer, "pointer_move", x=x, y=y, button=0, buttons=(), **fields)
+    send(viewer, "pointer_down", x=x, y=y, button=1, buttons=(1,), **fields)
+    send(viewer, "pointer_move", x=x + 60, y=y - 40, button=0, buttons=(1,), **fields)
+    send(viewer, "pointer_up", x=x + 60, y=y - 40, button=1, buttons=(), **fields)
+    draw(viewer)
     assert viewer.thresholds["speed"] == 5
-
-
-def test_a_click_on_the_line_still_takes_the_cursor_there(viewer):
-    viewer.set_threshold("speed", 5)
-    viewer.seek(1)
-    draw(viewer)
-    move(viewer, "speed", line(viewer, "speed"))
-    assert viewer.time == pytest.approx(5, abs=0.05)
-    assert viewer.thresholds["speed"] == 5
-
-
-def test_a_line_goes_before_the_end_of_an_interval_that_crosses_it():
-    objects = {
-        "speed": viz.Traces(nap.Tsd(t=T, d=T), threshold=5),
-        "runs": labeled([5], [8], ["a"]),
-    }
-    with open_viewer(objects, center=5, span=10) as v:
-        v.editing = "runs"
-        draw(v)
-        y = line(v, "speed")
-        move(v, "speed", y, y - 30)
-        assert v.thresholds["speed"] > 5
-        assert v.data("runs").start[0] == 5 and not v.unsaved
-
-
-def test_a_line_goes_before_the_end_of_a_measured_time(viewer):
-    viewer.set_threshold("speed", 5)
-    viewer.range = 5, 7
-    draw(viewer)
-    y = line(viewer, "speed")
-    move(viewer, "speed", y, y - 30)
-    assert viewer.thresholds["speed"] > 5
-    assert viewer.range == (5, 7)
-
-
-def test_escape_puts_the_line_back(viewer):
-    viewer.set_threshold("speed", 5)
-    draw(viewer)
-    y = line(viewer, "speed")
-    move(viewer, "speed", y, y - 40, up=False)
-    assert viewer.thresholds["speed"] > 5
-    strike(viewer, "Escape")
-    assert viewer.thresholds["speed"] == 5
-
-
-def test_a_line_stays_in_a_row_with_a_range_of_its_own(viewer):
-    viewer.set_threshold("rows", {"slow": 0.5, "fast": 0})
-    draw(viewer)
-    view = viewer.views["rows"]
-    y = line(viewer, "rows")
-    move(viewer, "rows", y, y + 300)
-    assert line(viewer, "rows") == pytest.approx(view.threshold_row(0).bottom, abs=2)
-    assert viewer.thresholds["rows"]["fast"] == 0
-    viewer.set_threshold("rows", {"slow": 9})  # it would lie above the plot
-    assert line(viewer, "rows") is None
+    assert viewer.center < 5
 
 
 @pytest.mark.parametrize("look", ["image", "path", "hidden column"])
@@ -267,29 +212,25 @@ def test_an_input_brings_its_threshold_and_the_code_tells_what_changed(viewer):
         assert v.code() == 'viewer.set_threshold("rows", None)'
 
 
-def test_intervals_can_follow_a_threshold_while_it_moves():
+def test_intervals_can_follow_the_handle_while_it_moves(widgets):
     speed = nap.Tsd(t=T, d=T)
     runs = speed.threshold(5).time_support
-    objects = {"speed": viz.Traces(speed, threshold=5), "runs": runs}
-    with open_viewer(objects, center=5, span=10) as v:
+    told = []
+    with open_viewer({"speed": viz.Traces(speed, threshold=5), "runs": runs}, span=10) as v:
 
         def changed(change):
             if "thresholds" in change:
-                found = speed.threshold(change["thresholds"]["speed"]).time_support
-                v.replace("runs", found)
+                told.append(change["thresholds"]["speed"])
+                v.replace("runs", v.threshold_intervals("speed"))
 
         v.on_change(changed)
-        draw(v)
-        y = line(v, "speed")
-        move(v, "speed", y, y - 30, y - 60, up=False)
-        draw(v)
-        assert v.data("runs").start[0] == pytest.approx(v.thresholds["speed"], abs=0.02)
-        before = v.thresholds["speed"]
-        x = place(v, "speed", v.center)[0]
-        send(v, "pointer_move", x=x, y=y - 80, button=0, buttons=(1,), modifiers=())
+        inspect(v, widgets, "speed")
+        drag_handle(v, widgets, 0.5, 0.6, 0.7, 0.8)
         notify()
+        assert len(told) >= 3 and told == sorted(told)  # new intervals do not end the drag
+        assert v.thresholds["speed"] == pytest.approx(8, abs=0.2)
         assert v.data("runs").start[0] == pytest.approx(v.thresholds["speed"], abs=0.02)
-        assert v.thresholds["speed"] > before  # new intervals do not end the drag
+        assert found(v, "speed")[0, 0] == pytest.approx(v.thresholds["speed"], abs=0.02)
 
 
 def labeled(starts, ends, labels):
