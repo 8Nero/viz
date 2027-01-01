@@ -4,6 +4,7 @@ import math
 from time import perf_counter
 
 import numpy as np
+import pylinalg as la
 
 from ..style import overlays
 from ..style.scales import multiples, tick_step
@@ -25,14 +26,7 @@ def rotation(azimuth, elevation):
 
     From -90 and 90 it looks straight down, with the first axis to the right as in a flat plot.
     """
-    turn, tilt = math.radians(azimuth + 90) / 2, math.radians(90 - elevation) / 2
-    side, up = math.sin(tilt), math.cos(tilt)
-    return (
-        math.cos(turn) * side,
-        math.sin(turn) * side,
-        math.sin(turn) * up,
-        math.cos(turn) * up,
-    )
+    return la.quat_from_euler(np.radians((90 - elevation, 0, azimuth + 90)), order="xyz")
 
 
 class StateSpace3D(StateSpace):
@@ -165,13 +159,7 @@ class StateSpace3D(StateSpace):
     @property
     def _directions(self):
         """To the right and up on the canvas, and out of it to the viewer."""
-        azimuth, elevation = np.radians(self.angle)
-        right = np.array([-math.sin(azimuth), math.cos(azimuth), 0])
-        level = math.cos(elevation)
-        toward = np.array(
-            [level * math.cos(azimuth), level * math.sin(azimuth), math.sin(elevation)]
-        )
-        return right, np.cross(toward, right), toward
+        return la.mat_from_quat(rotation(*self.angle))[:3, :3].T
 
     @property
     def _pixel(self):
