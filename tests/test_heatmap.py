@@ -34,6 +34,7 @@ from tests._offscreen import (
 from viz.data.adapters import FrameReader
 from viz.data.reductions import usual_limits
 from viz.style.coloring import ValueColors
+from viz.style.scales import within
 from viz.style.theme import palette
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -784,20 +785,22 @@ def test_the_corner_reads_the_bin_under_the_pointer_or_else_the_most_likely_one(
     frame = decoder(np.arange(5, 360, 10.0), time_support=support)
     with open_viewer({"decoded": frame}, center=5.3, span=4, units={"decoded": "deg"}) as v:
         draw(v)
-        assert corner(v) == "decoded"
+        low, high = v.panels[0].paint.limits
+        name = f"decoded {within(low, high - low)} {within(high, high - low)}"
+        assert corner(v) == name
         point(v, *on_ruler(v, "decoded", 5.3))
         likely, pointed = (f"{frame.d[i, k]:.2f}" for i, k in ((106, 9), (86, 6)))
-        assert corner(v) == f"decoded most likely 95 deg {likely}"
+        assert corner(v) == f"{name} most likely 95 deg {likely}"
         v.seek(11)  # nothing was decoded here
         draw(v)
         point(v, *on_ruler(v, "decoded", 11))
-        assert corner(v) == "decoded"
+        assert corner(v) == name
         v.seek(5.3)
         panel = v.panels[0]
         _, top, width, height = panel.subplot.viewport.rect
         row = list(panel.labels).index(65)
         point(v, width / 4, top + panel.row_center(row) * height)
-        assert corner(v).endswith(f"decoded 65 deg {pointed}")
+        assert corner(v).endswith(f"{name} 65 deg {pointed}")
 
 
 def test_a_narrow_corner_names_the_most_likely_bin_or_says_nothing_about_it():

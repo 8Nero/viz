@@ -339,10 +339,10 @@ By default, [three cameras lie above licks and trials](images/gallery-ibl-layout
 The view under the pointer shows what its height means. Guides keep that on screen, with the same marks and without changing the size of the plots.
 
 - **Values.** A single trace, areas and rows on a scale have lines across the plot with their values at the right edge. The lines pass behind traces and spikes, and over areas and images. A path has ticks at the left and the lower edge that follow its zoom.
-- **Names.** A stack, a raster and an image have the names of their rows at the left edge. A stack whose rows share a range also has a scale bar.
+- **Names.** A stack, a raster and an image have the names of their rows at the left edge. The scale bar of a stack moves to the row under the pointer.
 - **A path in 3D** needs room for its values. Under the pointer it shows the names of its axes, and with guides also their values, each at a line of a grid on the walls.
 
-**G** switches the guides of the view clicked last and **Shift G** those of all views. The ruler icon in the [inspector](#the-inspector) does it for the view it tells about. Intervals and single events have none. At first only the pointer shows them. One value of each axis has the unit.
+**G** switches the guides of the view clicked last and **Shift G** those of all views. The ruler icon in the [inspector](#the-inspector) does it for the view it tells about. Intervals and single events have none. At first only the pointer shows them, except for the scale: traces always have a scale bar in the corner, which the values of a single trace replace, and images the values at the ends of their colors beside the name. Rows that are fitted one by one have no scale in common, so their bar comes with the pointer. One value of each axis has the unit.
 
 ```python
 viewer = viz.show(session, guides=True)  # in all views
@@ -478,7 +478,7 @@ viewer.set_marks("camera", brightness=1.4)
 
 ### Scale and row order
 
-- **Range** is that of the whole session, so a window looks the same whichever way you got there. It leaves out rare values far beyond the middle 99%, such as artifacts. A bright mark along the upper or the lower edge tells where a line leaves the plot. Of long recordings viz looks at pieces spread over the session. Double-click the plot to fit the range to what is in view. It then holds wherever you go, with a closed **lock**. Drag or type another range, or open the lock, double-click the range or press **R** for that of the session.
+- **Range** is that of the whole session, so a window looks the same whichever way you got there. It leaves out rare values far beyond the middle 99%, such as artifacts. A bright mark along the upper or the lower edge tells where a line leaves the plot. Of long recordings viz looks at pieces spread over the session. Double-click the plot to fit the range to what is in view. It then holds wherever you go, with a closed **lock** and a bright scale bar, or bright values where guides or the pointer show those. Drag or type another range, or open the lock, double-click the range or press **R** for that of the session.
 - **Shared** compares amplitudes across the channels of a stack. The middle of each row is zero. Channels that lie far from zero for how much they change, such as 1000 ± 1, would be flat lines, so each one has its own middle. They still share one range. **Per row** fits each channel separately and offers a common **Gain**. With a lock, a column you add later fits once and then holds too.
 - **Crowded rasters.** Where the ticks of a unit would run together, each pixel has one tick, and the more events it stands for the stronger it is. The strongest stands for three times the rate of the fastest unit on show, so the same strength means the same rate at every such zoom and anywhere in the session. Zoom in for single ticks at full strength.
 - **Alt + scroll** over the plot changes the amplitude of either kind and of a single trace. At a high gain a peak can extend into a neighboring row.
@@ -557,7 +557,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 - **A regular clock** has more than half of its steps in and around the window within half a step of their median. Repeated timestamps do not count.
 - **Missing values.** An empty bin shows the background, and so does a channel without a finite value in it. Zero has a color.
 - **Mean** averages finite samples per channel in each bin. Choose **RMS** or pass `statistic="rms"` for the root mean square when opposite signs would cancel. A single sample then shows its magnitude.
-- **Range.** One range for all rows spans the values of the whole session, in cells as long as a pixel of the first window. Rare values far beyond the middle 99%, such as an artifact, are left out and get the color of the end. Probabilities keep their highest value. A change of the map keeps the range. A double-click, **Fit to the data** in the menu of the name and `viewer.refit(name)` fit what is in view and hold that. A reset returns to the session. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
+- **Range.** One range for all rows spans the values of the whole session, in cells as long as a pixel of the first window. The values at its ends stand beside the colors. Rare values far beyond the middle 99%, such as an artifact, are left out and get the color of the end. Probabilities keep their highest value. A change of the map keeps the range. A double-click, **Fit to the data** in the menu of the name and `viewer.refit(name)` fit what is in view and hold that, with bright values. A reset returns to the session. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
 
 ### Probabilities
 

@@ -588,6 +588,22 @@ def test_a_negative_number_has_a_true_minus_only_where_it_is_drawn():
         assert "'-7'" in v.code(selection=True).replace('"', "'")
 
 
+def test_a_scale_is_in_sight_without_guides_or_a_pointer():
+    t = np.arange(0, 20, 0.01)
+    wave = np.sin(9 * t)
+    objects = {
+        "trace": nap.Tsd(t, 3 * wave),
+        "stack": nap.TsdFrame(t=t, d=np.outer(wave, [1, 2, 3])),
+        "image": viz.Image(nap.TsdFrame(t=t, d=np.outer(wave, [1, 2, 3]))),
+    }
+    with open_viewer(objects, center=5, span=4, units=dict.fromkeys(objects, "mV")) as v:
+        draw(v)
+        point(v, 600, 799)  # on the bar
+        bars = [args[2] for name, args in overlaid(v) if name == "add_text" and "mV" in args[2]]
+        assert len(bars) >= 2 and set(bars) >= {"2 mV"}
+        assert told(v, "image") == "image  -3.00 3.00 mV"
+
+
 def test_marks_along_the_edges_tell_where_a_line_leaves_the_plot():
     t = np.arange(0, 20, 0.001)
     d = np.sin(9 * t)
@@ -616,3 +632,29 @@ def test_marks_along_the_edges_tell_where_a_line_leaves_the_plot():
             assert marks() == [("top", 12.0, 12.5), ("bottom", 14.0, 14.5)]
         v.set_scale("lfp", limits=(-60, 60))
         assert not marks()
+
+
+def test_the_values_of_a_trace_are_bright_while_its_range_is_not_that_of_the_session():
+    t = np.arange(0, 20, 0.01)
+    with open_viewer({"trace": nap.Tsd(t, t * np.sin(9 * t))}, center=5, span=4) as v:
+
+        def inks():
+            """The colors of the scale bar, or of the values at the right edge."""
+            draw(v)
+            left, _, width, _ = v.views["trace"].subplot.viewport.rect
+            words = [args for name, args in overlaid(v) if name == "add_text"]
+            return {args[1] for args in words if args[0][0] > left + width - 80}
+
+        quiet, bright = {u32(v.palette.text)}, {u32(v.palette.bright)}
+        changes = (
+            lambda: v.refit("trace"),
+            lambda: v.set_scale("trace", gain=2),
+            lambda: v.set_scale("trace", limits=(-5, 5)),
+        )
+        for guides in False, True:
+            v.guides = guides
+            for change in changes:
+                assert inks() == quiet
+                change()
+                assert inks() == bright
+                v.reset()

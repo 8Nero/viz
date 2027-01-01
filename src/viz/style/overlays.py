@@ -43,11 +43,11 @@ def plate(draw, x, y, size, colors):
     draw.add_rect_filled(low, high, u32(colors.surface, PLATE), 4)
 
 
-def scale_bar(draw, start, end, colors):
+def scale_bar(draw, start, end, colors, ink=None):
     """The line of a scale bar. A thin casing hides less of the data than a plate."""
     (x0, y0), (x1, y1) = start, end
     draw.add_rect_filled((x0 - 2, y0 - 2), (x1 + 3, y1 + 3), u32(colors.surface, PLATE))
-    draw.add_line(start, end, u32(colors.bright), 1.5)
+    draw.add_line(start, end, u32(ink or colors.bright), 1.5)
 
 
 def on_screen(path, points):
@@ -109,6 +109,12 @@ def _level(draw, colors, left, right, y):
     draw.add_rect_filled((left, y), (right, y + 1), u32(colors.bright, 0.35))
 
 
+def _scale_ink(panel):
+    """The color of a scale of traces: bright unless it is the range of the whole session."""
+    own = panel.scale.locked or panel.scale.gain != 1
+    return panel.colors.bright if own else panel.colors.text
+
+
 def value_axis(draw, panel):
     """Label the values of a plot, at the right edge of lines across it, the top one with the unit.
 
@@ -119,6 +125,7 @@ def value_axis(draw, panel):
     left, top, width, height = panel.subplot.viewport.rect
     draw.push_clip_rect((left, top), (left + width, top + height))
     marks, unit = _value_marks(panel)
+    ink = None if panel.axis is not None or panel.areas else _scale_ink(panel)
     for y, label in marks:
         label = f"{label} {unit}".rstrip()
         room = text_width(label) + 18
@@ -130,7 +137,7 @@ def value_axis(draw, panel):
             _level(draw, panel.colors, left, left + width - room, level)
         else:
             levels.append((width - room, level - top))
-        _tick_label(draw, panel.colors, label, left + width - 10, y, 1)
+        _tick_label(draw, panel.colors, label, left + width - 10, y, 1, ink)
         unit = ""
     draw.pop_clip_rect()
     return levels
@@ -307,7 +314,10 @@ def stem(draw, panel, point, foot):
 
 
 def amplitude_bar(draw, panel, row=None):
-    """The bar of a round value, in the corner or at the height of the `row` pointed at."""
+    """The bar of a round value, in the corner or at the height of the `row` pointed at.
+
+    In the corner it is always there and keeps quiet, unless somebody chose its range.
+    """
     left, top, width, height = panel.subplot.viewport.rect
     if row is None and len(panel.labels) > 1 and panel.scale.independent:
         return  # There is no common amplitude across independently fitted channels.
@@ -332,10 +342,11 @@ def amplitude_bar(draw, panel, row=None):
         if y - length < top + 30:
             x -= 100
         x = max(left + 10, x)
-    scale_bar(draw, (x, y - length), (x, y), panel.colors)
+    ink = _scale_ink(panel) if row is None else panel.colors.bright
+    scale_bar(draw, (x, y - length), (x, y), panel.colors, ink)
     x, y = x + 8, y - (length + size.y) / 2
     plate(draw, x, y, size, panel.colors)
-    draw.add_text((x, y), u32(panel.colors.bright), text)
+    draw.add_text((x, y), u32(ink), text)
 
 
 def beyond(draw, panel, layer, window):

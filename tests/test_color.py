@@ -903,7 +903,7 @@ def test_a_decoded_angle_lies_on_its_scale_with_the_highest_value_on_top(decoded
         np.testing.assert_array_equal(view.labels, np.sort(shares.columns)[::-1])
         np.testing.assert_array_equal(other.graphic.data.value, view.graphic.data.value)
         row = view.row_at(5, 1 - 105 / 360)  # the heading at 5 s, in the middle of a bin
-        assert told(v, "decoded", 5, row).startswith("decoded  105 deg")
+        assert "  105 deg" in told(v, "decoded", 5, row)
         point(v, *place(v, "speed", 5))
         values = view.primary.values_at(5)
         assert values.argmax() == row

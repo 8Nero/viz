@@ -8,7 +8,7 @@ import numpy as np
 from imgui_bundle import imgui
 
 from ..layout import LOW
-from ..style.coloring import TIME
+from ..style.coloring import TIME, VALUE
 from ..style.overlays import PLATE, corner, picked_label
 from ..style.scales import between, grouped, lasting, within
 from ..style.theme import pack, u32
@@ -187,8 +187,17 @@ class Legends:
             return ()
         if by_label:
             return [Run(paint.by, target=target)]
-        strip = self._gradient(paint.map, self._mark(panel, hover))
-        return [Run("", mark=strip, target=target)]
+        strip = Run("", mark=self._gradient(paint.map, self._mark(panel, hover)), target=target)
+        if not panel.heatmap or paint.limits is None:
+            return [strip]
+        # The values at its ends, bright if they are not those of the whole session.
+        low, high = paint.limits
+        ink = self.colors.bright if VALUE in panel.chosen.limits else self.colors.text
+        ends = (within(end, high - low) for end in (low, high))
+        first, last = (Run(text, ink, 6, tied=True, target=target) for text in ends)
+        unit = [Run(panel.value_unit, gap=14, target=target)] if panel.value_unit else []
+        last = last._replace(gap=5 if unit else 14, tied=bool(unit))
+        return [first, strip._replace(gap=6), last, *unit]
 
     def readings(self, view, hover):
         """What the name line tells: a note, a value under the pointer or what is selected."""

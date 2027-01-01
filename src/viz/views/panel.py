@@ -1095,6 +1095,8 @@ class Panel(View):
         self.levels.show(self._draw_guides(draw, hover and hover.row) if shown else ())
         if not len(self.labels):
             return
+        if not shown and self.has_trace:
+            overlays.amplitude_bar(draw, self)
         for layer in self.trace_layers:
             if layer.drawn:
                 overlays.beyond(draw, self, layer, window)
