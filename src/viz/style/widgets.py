@@ -11,7 +11,7 @@ import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
-from .scales import within
+from .scales import seconds, within
 from .theme import u32
 
 COMMAND = "Cmd" if sys.platform == "darwin" else "Ctrl"
@@ -64,13 +64,16 @@ def type_number(label, value, form, focus):
         imgui.set_keyboard_focus_here()
     flags = imgui.InputTextFlags_.enter_returns_true | imgui.InputTextFlags_.auto_select_all
     entered, typed = imgui.input_double(label, value, 0, 0, form, flags)
+    # nan and 1e999 are numbers to ImGui.
+    return _listening(focus, entered), typed if entered and math.isfinite(typed) else None
+
+
+def _listening(focus, entered):
+    """What is left of FOCUS for the last text field, or None once it is done."""
     # ImGui takes a draw or two to pass on the focus, which Find can take away.
     active = imgui.is_item_active()
     focus = 0 if active else max(0, focus - 1)
-    if entered or not (focus or active):
-        focus = None
-    # nan and 1e999 are numbers to ImGui.
-    return focus, typed if entered and math.isfinite(typed) else None
+    return None if entered or not (focus or active) else focus
 
 
 def typeset(text):
@@ -115,6 +118,8 @@ class Widgets:
         self._held = None  # what a knob had at the press
         self._moved = False  # whether the pointer has left the place of the press
         self._typing = None  # the knob whose number is typed
+        self._text = ""  # what its field says
+        self._fresh = False  # whether the click that opened it can still become a double-click
         self._put = None  # the histogram that got its handle by the last press
         self._drawn = False  # whether this draw had it
         self._focus = None  # what is left of FOCUS for its text field
@@ -255,17 +260,20 @@ class Widgets:
         ink = self.colors.bright if hot else self.colors.hint
         self.glyph(x, y, icons.ICON_FA_CHEVRON_DOWN, ink, 8)
 
-    def knob(self, name, role, text, value, move, x, y, width, *, own, held=None):
-        """A number to drag or to type. Return whether it changed and the new one.
+    def knob(
+        self, name, role, text, value, move, x, y, width, *, own, held=None, unit="", about=""
+    ):
+        """A number to drag, or to type after a click. Return whether it changed and the new one.
 
-        A new one of None means automatic. Typing the old one again counts as a change.
+        A new one of None means automatic. Typing the old one again counts as a change. With a
+        `unit` of s it is a length of time, which can be typed in other units as well.
         `move` gets what was `held` at the press, or else the value, and the pixels since then.
         An `own` number is one that the user chose. Without a name it stands in the middle.
         """
         key = imgui.get_id(role)
         if self._typing == key:
             self._drawn = True
-            return self._entry(role, text, value, x, y, width)
+            return self._entry(role, value, x, y, width, seconds if unit else float)
         colors = self.colors
         _, hot = self.target(name or text, role, x, y, width)
         if imgui.is_item_activated():
@@ -283,14 +291,12 @@ class Widgets:
         if hot:
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
         if imgui.is_item_hovered():
-            io = imgui.get_io()
-            tip = "Drag to change"
-            imgui.set_item_tooltip(tip if name or cut == text else f"{text}\n{tip}")
+            tip = "Drag, or click to type. Double-click for automatic"
+            about = about or ("" if name or cut == text else text)  # what it is, or all of it
+            imgui.set_item_tooltip(f"{about}\n{tip}".strip())
             if imgui.is_mouse_double_clicked(0):
                 self._held = None
                 return True, None
-            if imgui.is_mouse_clicked(0) and (io.key_ctrl or io.key_super):
-                self._typing, self._focus, self._held, self._drawn = key, FOCUS, None, True
         if self._held is not None and (imgui.is_item_active() or imgui.is_item_deactivated()):
             # A knob follows at once, without the 6 px that make a drag over a plot.
             pixels = imgui.get_mouse_drag_delta(0, 0).x
@@ -298,6 +304,11 @@ class Widgets:
             new = move(self._held, pixels) if self._moved else value
             if imgui.is_item_deactivated():
                 self._held = None
+                # Esc lets go of the knob as well, without a release.
+                if not self._moved and self.once and imgui.is_mouse_released(0):
+                    self._typing, self._focus, self._drawn = key, FOCUS, True
+                    digits = max(6, sum(map(str.isdecimal, text)))  # at least those on show
+                    self._text, self._fresh = f"{value:.{digits}g} {unit}".strip(), True
             return new != value, new
         return False, value
 
@@ -329,16 +340,34 @@ class Widgets:
                     changed, new = True, asked
         return changed, new
 
-    def _entry(self, role, text, value, x, y, width):
-        """The same number as text. Enter takes it and anything else leaves it."""
+    def _entry(self, role, value, x, y, width, read):
+        """The same number as text. Enter takes it, or automatic if there is none."""
         imgui.set_cursor_screen_pos((x, y - imgui.get_frame_height() / 2))
         imgui.set_next_item_width(width)
-        digits = max(6, sum(map(str.isdecimal, text)))  # at least those that were on show
-        form = f"%.{digits}g"
-        self._focus, typed = type_number(f"##type {role}", value, form, self._focus)
+        if self._focus == FOCUS:
+            imgui.set_keyboard_focus_here()
+        flags = imgui.InputTextFlags_.enter_returns_true | imgui.InputTextFlags_.auto_select_all
+        entered, typed = imgui.input_text_with_hint(f"##type {role}", "auto", self._text, flags)
+        self._focus = _listening(self._focus, entered)
+        if self._fresh and imgui.is_mouse_clicked(0):  # the first press since it opened
+            self._fresh = False
+            if imgui.is_item_hovered() and imgui.is_mouse_double_clicked(0):
+                self._typing = None
+                imgui.internal.clear_active_id()  # its field would keep the keyboard
+                return True, None
         if self._focus is None:
             self._typing = None
-        return typed is not None, typed
+        if not entered:
+            return False, value
+        if typed == self._text:  # which can have fewer digits
+            return True, value
+        if not typed.strip():
+            return True, None
+        try:
+            new = read(typed.replace("\u2212", "-"))
+        except ValueError:
+            return False, value
+        return (True, new) if math.isfinite(new) else (False, value)
 
     def entry(self, label, hint, text, x, y, width, flags=0):
         """A text field without a frame of its own."""
@@ -480,11 +509,12 @@ class Widgets:
         ink = self.colors.text if shown else self.colors.muted
         return self.icon(EYES[bool(shown)], tip, role, x, y, ink=ink, size=11, width=22)
 
-    def button(self, text, role, x, y, width, *, on=False):
-        """A word to click."""
+    def button(self, text, role, x, y, width, *, on=False, idle=False):
+        """A word to click. An `idle` one stands back, as it would do nothing now."""
         clicked, hot = self.target(text, role, x, y, width)
         self.face(x, y, width, hot or on)
         ink = self.colors.bright if hot or on else self.colors.text
+        ink = self.colors.muted if idle else ink
         self.middle(x, y, width, fit(text, width - 8), ink, bold=on)
         return clicked
 

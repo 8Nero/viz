@@ -1640,6 +1640,7 @@ class Viewer:
         view = None if name is None else self._panel(name, "intervals")
         self.controls.editing.cancel()
         self._editing = view
+        self.controls.timeline.fit_size()  # the strip with the labels needs room
         self._wake()
         self._notice()
 

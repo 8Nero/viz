@@ -365,6 +365,24 @@ def test_a_long_number_is_typed_with_all_of_its_digits(widgets):
         assert value_range(v.views["clock"]) == (12_345_678, 12_345_702)
 
 
+def test_an_empty_number_and_a_double_click_are_automatic(widgets):
+    with inspected(widgets, {"speed": wave()}, "speed") as v:
+        panel = v.views["speed"]
+        for free in "empty", "double":
+            type_in(v, widgets, "range1", "20")
+            assert panel.scale.locked
+            if free == "empty":
+                start_typing(v, widgets, "range1", "")
+                strike(v, "Backspace")
+                strike(v, "Enter")
+            else:  # the first of the two opens the field, which the second one meets
+                twice(v, widgets, "range1")
+            refresh(v, widgets)
+            assert (
+                not panel.scale.locked and "range1" in widgets and not v.controls.widgets.typing
+            )
+
+
 def test_rows_share_one_range_that_a_lock_or_a_number_holds(widgets):
     with inspected(widgets, {"lfp": frame(range(400))}, "lfp") as v, nothing_read(v):
         scale = v.views["lfp"].scale

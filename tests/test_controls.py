@@ -14,12 +14,15 @@ from tests._offscreen import (
     click,
     closing_viewer,
     corner_menu,
+    double_click,
     drag,
     draw,
+    enter,
     hold,
     inspect,
     log_reads,
     menu,
+    middle,
     open_viewer,
     overlaid,
     point,
@@ -314,7 +317,7 @@ def test_the_bar_plays_and_takes_back_a_speed_or_a_loop(widgets, wall):
             for playing in (True, False):
                 press()
                 assert v.playing == playing
-        menu(v, widgets, "speed", "speed")
+        enter(v, widgets, "speed", "4")
         assert v.speed == 4
         time, step = v.time, v.span / 4
         menu(v, widgets, "next", "next", "previous")
@@ -322,8 +325,34 @@ def test_the_bar_plays_and_takes_back_a_speed_or_a_loop(widgets, wall):
         v.loop = 4, 6
         strike(v, "Escape")
         refresh(v, widgets)
-        menu(v, widgets, "speed", "looping")
-        assert v.speed == 0.25 and v.loop is None
+        double_click(v, widgets["speed"])
+        menu(v, widgets, "looping")
+        assert v.speed == 1 and v.loop is None
+
+
+def test_the_bar_takes_the_length_of_the_window(widgets):
+    """It changes around the cursor, and no length leaves the window without any time."""
+    with open_viewer({"lfp": nap.Tsd(t=np.arange(6000) / 10, d=np.zeros(6000))}) as v:
+        refresh(v, widgets)
+        opening = v.span
+        v.seek(300)
+        v.figure.imgui_renderer.backend.io.mouse_double_click_time = 0  # one click at a time
+        for typed, seconds in {
+            "2": 2,
+            "500 ms": 0.5,
+            "2 min": 120,
+            "-3": 120,
+            "x": 120,
+        }.items():
+            enter(v, widgets, "span", typed)
+            assert v.span == pytest.approx(seconds) and v.time == 300
+            assert v._window.bounds[0] <= 300 <= v._window.bounds[1]
+        x, y = middle(widgets["span"])
+        drag(v, y, x, x - 60)
+        assert v.span == pytest.approx(120 / np.e)
+        refresh(v, widgets)
+        double_click(v, widgets["span"])
+        assert v.span == pytest.approx(opening)
 
 
 def test_a_right_click_on_a_name_offers_only_what_its_view_can_do(widgets, entries):

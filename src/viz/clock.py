@@ -34,6 +34,11 @@ class Clock:
         self._opening = self.center, self.span
 
     @property
+    def opening(self):
+        """The span of the window that the figure opened with."""
+        return self._opening[1]
+
+    @property
     def playing(self):
         return self._anchor is not None
 

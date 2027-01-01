@@ -172,10 +172,11 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 
 **Ruler.** Drag it to move the cursor in a window that holds still. Click the yellow time to type an exact one, then press Enter. If the cursor is out of view, its time waits at that edge with an arrow, and a click goes there.
 
-**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, where a click goes to the next view like **Tab**, the [session](#the-session), the playback speed, an arrow for the session rows and [Find](#find).
+**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, where a click goes to the next view like **Tab**, the [session](#the-session), the length of the window, the playback speed, an arrow for the session rows and [Find](#find).
 
 - **Session.** The box is the window. Drag it to move the window together with the cursor. A click goes to that time, or to the event or interval under the pointer. Cmd or Ctrl with scroll [zooms](#the-session) the session.
-- **Speed.** Each click takes the next one of 0.25×, 0.5×, 1×, 2× and 4×.
+- **Window length.** Drag it, or click and type one, such as `2`, `250 ms` or `5 min`. The cursor keeps its place, as with **−** and **+**. A double-click brings back the length that the figure opened with. A narrow window leaves it out.
+- **Speed.** Drag it, or click and type one. A double-click plays in real time.
 - **Loop.** While a loop is on, its icon turns it off.
 
 ### Keys
@@ -259,7 +260,7 @@ The line below the name counts the rows, such as **3 of 12 units** when some are
 | Control | Use |
 |---|---|
 | A field with an arrow | Opens a list. Rest the pointer on a color or map to see it in the plots, and click to keep it. Lists of more than 12 entries have a search field. **Auto** below a list goes back to what viz chooses. |
-| A number | Drag it sideways, Cmd-click (Ctrl-click elsewhere) to type it, or double-click for automatic. |
+| A number | Drag it sideways, or click to type it and press Enter. For automatic leave it empty or double-click. |
 | Two handles | The ends of a color map under **Range**, or the shortest and longest interval under **Length**. Double-click for automatic. |
 | A small square | The color of a row, label, layer or body part. Click to change it. The square of an interval changes its whole label. If all rows have the same color, point at a row to see its square. |
 | An eye | Hides a row, label or layer. Alt-click shows only this row or label, and a second Alt-click brings all back. Shift-click on the eye of a channel or unit does the same to all rows since the last eye that you clicked. |
@@ -511,7 +512,7 @@ viewer.set_threshold("speed", 2, "below")
 rests = viewer.threshold_intervals("speed")  # of the whole recording
 ```
 
-To correct what is found, [edit](#edit-intervals) a set of intervals and choose the threshold under **Copy from**. The set can be empty at first, as `runs` is here. It is a copy, so moving the line later never touches your edits. A set with labels does not take these intervals, because they have none, and a trace on disk is not in the list. For that call `viewer.take_intervals("runs", "speed")`, which reads all of it.
+To correct what is found, [edit](#edit-intervals) a set of intervals and choose the threshold under **Replace with**. The set can be empty at first, as `runs` is here. It is a copy, so moving the line later never touches your edits. A set with labels does not take these intervals, because they have none, and a trace on disk is not in the list. For that call `viewer.take_intervals("runs", "speed")`, which reads all of it.
 
 The columns of a `TsdFrame` have their own: `viewer.set_threshold("metrics", {"theta": 0.5})`, then `viewer.threshold_intervals("metrics", "theta")`. `viewer.thresholds` and `viewer.threshold_methods` give all of them.
 
@@ -675,13 +676,15 @@ Open the inspector of the video to switch **Points** and **Links** independently
 
 ### Edit intervals
 
-Click a set of intervals and press **E**, or turn on **Edit** in its inspector. Its name then says **editing**, and until **E** or **Esc** the pointer can change it. Without this nothing changes your data.
+Click a set of intervals and press **E**, or turn on **Edit** in its inspector. Its name then says **editing**, and until **E**, **Esc** or **Done** the pointer can change it. Without this nothing changes your data.
 
-- **Paint a label.** Measure a time with Shift + drag in any time plot, then press the number that the inspector shows beside a label. It replaces whatever was there: intervals that go beyond are cut, and a neighbor with the same label joins in. A border within 3 pixels is met exactly, so zoom in to end close to one. Without a measured time the number labels the selected interval, and **0** clears instead.
+Meanwhile a strip above the bar has the labels with their numbers, and a button for each action below. Those that would do nothing now are gray. In a narrow window the buttons are icons, and a click on **+3** opens the inspector for the labels without room.
+
+- **Paint a label.** Measure a time with Shift + drag in any time plot, then click a label in the strip or press its number. It replaces whatever was there: intervals that go beyond are cut, and a neighbor with the same label joins in. A border within 3 pixels is met exactly, so zoom in to end close to one. Without a measured time the number labels the selected interval, and **0** clears instead.
 - **Move an end.** Drag it, in the row of the intervals or in any plot that shows them as a layer or a tint. It stops at its neighbors and snaps to the cursor, such as at a frame of a video. The ends of two intervals that touch move together, unless you hold Alt.
 - **Add** without replacing anything. Measure a time, then press **A**. Neighbors cut off what they cover, so a rough drag fills a gap exactly. The new interval gets the label that you gave last.
 - **Label.** Select an interval and choose its label under **Selected** in the inspector, or type a new one.
-- **Begin again** from other intervals of the session, such as the result of a detector, or from a [threshold](#thresholds), with **Copy from** in the inspector. This replaces all that are there. It is one edit, so Cmd Z brings them back.
+- **Begin again** from other intervals of the session, such as the result of a detector, or from a [threshold](#thresholds), with **Replace with** in the inspector. This replaces all that are there. It is one edit, so Cmd Z brings them back.
 - **Delete** takes out the selected interval.
 - **Undo** with Cmd Z, up to 100 edits in a row.
 - **Save** with Cmd S. This writes an `.npz` file for `pynapple.load_file`, first a new one in the current folder and then the same one again. It never touches the file that the data came from. One call of `viewer.save("Behavior", path)` chooses another file for the key. A window with unsaved edits asks before it closes. `viewer.close()` does not.

@@ -302,8 +302,7 @@ def write(viewer, text):
 
 def start_typing(viewer, widgets, role, number):
     """Type a number into a control that is also there to drag, but do not take it yet."""
-    command = "Meta" if imgui.get_io().config_mac_osx_behaviors else "Control"
-    click(viewer, widgets[role], command)
+    click(viewer, widgets[role])
     draw(viewer)  # the text field gets the keyboard a frame later
     draw(viewer)
     write(viewer, number)

@@ -338,8 +338,7 @@ def gestures(viewer):
         if any(probe.visible and len(probe.inputs) > 1 for probe in viewer.probe_views):
             yield "Input beside a probe's name", "Click to show the rows of another"
     if count:
-        text = f"Drag it, {COMMAND}-click to type, double-click for auto"
-        yield "Inspector number", text
+        yield "A number", "Drag it or click to type. Empty or double-click for auto"
         yield "Double-click", "Fit an interval or a measured time, or reset the view"
         yield "Click a name", "Open the inspector. Right-click for more"
         if any(p.jump_targets for p in panels):

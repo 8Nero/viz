@@ -213,6 +213,14 @@ def visible_time(span):
     return f"{span / 1e-6:g} µs"
 
 
+def seconds(text):
+    """What a typed length of time means, such as 12, 250 ms or 5 min."""
+    text = text.strip().replace("μ", "µ").replace("us", "µs")
+    units = {"ms": 1e-3, "µs": 1e-6, "min": 60, "h": 3600, "s": 1}
+    unit = next((unit for unit in units if text.endswith(unit)), "s")
+    return float(text.removesuffix(unit)) * units[unit]
+
+
 def bounded(value, held, low, high):
     """Keep a dragged number between two ends, or where it was if that is beyond them."""
     low, high = min(held, low), max(held, high)

@@ -806,7 +806,8 @@ def test_a_length_handle_tells_the_new_length_from_its_first_move_on(laps, widge
         pull_to(v, (left + right) / 2, y)
     texts = {call.args[3] for call in said.call_args_list}
     _, longest = v.views["laps"].track.lengths
-    assert {text for text in texts if text.endswith(" s")} == {f"up to {longest:g} s"}
+    told = {text for text in texts if text.endswith(" s")} - {f"{v.span:g} s"}  # of the bar
+    assert told == {f"up to {longest:g} s"}
 
 
 def test_a_band_shorter_than_a_pixel_shows_where_its_neighbors_are_filtered_out():
