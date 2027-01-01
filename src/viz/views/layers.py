@@ -17,6 +17,7 @@ from .buffers import capacity_for, draw_quads, shade, tint, upload
 
 COVER = -1, 2  # beyond the rows on both sides, over the whole height of any view
 TICK = 0.74  # height of an event tick, as a fraction of its row
+FAINT = 0.25  # brightness of a tick for the smallest part of the most events per pixel
 EDGE = 3  # pixels that the edge of a tick marker adds to its height
 
 
@@ -535,7 +536,11 @@ class AreaLayer(CellLayer):
 
 
 class EventLayer(Layer):
-    """One tick per event, or per crowd of them. Color by row even after the buffer grows."""
+    """One tick per event. Color by row even after the buffer grows.
+
+    Where the ticks of a unit would run together there is one per pixel, and the more events it
+    stands for the brighter it is.
+    """
 
     fades = True
     faded = 0.42
@@ -591,11 +596,14 @@ class EventLayer(Layer):
             self._color_rows(self._source_rows())
 
     def _color_rows(self, rows):
-        buffer, opacity = self.graphic.edge_colors.buffer, self.owner.marks.opacity
+        buffer, data = self.graphic.edge_colors.buffer, self.data
         colors = self.row_colors()[rows]
-        # A tick is as opaque as all that it stands for would be on top of each other. This
-        # goes above one because the shader multiplies it by the opacity of the graphic.
-        colors[:, 3] *= (1 - (1 - opacity) ** self.data.crowd) / opacity
+        if data.crowd is not None:
+            # The root tells slow units apart as well as fast ones.
+            share = np.sqrt(np.minimum(1, data.crowd / data.full))
+            # Mixed with the background and not seen through, because a tick is wider than its
+            # pixel and would add to the light of its neighbors.
+            colors = blend(colors, self.panel.colors, (FAINT + (1 - FAINT) * share)[:, None])
         buffer.data[: len(rows)] = colors
         buffer.update_range(0, len(rows))
 
@@ -608,6 +616,8 @@ class EventLayer(Layer):
         if not count:
             return
         rows = self._source_rows()
+        if self.data.pixels is not None:
+            self.graphic.data[: len(rows), 0] = self.data.pixels.astype(np.float32)
         if self.panel.rows.places is not None:
             self.graphic.data[: len(rows), 1] = -self.panel.rows.places[rows]
         self._color_rows(rows)

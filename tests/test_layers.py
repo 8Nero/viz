@@ -34,7 +34,7 @@ from tests._offscreen import (
 )
 from viz.data.adapters import Track
 from viz.data.reductions import Window
-from viz.style.theme import u32
+from viz.style.theme import rgba, u32
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -654,7 +654,7 @@ def crowded_units():
 
 
 @pytest.mark.parametrize("rows", [(0, 1, 2, 3, 4), (1, 2, 4), None])
-def test_each_unit_of_a_crowded_window_draws_its_first_event_in_a_quarter_pixel(rows):
+def test_each_unit_of_a_crowded_window_draws_its_first_event_in_a_pixel(rows):
     units, window = crowded_units(), Window(5.0003, 8, 800)
     if rows is None:
         rows, events = (0,), Track("train", units[0]).read(window)
@@ -664,16 +664,18 @@ def test_each_unit_of_a_crowded_window_draws_its_first_event_in_a_quarter_pixel(
     trains = [t[(t >= lo) & (t <= hi)] for t in (units[3 * i].t for i in rows)]
     # All events stay for readings, counts and jumps.
     np.testing.assert_array_equal(events.times, np.sort(np.concatenate(trains)))
-    quarter = window.pixel / 4
     drawn = np.zeros(len(events.times), dtype=bool)
     drawn[events.drawn] = True
     assert drawn.sum() == len(events.drawn) and events.crowd.sum() == len(drawn)
     for row, train in zip(rows, trains):
         own = events.xy[:, 1] == -row
         np.testing.assert_array_equal(events.times[own], train)
-        columns = np.floor(train / quarter + 1e-6)
+        columns = np.floor(train / window.pixel + 1e-6)
         first = np.unique(columns, return_index=True)[1]
         np.testing.assert_array_equal(events.times[own & drawn], train[first])
+    # The tick stands in the middle of this pixel.
+    away = events.times[events.drawn] - window.center - events.pixels
+    assert abs(away).max() <= 0.501 * window.pixel
     # Another place of the window, a fraction of a pixel away, chooses the same events.
     moved = replace(window, center=window.center + 0.3 * window.pixel)
     read = Track("train", units[0]).read
@@ -681,8 +683,8 @@ def test_each_unit_of_a_crowded_window_draws_its_first_event_in_a_quarter_pixel(
     a, b = (t[(t > 1.1) & (t < 8.9)] for t in (a, b))
     np.testing.assert_array_equal(a, b)
     # What fits is drawn whole.
-    near = read(replace(window, span=0.1))
-    assert len(near.xy[near.drawn]) == len(near.times) > 800
+    near = read(replace(window, span=0.02))
+    assert len(near.xy[near.drawn]) == len(near.times) > 150
 
 
 def test_a_few_of_many_crowded_units_take_little_memory():
@@ -697,40 +699,42 @@ def test_a_few_of_many_crowded_units_take_little_memory():
     assert peak < 1e8
 
 
-def test_a_crowded_raster_looks_as_if_it_drew_every_event(monkeypatch):
-    def pictures():
-        with open_viewer({"units": crowded_units()}, center=5, span=10) as v:
-            v.set_color("units", by="depth")
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_a_crowded_row_is_as_strong_as_its_rate_at_any_zoom(theme):
+    slow, fast = np.arange(0, 2000, 0.1), np.arange(0, 2000, 0.025)
+    both = np.concatenate((slow[slow < 1000], fast[fast >= 1000]))
+    units = nap.TsGroup(
+        {i: nap.Ts(t) for i, t in enumerate((slow, fast, both))},
+        time_support=nap.IntervalSet(0, 2000),
+    )
+    with open_viewer({"units": units}, center=1000, span=200, theme=theme) as v:
+        v.set_color("units", "#ff8800")
+        panel = v.panels[0]
+
+        def strength(row, side):
+            """How far a half of a row is from the background to the color of its ticks."""
+            left, top, width, height = panel.subplot.viewport.rect
+            y = round(top + height * panel.row_center(row))
+            start = round(left + width * (0.1 + 0.5 * side))
+            pixels = v.figure.export_numpy()[y, start : start + round(0.3 * width), :3] / 255.0
+            ground, ink = (rgba([c])[0, :3] for c in (v.palette.surface, "#ff8800"))
+            return (
+                (pixels - ground) @ (ink - ground) / ((ink - ground) @ (ink - ground))
+            ).mean()
+
+        seen = []
+        for span in 200, 800:
+            v.seek(1000, span)
             draw(v)
-            layer, images = v.panels[0].primary, []
-
-            def shoot():
-                draw(v)
-                images.append(v.figure.export_numpy()[:, :, :3].astype(int))
-
-            shoot()
-            v.seek(5.003)  # less than half a pixel
-            shoot()
-            v.sort_by("units", "depth")
-            v._select(v.panels[0], 3)
-            shoot()
-            v.set_columns("units", [0, 9, 12])
-            v._select()
-            shoot()
-            v.set_marks("units", opacity=0.1)
-            shoot()
-            return images, layer.tick, layer.graphic.data.buffer.draw_range[1]
-
-    images, tick, count = pictures()
-    monkeypatch.setattr("viz.data.adapters.FINE", 10**6)
-    whole, whole_tick, whole_count = pictures()
-    assert count < 4 * 3 * 1280 + 3 < 160_000 < whole_count
-    assert tick == whole_tick == 24  # which follows the number of all events
-    for i, (image, wanted) in enumerate(zip(images, whole, strict=True)):
-        away = abs(image - wanted).max(axis=-1)
-        # Faint, the soft edges of many ticks add up to a little more than those of one.
-        most, mean = (0.005, 2) if i == 4 else (0.003, 0.5)
-        assert (away > 32).mean() < most and away.mean() < mean
+            seen.append([strength(0, 0), strength(1, 0), strength(2, 0), strength(2, 1)])
+            assert panel.primary.graphic.data.buffer.draw_range[1] <= 3 * (v._pixels + 1)
+        for low, high, before, after in seen:
+            assert high > 1.3 * low  # four times as many events
+            assert (before, after) == pytest.approx((low, high), rel=0.1)
+        np.testing.assert_allclose(*seen, rtol=0.15)
+        v.seek(1000, 4)  # single ticks again, each at full strength
+        draw(v)
+        assert panel.primary.data.crowd is None
 
 
 def test_the_cursor_shows_an_event_that_has_no_tick_of_its_own():
@@ -743,15 +747,14 @@ def test_the_cursor_shows_an_event_that_has_no_tick_of_its_own():
         data = panel.primary.data
         rows = -data.xy[:, 1].astype(int)
         hidden = np.setdiff1d(np.flatnonzero(rows == 3), data.drawn)
-        left, top, _, height = panel.subplot.viewport.rect
+        _, top, _, height = panel.subplot.viewport.rect
         y = round(top + height * panel.row_center(list(panel.order).index(3)))
         color = 255 * panel.primary.paint.table[3, :3]
         for i in hidden[::50]:
             v.seek(data.times[i])
             image = np.asarray(v.figure.canvas.draw())
-            np.testing.assert_allclose(
-                image[y, round(left) + v._pixels // 2, :3], color, atol=2
-            )
+            x = int(panel.x(data.times[i], v._window))
+            np.testing.assert_allclose(image[y, x, :3], color, atol=2)
 
 
 def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):

@@ -1,7 +1,7 @@
 """Windowed Pynapple reads. No graphical objects or playback state."""
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cached_property, partial
 from itertools import combinations
 
@@ -26,7 +26,8 @@ from .reductions import (
 )
 
 FEW_LABELS = 12  # that a field can have to label intervals without being asked for
-FINE = 4  # columns per pixel in which each unit draws one event of a crowded window
+FINE = 4  # events per pixel and unit from which on a burst draws one tick per pixel
+PEAK = 3  # times the rate of the fastest unit at which its ticks are brightest
 
 
 @dataclass(frozen=True)
@@ -391,7 +392,9 @@ class Events:
     times: np.ndarray
     xy: np.ndarray  # y is minus the source position of the unit, so the first lies on top
     drawn: np.ndarray | slice = slice(None)  # which of them get a tick
-    crowd: np.ndarray | int = 1  # how many events each tick stands for
+    crowd: np.ndarray | None = None  # how many events each tick stands for, if they crowd
+    full: float = 1.0  # how many of them make a tick as bright as it gets
+    pixels: np.ndarray | None = None  # the middle of the pixel of each tick, in local seconds
 
     def row_times(self, row, bounds=None):
         """Select an original row, optionally clipped to the visible part of the slice."""
@@ -404,7 +407,9 @@ class Events:
 
 
 def _thin(times, y, window):
-    """The first event of each row in each column of the window, and how many it stands for.
+    """The first event of each row in each pixel of the window, and how many it stands for.
+
+    Return also the middle of these pixels. They are anchored to session time zero.
 
     They keep the order of the last events there, as where rows overlap the latest is on top.
     """
@@ -412,7 +417,7 @@ def _thin(times, y, window):
     cuts = np.r_[0, bin_starts(times, window.bin_edges()[1:-1]), len(times)]
     # Neither the events nor the rows of a block of columns take much memory.
     step = max(1, BLOCK_VALUES // max(rows, len(times) // len(cuts)))
-    drawn, crowd = [], []
+    drawn, crowd, columns = [], [], []
     for i in range(0, len(cuts) - 1, step):
         window.check()
         edges = cuts[i : i + step + 1]
@@ -429,7 +434,24 @@ def _thin(times, y, window):
         filled = cell[np.sort(last[count > 0])]
         drawn.append(start + first[filled])
         crowd.append(count[filled])
-    return np.concatenate(drawn), np.concatenate(crowd)
+        columns.append(i + filled // rows)
+    middles = window.pixel * (window.first_bin + np.concatenate(columns) + 0.5)
+    return np.concatenate(drawn), np.concatenate(crowd), middles - window.center
+
+
+def _full(group, indices, window):
+    """How many events in a pixel are as bright as it gets.
+
+    It follows from the rates in the whole session, so that one brightness means one rate
+    wherever the window is. Up to one event the ticks of a unit hardly ever overlap.
+    """
+    if isinstance(group, nap.Ts):
+        rates = np.array([len(group) / max(group.time_support.tot_length(), window.pixel)])
+    else:
+        rates = np.asarray(group.rates, dtype=float)
+        rates = rates if indices is None else rates[list(indices)]
+    rates = rates[np.isfinite(rates)]
+    return PEAK * window.pixel * float(rates.max(initial=0.0))
 
 
 def spike_window(group, window, indices=None):
@@ -452,10 +474,12 @@ def spike_window(group, window, indices=None):
     xy = np.empty((len(times), 2), dtype=np.float32)
     xy[:, 0] = times - window.center
     xy[:, 1] = y
-    fine = replace(window, pixels=FINE * window.pixels)
-    if len(times) <= count * fine.pixels:
+    full = _full(group, indices, window)
+    crowded = full > 1 or len(times) > FINE * count * window.pixels
+    if not len(times) or not crowded:
         return Events(window, times, xy)
-    return Events(window, times, xy, *_thin(times, y, fine))
+    drawn, crowd, pixels = _thin(times, y, window)
+    return Events(window, times, xy, drawn, crowd, max(1.0, full), pixels)
 
 
 @dataclass(frozen=True)

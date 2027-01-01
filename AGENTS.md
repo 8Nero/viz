@@ -34,7 +34,7 @@ Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard 
 - Keep timestamps, center and positive span in float64 seconds. Apply drags in Python and type times with `input_double`. Use one `figure.add_animations` callback and elapsed `perf_counter()` time. Reset the playback anchor on seeks and speed changes.
 - Link horizontal pan and zoom across time plots. Ignore camera changes driven by the clock. Keep y ranges and spatial cameras independent. Subtract the loaded window center before casting time coordinates to float32. Align the cursor and overlays to the same origin.
 - Respect `time_support`, gaps and empty windows. Preserve every event, duplicate timestamp, silent unit and original ID through sorting, coloring, filtering and navigation.
-- Take the ranges of traces and the limits of images from the whole session, never from the windows visited so far. Only a fit that the user asks for follows a window, and then it holds and shows that it does.
+- Take the ranges of traces, the limits of images and the strength of crowded ticks from the whole session, never from the windows visited so far. Only a fit that the user asks for follows a window, and then it holds and shows that it does.
 - Anchor pixel bins to session time and include partial bins. Keep dense trace extrema in time order. Share column selections between traces and heatmaps. Leave missing mean or RMS cells transparent.
 - Pair original columns before any reduction for a path in 2D or 3D. Defer `TsdTensor` support until its display semantics are defined.
 
