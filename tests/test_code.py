@@ -239,12 +239,20 @@ def test_a_comment_tells_what_no_call_can_say():
         draw(v)
         v._select_columns(v.views["twins"], (0, 2))
         v.set_color("speed", by="value", cmap={0: "navy", 0.2: "white", 1: "gold"})
-        v.set_scale(ODD, "independent", locked=True)
+        v.set_scale(ODD, "independent")
+        v.refit(ODD)
         text = v.code()
         assert '# Several columns of twins are called "a"' in text
         assert '# The color map of "speed" is your own' in text
         assert text.count("#") == 3
+        rows = v.views[ODD].scale
+        before = [(q.center, q.span) for q in map(rows.row, range(len(v.views[ODD].labels)))]
+        v.reset()
         run(text, v, {})
+        draw(v)
+        rows = v.views[ODD].scale
+        after = [(q.center, q.span) for q in map(rows.row, range(len(v.views[ODD].labels)))]
+        assert after == before and rows.locked
 
 
 def test_single_colors_become_a_list_only_where_it_means_the_same():

@@ -81,7 +81,8 @@ class Panel(View):
         self._limits = {}  # color limits of the statistic that is not on show
         self.named = True  # whether intervals show their labels, in every plot of intervals
         self.selected = None  # name of the interval set that a loop takes, None for the first
-        self._fitted = []  # names of the traces that the range was fitted to
+        self.cell = 0.01  # seconds of the cells whose values give an image its range
+        self._suited = None  # the color limits that the last fit to a window chose
         # Pynapple reads the units of a file into a private subclass of TsGroup.
         names = (cls.__name__ for cls in type(track.source).__mro__)
         public = next(name for name in names if not name.startswith("_"))
@@ -322,9 +323,12 @@ class Panel(View):
         return layer
 
     def detach(self, name):
-        self.layers.pop(name).remove()
+        layer = self.layers.pop(name)
+        layer.remove()
         if self.selected == name:
             self.selected = None
+        if isinstance(layer, TraceLayer):
+            self._plot_traces()  # on the range of those that stay
 
     def tint(self, owners):
         """Shade the intervals of these views behind the data, and no others."""
@@ -516,42 +520,71 @@ class Panel(View):
         return reads
 
     def refit(self):
-        """Fit what is in view, also in place of limits that were set before."""
-        if self.track.kind == "events":
-            self.refit_range()  # of the lines on top. The colors follow no value in view
-            return
-        by = self.follows("path") if self.state else VALUE
-        self.rules[self.look] = self.chosen.with_limits(by, None)
-        if self.state is None and not self.primary.fills:
-            self.scale = TraceScale(independent=self.scale.independent)
+        """Fit what is in view and hold that, also in place of limits that were set before."""
+        self._free_limits()
+        if self.state is None:
+            self._free_scales()
+            for scale in self._scales_in_use:
+                scale.fitted = True
+            self._suited = None
         self.fit()
 
     def reset_ranges(self):
-        """Forget the limits of every look and fit the present one, but move no picture."""
+        """Forget the limits of every look and fit the session, but move no picture."""
         self.scale, self._limits = TraceScale(), {}
         if self.state is None:
+            self.free()
+
+    def free(self):
+        """Take the range and the colors of the whole session again. A path fits its window."""
+        self._free_limits()
+        if self.state is not None:
             self.fit()
+            return
+        self._free_scales()
+        self._plot_traces()
+
+    def _free_limits(self):
+        by = self.follows("path") if self.state else VALUE
+        if self.track.kind == "trace":
+            self.rules[self.look] = self.chosen.with_limits(by, None)
+
+    def _free_scales(self):
+        if not self.primary.fills:
+            self.scale = TraceScale(independent=self.scale.independent)
+        for layer in self.trace_layers:
+            layer.own = TraceScale()
+
+    @property
+    def _scales_in_use(self):
+        """The range of this plot, and those of lines over rows without values."""
+        own = [layer.own for layer in self.trace_layers if layer.alone]
+        return own if self.primary.fills or self.track.kind == "events" else [self.scale, *own]
 
     def fit(self):
-        """Fit what is in view again, wherever no limits hold."""
+        """Fit what is in view again, wherever the last fit still holds."""
         if self.state is not None:
             self.state.refit()
             if self.follows("path") != ONE:
                 self.state.paint.refit()
-        elif self.primary.fills:
-            self.primary.refit()
-        else:
-            self.values.refit()
-            self.refit_range()
+            return
+        if self.chosen.limits.get(VALUE) == self._suited:
+            self._suited = self._suit_colors()
+        for scale in self._scales_in_use:
+            scale.locked &= not scale.fitted
+        self._plot_traces(window=True)
+        for scale in self._scales_in_use:
+            scale.locked |= scale.fitted
 
-    def refit_range(self):
-        """Fit the traces again with the present gain, unless their range is a given one.
-
-        A lock that was closed while this fit waited for its samples holds the new range.
-        """
-        held, self.scale.locked = self.scale.locked, self.scale.given
-        self._plot_traces(refit=True)
-        self.scale.locked = held
+    def _suit_colors(self):
+        """Give the map of an image, or of a line that follows its values, those in view."""
+        primary = self.primary
+        by_value = isinstance(primary, TraceLayer) and primary.by_value
+        if not (self.heatmap or by_value) or self.turn or (span := primary.span) is None:
+            return None
+        limits = primary.paint.suited(span)
+        self.rules[self.look] = self.chosen.with_limits(VALUE, limits)
+        return limits
 
     def sort_by(self, field, descending, scaled):
         """Order the rows by a field. A raster can also place them at its values on a scale."""
@@ -823,15 +856,14 @@ class Panel(View):
             raise ValueError(
                 "The mode is 'shared', or 'independent' for several traces without limits"
             )
-        freed = self.scale.locked and not locked and limits is None
         if limits is not None:
             self.scale = TraceScale.fixed(*increasing(limits))
         else:
             if independent != self.scale.independent:
                 self.scale = TraceScale(independent=independent)
             self.scale.locked = locked
-            self.scale.given &= locked
-        self._plot_traces(refit=freed)
+            self.scale.fitted &= locked
+        self._plot_traces()
 
     def clear(self):
         """Hide any partial uploads after a failed presentation."""
@@ -855,8 +887,7 @@ class Panel(View):
             if (bands := results.get(reader.read_key)) is not None:
                 self.found[column] = reader.read_key, bands
         self._ask(failures)
-        changed = waiting = False
-        traces = []
+        changed = False
         lane = 0
         for layer in self.time_layers:
             if refresh and isinstance(layer, BandLayer):
@@ -868,10 +899,13 @@ class Panel(View):
             if layer.fills:
                 layer.now = results.get(layer.reader.now_key) if active else None
             trace = isinstance(layer, TraceLayer)
-            if trace and active:
-                # A late or failed trace keeps its share of the fit so the others don't jump.
-                waiting |= data is None
-                traces.append(layer.name)
+            if trace or layer is self.heatmap:
+                usual = results.get(layer.range_reader.read_key)
+                told = usual is not layer.usual and data is layer.data is not None
+                layer.usual = usual
+                changed |= trace and told
+                if told and not trace:
+                    layer.plot()
             if data is layer.data:
                 if refresh and isinstance(layer, BandLayer) and data is not None:
                     layer.plot()
@@ -891,13 +925,8 @@ class Panel(View):
             elif refresh or data is not layer.data:
                 layer.data = data
                 layer.plot()
-        if self.visible and (self.track.kind == "trace" or traces):
-            # Changing contributors refits the union, while panning only expands it.
-            refit = not (self.primary.fills or waiting) and traces != self._fitted
-            if changed or refit:
-                self._plot_traces(refit=refit)
-            if refit:
-                self._fitted = traces
+        if self.visible and changed:
+            self._plot_traces()
 
     def resize_bands(self):
         """Keep strip heights and header clearance in logical pixels."""
@@ -907,9 +936,9 @@ class Panel(View):
                 layer.plot()
 
     def free_range(self):
-        """Fit the displayed samples again, without a gain, a lock or limits."""
+        """Fit the whole session again, without a gain, a lock or limits."""
         self.scale = TraceScale(independent=self.scale.independent)
-        self._plot_traces(refit=True)
+        self._plot_traces()
 
     def set_gain(self, gain):
         """Draw the loaded samples larger or smaller without another read."""
@@ -920,14 +949,31 @@ class Panel(View):
     def _loaded_traces(self):
         return [layer for layer in self.trace_layers if layer.data is not None]
 
-    def _plot_traces(self, *, refit=False, reordered=False):
+    def _plot_traces(self, *, window=False, reordered=False):
+        """Draw the lines on the range of the session, or fit those that hold one to the `window`.
+
+        Until the worker has read that of the session, or if it found no value, the range grows
+        with what is in view.
+        """
         layers = self._loaded_traces
+
+        def fit(scale, sources, stacked):
+            usual = [layer.session_extent for layer in sources]
+            # A fit to a window that has shown nothing so far takes the first one that does.
+            if scale.fitted or any(extent is None for extent in usual):
+                seen = [layer.extent for layer in sources if layer.data is not None]
+                scale.fit(seen, stacked, refit=window)
+            elif usual:
+                scale.fit(usual, stacked, refit=True)
+
         if not self.primary.fills:
-            extents = [layer.extent for layer in layers if not layer.alone]
-            self.scale.fit(extents, len(self.labels) > 1, refit=refit)
+            # A late or failed trace keeps its share of the range, so the others don't jump.
+            sources = [q for q in self.time_layers if isinstance(q, TraceLayer)]
+            shared = [q for q in sources if q.enabled and not q.alone]
+            fit(self.scale, shared, len(self.labels) > 1)
         for layer in layers:
             if layer.alone:
-                layer.own.fit([layer.extent], False, refit=refit)
+                fit(layer.own, [layer], False)
             layer.plot(reordered=reordered)
 
     def interval_hit(self, t, mouse_y):
@@ -1049,6 +1095,9 @@ class Panel(View):
         self.levels.show(self._draw_guides(draw, hover and hover.row) if shown else ())
         if not len(self.labels):
             return
+        for layer in self.trace_layers:
+            if layer.drawn:
+                overlays.beyond(draw, self, layer, window)
         if self.picked_row is not None and not self.areas:
             overlays.selected_row(draw, self)
 

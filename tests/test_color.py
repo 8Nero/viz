@@ -104,9 +104,7 @@ def test_a_cyclic_map_spans_the_turn_that_the_numbers_fill():
     objects = {"turned": nap.Tsd(t=t, d=36 * t), "units": units}
     with open_viewer(objects, center=1, span=2) as v:
         v.set_color("turned", cmap="phase")
-        draw(v)
-        assert v.views["turned"].paint.limits == (0, 72)  # a fifth could be anything
-        for center in 8, 1:
+        for center in 1, 8, 1:  # only a fifth of a turn is in view
             v.seek(center)
             draw(v)
             assert v.views["turned"].paint.limits == (0, 360)

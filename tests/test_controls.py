@@ -214,8 +214,8 @@ def test_lock_holds_fit_across_large_peaks_but_allows_gain(mode):
         assert ranges() == opening
         panel.set_gain(2)
         assert ranges() == opening and panel.scale.row(0).spacing == spacing / 2
-        v.set_scale("signal", mode)  # fits what is visible and keeps the gain
-        fits = [(0, 1760)] * 2 if mode == "shared" else [(150, 110), (600, 440)]
+        v.set_scale("signal", mode)  # fits the whole session and keeps the gain
+        fits = [(0, 1760)] * 2 if mode == "shared" else [(100.5, 218.9), (400, 880)]
         np.testing.assert_allclose(ranges(), fits)
         v.set_scale("signal", limits=(700, 900))
         v.set_scale("signal")
@@ -226,7 +226,8 @@ def test_a_locked_stack_keeps_its_ranges_when_columns_change():
     loud = np.r_[np.ones(10), np.full(10, 10)] * (-1) ** np.arange(20)
     data = nap.TsdFrame(t=np.arange(20), d=loud[:, None] * [1, 2, 3], columns=list("abc"))
     with open_viewer({"signal": data}, center=4, span=6) as v:
-        v.set_scale("signal", "independent", locked=True)
+        v.set_scale("signal", "independent")
+        v.refit("signal")
         v.set_columns("signal", ["b", "c"])
         draw(v)
         panel = v.panels[0]

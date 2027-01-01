@@ -103,8 +103,7 @@ class Viewer:
         if center is None:
             center = self.start + min(span, self.stop - self.start) / 2
         self._clock = Clock(self.start, self.stop, center, span)
-        # Panels to fit once the window has loaded: True for all of it, False for the range.
-        self._fits = {}
+        self._fits = set()  # panels to fit once the window has loaded
         self._fault = None  # an unexpected error while drawing
         self._reported = set()  # unexpected errors that are already in the log
         self._closed = False
@@ -137,6 +136,8 @@ class Viewer:
         self.cameras, self.panels, self.probe_views = viewport.make_views(
             self.figure, session, self.palette
         )
+        for panel in self.panels:
+            panel.cell = span / 1000  # about a pixel of the first window
         views = *self.cameras.values(), *self.panels, *self.probe_views
         self.views = {view.name: view for view in views}
         self.guides = guides
@@ -1046,8 +1047,9 @@ class Viewer:
 
         The `mode` is "shared" for one range, or "independent" to fit each row for itself.
         `limits` are a fixed (low, high) range for all rows. With locked=True the present range
-        holds. Without either one the range follows the data again. A `gain` of 2 draws the
-        traces twice as high as the range does. It stays between 1/32 and 32.
+        holds. Without either one it is that of the whole session, without rare values far
+        beyond all others. A `gain` of 2 draws the traces twice as high as the range does. It
+        stays between 1/32 and 32.
         """
         dest = self._panel(name, "trace")
         if dest.primary.fills:
@@ -1131,7 +1133,9 @@ class Viewer:
     def refit(self, name):
         """Fit a video or path, the traces or the colors of an image to what is visible.
 
-        This drops limits, a lock and a gain that were set before.
+        Traces and images then hold this range wherever the window goes. `reset`, or `set_scale`
+        and `set_color` without limits, return to the range of the whole session. This drops
+        limits, a lock and a gain that were set before.
         """
         view = self._view(name)
         if not view.fits:
@@ -1144,7 +1148,7 @@ class Viewer:
         self._repaint(view)
         loader = self.loader
         if loader.busy or loader.outdated or loader.loaded != self._window:
-            self._fits[view] = True  # again when the last samples have arrived
+            self._fits.add(view)  # again when the last samples have arrived
 
     def sort_by(self, name, field, *, descending=None, scale=False):
         """Order the rows by metadata, or restore source order with field=None.
@@ -1482,11 +1486,6 @@ class Viewer:
         """Pause and return to the time, window and loop before the last jump or reset."""
         if self._clock.back():
             self._after_seek()
-            for panel in self.panels:
-                if panel.fits and panel not in self._fits:
-                    self._fits[panel] = False  # only the range
-                    # One that is locked by now holds. A later lock takes the new range.
-                    panel.scale.given = panel.scale.locked
 
     def _step_unit(self, view, forward):
         """Go to another spike of the selected unit. Beyond the loaded ones the worker looks."""
@@ -1537,8 +1536,9 @@ class Viewer:
         self._notice()
 
     def reset(self):
-        """Pause, clear the loop, restore the window and refit all views. The cursor stays.
+        """Pause, clear the loop and restore the window and all views. The cursor stays.
 
+        Traces and images take the range of the whole session, and videos and paths are fitted.
         The timeline shows the whole session again.
 
         The window is the one that the figure opened with, or as long a one around a cursor
@@ -1549,14 +1549,14 @@ class Viewer:
         self._after_seek()
         self.controls.timeline.show_all()
         for view in (*self.panels, *self.cameras.values()):
-            self._reset_view(view)
+            self._reset_view(view, session=True)
 
     def reload(self):
         """Read the visible data again, after the values of an array changed in place.
 
         The viewer cannot notice such a change. Until a reload or a zoom, an image keeps the
-        pixels that it has while the window moves. Scales and colors keep their range, which
-        `refit` fits to the new values.
+        pixels that it has while the window moves. Ranges of the whole session follow the new
+        values. One that was fitted or set stays.
         """
         self.loader.reload()
         self.controls.thresholds.forget()
@@ -1821,11 +1821,20 @@ class Viewer:
         check_paint(paint, rule, None)
         return rule
 
-    def _reset_view(self, view):
-        """Take back what scrolling and dragging changed in one view. Time belongs to all."""
+    def _reset_view(self, view, *, session=False):
+        """Take back what scrolling and dragging changed in one view. Time belongs to all.
+
+        Its range then fits what is in view, or with `session` all that there is.
+        """
         if view.marks.height != 1:
             self._set_marks(view, height=1.0)
-        if view.fits:
+        if not view.fits:
+            return
+        if session and view in self.panels and view.state is None:
+            self._fits.discard(view)
+            view.free()
+            self._repaint(view)
+        else:
             self.refit(view.name)
 
     def _poll(self):
@@ -1892,16 +1901,12 @@ class Viewer:
         loader = self.loader
         self._finish_step()
         self._poll()
-        # A read of another window that still runs would widen the ranges again.
         settled = not (loader.busy or loader.outdated) and loader.loaded == self._window
         if self._fits and settled:
-            fits, self._fits = self._fits, {}
-            for panel, everything in fits.items():
-                if everything:  # but limits that were set in the meantime hold
-                    panel.fit()
-                    self._repaint(panel)
-                else:
-                    panel.refit_range()
+            fits, self._fits = self._fits, set()
+            for panel in fits:  # but limits that were set in the meantime hold
+                panel.fit()
+                self._repaint(panel)
         view = self.selected
         unit = view in self.time_panels and view.track.is_group and view.picked_row is not None
         for panel in self.spatial_panels:

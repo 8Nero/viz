@@ -10,6 +10,7 @@ This page is for changing viz. The [guide](viewer.md) tells how to use it.
 |---|---|
 | How inputs become tracks, share a probe or set the session bounds | [data/session.py](https://github.com/8Nero/viz/blob/main/src/viz/data/session.py) |
 | The tree of a subject that the `viz` command prints | [project.py](https://github.com/8Nero/viz/blob/main/src/viz/project.py) |
+| What traces and images span over the whole session | [data/ranges.py](https://github.com/8Nero/viz/blob/main/src/viz/data/ranges.py) |
 | How the cursor and window move during a seek or playback | [clock.py](https://github.com/8Nero/viz/blob/main/src/viz/clock.py) |
 | How a layout divides the available pixels | [layout.py](https://github.com/8Nero/viz/blob/main/src/viz/layout.py), which works with names and shapes alone |
 | Which plots open, what can lie on top of them and where their subplots go | [views/viewport.py](https://github.com/8Nero/viz/blob/main/src/viz/views/viewport.py) |
@@ -58,7 +59,7 @@ Placements with the same source and view settings share one result and keep sepa
 
 - **Cursor.** When it moves in a still window, the worker reads only the frames, the current point and the trail of a path, and the values of an image at the cursor.
 - **Window.** It includes the width of the widest time plot in pixels. So every time plot reads again when the inspector opens or closes. A path keeps all its samples and does not.
-- **Pan.** An image takes over each pixel that still holds the same samples from the image on display, and reads only the others. This needs no cache, because the loader keeps that image until the next one arrives. A zoom, a jump beyond the window and the mean of angles read everything. The viewer cannot see that an array was edited in place, so `Viewer.reload` drops all results.
+- **Pan.** An image takes over each pixel that still holds the same samples from the image on display, and reads only the others. This needs no cache, because the loader keeps that image until the next one arrives. A zoom, a jump beyond the window and the mean of angles read everything. The viewer cannot see that an array was edited in place, so `Viewer.reload` drops all results, the ranges included.
 - **Zoom and other controls.** ImGui handles them after the plots of a draw. Their read starts at the end of that draw, so that the next one can show it. Playback waits for the next draw, which samples its clock.
 - **Replace.** `Viewer.replace` puts new intervals into the same `Track`, because plots, layers and controls all refer to that. The slice for the loaded window is read at once on the render thread, so the bands do not blink. What the controls keep by the name of a view goes through `Controls.forget`.
 - **Edit.** Each edit by hand makes a new `IntervalSet` in [data/edits.py](https://github.com/8Nero/viz/blob/main/src/viz/data/edits.py) and exchanges it as above, so an undo only needs the former one. A drag starts from the set at the press on every move and is remembered once. Painting cuts what lies in its way in the same step. Labels that no interval has any more keep their row and color until the figure closes.
@@ -70,6 +71,7 @@ Placements with the same source and view settings share one result and keep sepa
 |---|---|
 | Traces | Visible samples and selected columns, plus one sample on each side so that the line reaches the plot edges. The trace scale subtracts the fitted midpoint before packing float64 values into float32 vertices. |
 | Image and areas | Selected columns in source order. The worker reduces dense windows in blocks and keeps bin values and validity for inspection. Each placement updates one RGBA image, or one mesh of areas with a line between neighbors. |
+| Ranges | One read per trace, or per selection and statistic of an image, that depends on neither the window nor the cursor. It looks at all values of up to 16 million in memory, and else at pieces spread over the recording. A piece that cannot be read is left out, since the window that needs it tells the error. Until it arrives, and where it found no value, a range grows with what is in view. |
 | Path | Two or three original columns, and the trace behind its colors. The current point can require a search back within the same support interval. A reference cloud stays fixed across seeks and trail changes. A path that is small for its distance from zero, such as a flight in map coordinates, is drawn relative to its lowest values, because float32 is too coarse there. |
 | Events | Each visible train or the merged `TsGroup` slice, with original IDs and duplicate timestamps. When far more events are in view than fit side by side, only the first one of each unit in every quarter of a pixel gets a tick. Readings, jumps and counts use all events. |
 | Intervals | Overlapping epochs, including those that start before the window. Drawing merges subpixel coverage per label. A band shorter than a pixel is drawn a pixel wide, over the neighbors that it touches. The pointer finds it there, and any band up to 1.5 pixels beside it. Readings and navigation use the original bounds. |
@@ -107,7 +109,7 @@ Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run 
 
 | Tests | Requirements |
 |---|---|
-| `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_docs.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_row_order.py tests/test_scales.py tests/test_structure.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps, decoding, the docs and the folders. |
+| `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_docs.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_ranges.py tests/test_row_order.py tests/test_scales.py tests/test_structure.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps, decoding, the docs and the folders. |
 | `tests/test_examples.py` | Offscreen WGPU adapter. An [example](examples.md) with a recording skips until you have run it once. |
 | `tests/test_gallery.py` | Offscreen WGPU adapter and [local recordings](https://github.com/8Nero/viz/blob/main/tests/data/README.md). Missing sessions skip individually. |
 | All other tests | Offscreen WGPU adapter and synthetic inputs. |

@@ -857,7 +857,7 @@ def test_a_source_shows_the_colors_that_a_click_on_it_gives(widgets):
             near_ends = 255 * shown.strip(24)[[1, 22], :3]
             np.testing.assert_allclose(seen, near_ends, atol=2)
 
-        check("signal", "Value", "sequential")  # its limits are those of the first window
+        check("signal", "Value", "diverging")  # its limits are those of the whole session
         v.hide("signal")
         draw(v)
         inspect(v, widgets, "walk")

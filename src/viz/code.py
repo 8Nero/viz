@@ -414,12 +414,22 @@ def found(viewer, panel, column):
 def _scale(viewer, panel):
     """The range of traces. Other looks have none, and only the traces keep theirs."""
     scale, name = panel.scale, panel.name
+    if any(layer.alone and layer.own.fitted for layer in panel.trace_layers):
+        yield f"# The line on {_write(name)} is fitted to what is in view when this runs"
+        yield _call("refit", name)
     if panel.track.kind != "trace" or panel.state is not None or panel.primary.fills:
         return
-    if (line := _range(panel)) != viewer.opened[name].scale:
+    line = _range(panel)
+    if scale.fitted and (scale.independent or scale.centered):
+        # No limits suit all rows.
+        if scale.independent:
+            yield _call("set_scale", name, "independent")
+        yield f"# The rows of {_write(name)} are fitted to what is in view when this runs"
+        yield _call("refit", name)
+        if scale.gain != 1:
+            yield line
+    elif line != viewer.opened[name].scale:
         yield line
-    if scale.locked and (scale.independent or scale.centered):
-        yield f"# The rows of {_write(name)} hold what is in view when this runs"
 
 
 def _colors(viewer, view):

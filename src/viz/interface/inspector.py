@@ -470,7 +470,7 @@ class Inspector(ImguiWindow):
             elif changed:
                 viewer.set_scale(view.name, limits=new)
         glyph = icons.ICON_FA_LOCK if scale.locked else icons.ICON_FA_LOCK_OPEN
-        tip = "Follow the data again" if scale.locked else "Keep this range"
+        tip = "Fit the whole session again" if scale.locked else "Keep this range"
         ink = self.ui.colors.bright if scale.locked else None
         if w.icon(glyph, tip, "lock", x + width + 19, y, ink=ink):
             if scale.locked:

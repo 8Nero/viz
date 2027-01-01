@@ -12,6 +12,7 @@ from .theme import u32, veil
 from .widgets import FONT_SIZE, NAME, text_width, typeset
 
 SLIM = 60  # pixels of a view whose name is in the middle of its height
+OUT = 3  # height of the mark where a line leaves the plot
 PLATE = 0.95  # opacity behind a label. At 0.8 white video turned the plate mid grey
 THIN = 0.7  # behind the name of a row, so that its ticks and lines are seen through it
 
@@ -335,6 +336,16 @@ def amplitude_bar(draw, panel, row=None):
     x, y = x + 8, y - (length + size.y) / 2
     plate(draw, x, y, size, panel.colors)
     draw.add_text((x, y), u32(panel.colors.bright), text)
+
+
+def beyond(draw, panel, layer, window):
+    """Mark along the upper and the lower edge where a line leaves the plot."""
+    left, top, width, height = panel.subplot.viewport.rect
+    for spans, y in zip(layer.beyond(), (top, top + height - OUT)):
+        ends = panel.x(spans, window).clip(left, left + width)
+        for start, end in ends[ends[:, 1] > ends[:, 0]].tolist():
+            low, high = (start, y), (max(end, start + 2), y + OUT)
+            draw.add_rect_filled(low, high, u32(panel.colors.text))
 
 
 def selected_row(draw, panel):

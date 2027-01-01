@@ -427,6 +427,7 @@ def test_steps_stay_in_view_between_two_samples():
         panel = v.panels[0]
         v.set_marks("signal", shape="steps")
         for center, held in (5, 10), (15, 100):  # the last one goes on until the missing one
+            v.set_scale("signal")
             v.seek(center)
             draw(v)
             for _ in range(2):
@@ -445,6 +446,7 @@ def test_steps_too_dense_to_see_are_fitted_like_the_line_that_is_drawn():
         draw(v)
         layer = v.panels[0].primary
         assert layer.data.reduced and layer.data.held[0][1] == 100  # just before the window
+        v.refit("signal")
         assert value_range(v.panels[0])[1] < 20
 
 

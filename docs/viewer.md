@@ -160,7 +160,7 @@ Each input has a view with its name at the top left. The strong line through the
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
 | Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. Double-click it to fit the window to it, and drag either end to adjust it, from any time plot. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
 | Alt + scroll | Change the amplitude of traces, the range of image colors or the height of ticks. With Shift it is the width of lines or ticks. |
-| Double-click | Fit the window to a measured time, or to an interval in its own row. Elsewhere it resets the view: the range of traces or colors, the height of ticks, or the zoom of a video or a path. A probe brings all contacts back. Limits, a lock and a gain that you set go as well. The time stays, as all plots share it. |
+| Double-click | Fit the window to a measured time, or to an interval in its own row. Elsewhere it fits the view: the range of traces or colors to what is in view, which then [holds](#scale-and-row-order), the height of ticks, or the zoom of a video or a path. A probe brings all contacts back. Limits and a gain that you set go as well. The time stays, as all plots share it. |
 | Click a name | Open or close the [inspector](#the-inspector), which has every setting of that view. |
 | Click the name of an axis | Look along it in a [path in 3D](#a-path-in-3d). Click it again to turn back. |
 | Drag a name | [Move the view](#arrange-the-views), or put a trace on top of another view. |
@@ -204,7 +204,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | Delete or Backspace | While you edit, delete the selected interval |
 | Cmd Z, Shift Cmd Z | Take back the last edit, or make it again |
 | Cmd S | [Save](#edit-intervals) the intervals under edit, or those clicked last |
-| R | Reset the window and all views. The cursor stays at its time. The window is the one that the figure opened with, or as long a one around the cursor if that lies elsewhere. The loop ends, and every view does what it does on a double-click, except that the contacts of a probe stay. The timeline shows the whole session again. The same as `viewer.reset()` |
+| R | Reset the window and all views. The cursor stays at its time. The window is the one that the figure opened with, or as long a one around the cursor if that lies elsewhere. The loop ends, traces and images take the range of the whole session again, and videos and paths do what they do on a double-click. The contacts of a probe stay. The timeline shows the whole session again. The same as `viewer.reset()` |
 | Backspace | Go back to the view before the last jump. After **R** this brings back the window and the loop, but not the ranges |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
 | / or Cmd K | [Find](#find) anything, or see all keys. **?** works too |
@@ -214,7 +214,7 @@ Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever
 
 **← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in the bar. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright until **Esc**, and its timestamps take the bar. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
 
-**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval or measured time, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
+**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Ranges and gains stay as they are. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval or measured time, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
 
 ### Playback
 
@@ -478,7 +478,7 @@ viewer.set_marks("camera", brightness=1.4)
 
 ### Scale and row order
 
-- **Range** fits the traces and expands with them. Drag or type a fixed one, or close the **lock** to keep the present one, so that a larger peak elsewhere does not rescale the plot. Open the lock, double-click the range or the plot to follow the data again.
+- **Range** is that of the whole session, so a window looks the same whichever way you got there. It leaves out rare values far beyond the middle 99%, such as artifacts. A bright mark along the upper or the lower edge tells where a line leaves the plot. Of long recordings viz looks at pieces spread over the session. Double-click the plot to fit the range to what is in view. It then holds wherever you go, with a closed **lock**. Drag or type another range, or open the lock, double-click the range or press **R** for that of the session.
 - **Shared** compares amplitudes across the channels of a stack. The middle of each row is zero. Channels that lie far from zero for how much they change, such as 1000 ± 1, would be flat lines, so each one has its own middle. They still share one range. **Per row** fits each channel separately and offers a common **Gain**. With a lock, a column you add later fits once and then holds too.
 - **Alt + scroll** over the plot changes the amplitude of either kind and of a single trace. At a high gain a peak can extend into a neighboring row.
 - **Sorting.** Click a head of the table in the inspector. A second click turns the order around and a third restores the given one. A click on the first head turns the given order around. To sort by a field without a column, tick it in the list of fields or click it below the table for a selected row. Equal keys keep their source order, and missing entries come last. Each row keeps its color when it moves.
@@ -486,7 +486,7 @@ viewer.set_marks("camera", brightness=1.4)
 
 ```python
 viewer.set_scale("skeleton", "independent")  # each row for itself
-viewer.set_scale("lfp", locked=True)         # keep the shared fit
+viewer.set_scale("lfp", locked=True)         # keep the present range
 viewer.set_scale("lfp", limits=(-500, 500))  # fixed limits in source units
 viewer.set_scale("lfp", gain=2)              # twice as high as the fit
 viewer.refit("lfp")                          # clear the lock and gain
@@ -556,7 +556,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 - **A regular clock** has more than half of its steps in and around the window within half a step of their median. Repeated timestamps do not count.
 - **Missing values.** An empty bin shows the background, and so does a channel without a finite value in it. Zero has a color.
 - **Mean** averages finite samples per channel in each bin. Choose **RMS** or pass `statistic="rms"` for the root mean square when opposite signs would cancel. A single sample then shows its magnitude.
-- **Range.** One range for all rows spans the values in view and expands with later ones. Rare values far beyond all others, such as an artifact, are left out: the range then ends where the outer 0.5% begin. Probabilities always keep their highest value. A change of the map keeps the range. The map that viz chose for the first values stays as well, until the values are fitted again. A double-click, **Fit to the data** in the menu of the name, `viewer.refit(name)` and a reset fit the visible values again. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
+- **Range.** One range for all rows spans the values of the whole session, in cells as long as a pixel of the first window. Rare values far beyond the middle 99%, such as an artifact, are left out and get the color of the end. Probabilities keep their highest value. A change of the map keeps the range. A double-click, **Fit to the data** in the menu of the name and `viewer.refit(name)` fit what is in view and hold that. A reset returns to the session. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
 
 ### Probabilities
 

@@ -71,7 +71,7 @@ class Window:
         return self.pixel * (self.first_bin + np.arange(self.pixels + 2))
 
 
-def _finite_mask(values):
+def finite_mask(values):
     """Skip masking for integer recordings and finite floating point blocks."""
     if values.dtype.kind in "iub":
         return None
@@ -87,7 +87,7 @@ def _extremes(t, values, window):
     edges = edges[first : last + 1]  # one more: 0.3 is just below 3 * 0.1
     cuts = np.unique(np.r_[0, bin_starts(t, edges), len(t)])
     indices = np.empty((len(cuts) - 1, 2, values.shape[1]), dtype=np.intp)
-    finite = _finite_mask(values)
+    finite = finite_mask(values)
     for pair, start, stop in zip(indices, cuts, cuts[1:]):
         window.check()
         block = values[start:stop]
@@ -133,7 +133,7 @@ def _through_turns(values, turn, window):
     return paths, counts
 
 
-def _ends(values, turn):
+def turn_ends(values, turn):
     """Where the angles of each column start over.
 
     Usually after a turn, or after half a turn if some are negative. Numbers that do not fit
@@ -338,7 +338,7 @@ def values_for(frame, rows, indices):
     return between.take(np.subtract(indices, first), axis=-1)
 
 
-def _blocks(frame, rows, indices, window, whole=False):
+def read_blocks(frame, rows, indices, window, whole=False):
     """Read rows in blocks of (first row, values), for as long as somebody waits for them.
 
     A compressed file decodes all of a chunk for any part of it, so each one is read once.
@@ -368,7 +368,7 @@ def _values_of(frame, rows, indices, window):
     columns = frame.shape[1:] if indices is None else (len(indices),)
     values = np.empty((rows.stop - rows.start, *columns), dtype=frame.dtype)
     # They are all kept, so a large chunk takes no more memory than they do.
-    for first, block in _blocks(frame, rows, indices, window, whole=True):
+    for first, block in read_blocks(frame, rows, indices, window, whole=True):
         values[first - rows.start :][: len(block)] = block
     return values
 
@@ -460,7 +460,7 @@ def read_trace(frame, window, indices=None, turn=None):
         values = values[:, None]
     support = frame.time_support
     inside = slice(rows.start - start, rows.stop - start)
-    ends = _ends(values, turn) if turn else None
+    ends = turn_ends(values, turn) if turn else None
     before = _crossing(t, values, inside.start, lo, support, window, turn, ends)
     after = _crossing(t, values, inside.stop, hi, support, window, turn, ends)
     near = t, values
@@ -607,11 +607,11 @@ def _bin_values(frame, indices, cuts, statistic, window, turn):
     lowest = 0.0  # angle of each column, or zero if none is negative
     sums = np.zeros((len(cuts) - 1, channels), dtype=kind)
     counts = np.broadcast_to(np.diff(cuts)[:, None], sums.shape).copy()
-    for start, values in _blocks(frame, slice(cuts[0], cuts[-1]), indices, window):
+    for start, values in read_blocks(frame, slice(cuts[0], cuts[-1]), indices, window):
         local = cuts.clip(start, start + len(values))
         bins = np.flatnonzero(np.diff(local))
         starts = local[bins] - start
-        finite = _finite_mask(values)
+        finite = finite_mask(values)
         if finite is not None:
             counts[bins] -= np.add.reduceat(~finite, starts, axis=0)
             values = np.where(finite, values, 0)
@@ -701,6 +701,14 @@ def _between(times, values, t):
         return values[0] + share * (values[1] - values[0])
 
 
+def odd_step(step, columns):
+    """About this step through the cells of all columns, with a turn for every one of them."""
+    step = max(1, step)
+    while math.gcd(step, columns) > 1:
+        step += 1
+    return step
+
+
 def usual_limits(values, valid, low, high):
     """The lowest and the highest value, or None without any.
 
@@ -709,9 +717,7 @@ def usual_limits(values, valid, low, high):
     """
     if low > high:
         return None
-    step = max(1, values.size // 100_000)  # a part tells as much
-    while math.gcd(step, values.shape[1]) > 1:  # or some channels would never have a turn
-        step += 1
+    step = odd_step(values.size // 100_000, values.shape[1])  # a part tells as much
     values = values.ravel()[::step][valid.ravel()[::step]]
     if not len(values):
         return low, high

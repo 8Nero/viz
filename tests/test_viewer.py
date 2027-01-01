@@ -140,6 +140,36 @@ def test_a_closed_figure_can_go_while_another_one_draws(monkeypatch):
         assert alive() is None  # and the fixture finds no error
 
 
+def test_no_range_depends_on_the_way_to_a_window():
+    t = np.arange(0, 200, 0.01)
+    loud = np.where(abs(t - 100) < 5, 10, 1)[:, None] * np.sin(9 * t[:, None] + [0, 1, 2])
+    data = {
+        "stack": nap.TsdFrame(t=t, d=loud),
+        "rows": nap.TsdFrame(t=t, d=loud),
+        "image": nap.TsdFrame(t=t, d=loud),
+        "low": nap.Tsd(t=t, d=loud[:, 0]),
+        "shade": nap.Tsd(t=t, d=loud[:, 1]),
+    }
+
+    def ranges(*times):
+        with open_viewer(data, center=times[0], span=4) as v:
+            v.set_scale("rows", "independent")
+            v.set_heatmap("image")
+            v.set_color("shade", by="value")
+            for time in times:
+                v.seek(time)
+                draw(v)
+            views = v.views
+            return (
+                [(q.center, q.span) for n in ("stack", "low") for q in [views[n].scale]],
+                [(q.center, q.span) for q in map(views["rows"].scale.row, range(3))],
+                views["image"].paint.limits,
+                views["shade"].paint.limits,
+            )
+
+    assert ranges(20) == ranges(20, 100, 20) == ranges(100, 20)
+
+
 def test_a_view_comes_back_with_the_range_it_had():
     t = np.arange(0, 100, 0.1)
     loud = np.where(t < 50, 10, 1) * np.sin(t)
@@ -195,8 +225,6 @@ def test_a_lock_right_after_a_seek_and_a_fit_holds_the_new_range():
     t = np.arange(0, 100, 0.1)
     with open_viewer({"ramp": nap.Tsd(t=t, d=10 * t)}, center=10, span=5) as v:
         draw(v)
-        scale = v.panels[0].scale
-        assert scale.center == pytest.approx(100, abs=1)
         for center, limits, kept in (80, None, 800), (40, (0, 50), 25):
             v.seek(center)
             v.refit("ramp")
@@ -209,8 +237,7 @@ def test_a_lock_right_after_a_seek_and_a_fit_holds_the_new_range():
             assert scale.center == pytest.approx(kept, abs=1)
 
 
-@pytest.mark.parametrize("way", ["seek", "back"])
-def test_only_limits_and_older_locks_hold_against_a_fit_that_waits_for_samples(way):
+def test_what_is_chosen_while_a_fit_waits_for_samples_holds_against_it():
     t = np.arange(0, 60, 0.01)
     lfp = nap.TsdFrame(t=t, d=np.outer(np.where(t < 30, 1, 100) * np.sin(9 * t), [1, 1]))
     with open_viewer({"lfp": lfp}, center=5, span=2) as v:
@@ -219,38 +246,25 @@ def test_only_limits_and_older_locks_hold_against_a_fit_that_waits_for_samples(w
             "limits": lambda: v.set_scale("lfp", limits=(-250, 250)),
             "free": lambda: v.set_scale("lfp"),
             "lock": lambda: v.set_scale("lfp", locked=True),
-            "rows": lambda: v.set_scale("lfp", "independent", locked=True),
-            "fewer": lambda: v.set_columns("lfp", [0]),
         }
 
-        def leave():
-            """From loud samples to those of 5 s, whose fit waits for them."""
-            v.back() if way == "back" else (v.seek(5), v.refit("lfp"))
-
-        def result(before, after):
-            v.seek(5)
-            v.jump(45)
+        def result(*after):
+            """The range once a fit has its samples of 5 s, and whether it is locked."""
+            v.seek(45)
             v.refit("lfp")
             draw(v)
-            for steps in before, [None], after:
-                for step in steps:
-                    calls[step]() if step else leave()
+            v.seek(5)
+            v.refit("lfp")
+            for step in after:
+                calls[step]()
             draw(v)
-            v.set_columns("lfp", [0, 1])
-            return round(panel.scale.row(0).spacing), panel.scale.locked
+            return round(panel.scale.spacing), panel.scale.locked
 
-        fitted = 2
-        for after in [], ["limits", "free"], ["lock", "free"]:
-            assert result([], after) == (fitted, False), after
-        for after in ["lock"], ["limits", "free", "lock"], ["lock", "free", "lock"]:
-            assert result([], after) == (fitted, True), after
-        for after in ["limits"], ["limits", "lock"]:
-            assert result([], after) == (500, True), after
-        if way == "back":  # while a fit from the menu lets go of every lock
-            assert result(["lock"], []) == (220, True)
-            assert result(["lock"], ["free"]) == (fitted, False)
-            assert result(["lock"], ["free", "lock"]) == (fitted, True)
-            assert result(["rows"], ["fewer"]) == (220, True)
+        fitted, session = 2, 220
+        assert result() == result("lock") == (fitted, True)
+        assert result("limits") == result("limits", "lock") == (500, True)
+        assert result("limits", "free") == result("lock", "free") == (session, False)
+        assert result("limits", "free", "lock") == (session, True)
 
 
 def press(viewer, key, *modifiers):
@@ -292,7 +306,7 @@ def test_lazy_events_inspect_loaded_data_and_step_on_the_worker(tmp_path, monkey
         assert viewer.time == 6
 
 
-def test_backspace_returns_through_jumps_and_fits_the_traces_again():
+def test_backspace_returns_through_jumps_and_leaves_the_ranges_alone():
     t = np.arange(0, 60, 0.01)
     lfp = nap.TsdFrame(t=t, d=np.outer(np.where(t < 30, 1, 100) * np.sin(9 * t), [1, 2]))
     trials = nap.IntervalSet([10, 35], [12, 38])
@@ -304,7 +318,7 @@ def test_backspace_returns_through_jumps_and_fits_the_traces_again():
 
         viewer.loop = 4, 6
         draw(viewer)
-        quiet = pytest.approx(panel.scale.span, rel=0.01)
+        usual = panel.scale.span
         views = []
         for go in (*(lambda t=t: viewer.jump(t) for t in (10, 35)), *[viewer.reset] * 2):
             views.append(view())
@@ -315,7 +329,7 @@ def test_backspace_returns_through_jumps_and_fits_the_traces_again():
             press(viewer, "Backspace")
             draw(viewer)
             assert view() == views.pop()
-            assert (panel.scale.span == quiet) == (viewer.center < 30)  # the rest is louder
+            assert panel.scale.span == usual
         press(viewer, "Backspace")
         assert viewer.center == 5
         with pytest.raises(ValueError):
@@ -325,28 +339,30 @@ def test_backspace_returns_through_jumps_and_fits_the_traces_again():
         assert viewer.time == 6  # a refused jump leaves nothing to go back to
         viewer.center = 5
 
-        # A louder window that arrives after the way back must not widen the range.
+        # A louder window that arrives after the way back changes nothing.
         for leave in viewer.back, lambda: (viewer.seek(5), viewer.reset()):
             viewer.jump(40, span=1)
             with pending_read(viewer, panel.track):
                 leave()
                 viewer.figure.canvas.draw()
             draw(viewer)
-            assert (viewer.center, viewer.span) == (5, 2) and panel.scale.span == quiet
+            assert (viewer.center, viewer.span) == (5, 2) and panel.scale.span == usual
 
-        # A gain chosen after the jump stays, and so does a locked range.
+        # A gain chosen after the jump stays, and so does a range that was fitted to a window.
         viewer.jump(40)
         panel.set_gain(2)
         press(viewer, "Backspace")
         draw(viewer)
-        assert (panel.scale.gain, panel.scale.span) == (2, quiet)
+        assert (panel.scale.gain, panel.scale.span) == (2, usual)
+        viewer.refit("lfp")
+        quiet = panel.scale.span
+        assert quiet < usual / 50
         viewer.jump(40)
         draw(viewer)
-        viewer.set_scale("lfp", locked=True)
-        loud = panel.scale.span
+        assert panel.scale.span == quiet
         press(viewer, "Backspace")
         draw(viewer)
-        assert viewer.center == 5 and panel.scale.span == loud
+        assert viewer.center == 5 and panel.scale.span == quiet
 
         # Reset takes effect even when a jump and Backspace overtake its read.
         viewer.jump(40)
@@ -357,7 +373,7 @@ def test_backspace_returns_through_jumps_and_fits_the_traces_again():
             viewer.back()
         draw(viewer)
         scale = panel.scale
-        assert (viewer.center, scale.gain, scale.locked, scale.span) == (5, 1, False, quiet)
+        assert (viewer.center, scale.gain, scale.locked, scale.span) == (5, 1, False, usual)
 
 
 def test_printable_shortcuts_follow_the_typed_character():
@@ -1931,6 +1947,7 @@ def test_a_fit_right_after_a_seek_waits_for_the_new_samples():
     lfp = nap.Tsd(t=t, d=np.where(t < 30, 1, 100) * np.sin(9 * t))
     with open_viewer({"lfp": lfp}, center=5, span=2) as viewer:
         draw(viewer)
+        viewer.refit("lfp")
         quiet = viewer.panels[0].scale.span
         viewer.seek(45)
         viewer.refit("lfp")
@@ -1949,7 +1966,6 @@ def test_limits_that_are_chosen_while_a_fit_waits_for_its_samples_hold():
             leave()
             for name in objects:
                 viewer.refit(name)
-            assert not speed.scale.locked
             viewer.set_scale("speed", limits=(-50, 50))
             viewer.set_color("lfp", limits=(-9, 9))
             draw(viewer)
@@ -1959,26 +1975,22 @@ def test_limits_that_are_chosen_while_a_fit_waits_for_its_samples_hold():
         assert image.paint.limits[1] < 5
 
 
-def test_another_scale_that_is_chosen_while_a_fit_waits_fits_the_new_samples():
+def test_another_scale_that_is_chosen_while_a_fit_waits_fits_the_session():
     t = np.arange(0, 60, 0.01)
     size = np.where(t < 30, 1, 100)[:, None]
     lfp = nap.TsdFrame(t=t, d=size * np.sin(9 * t[:, None] + [0, 1, 2]))
     with open_viewer({"lfp": lfp}, center=45, span=2) as viewer:
         draw(viewer)
-        scale = lambda: viewer.panels[0].scale.row(0)
-        loud = scale().span
-        viewer.views["lfp"].set_gain(8)
-        viewer.seek(5)
-        viewer.refit("lfp")
-        viewer.set_scale("lfp", "independent")
-        draw(viewer)
-        assert scale().span == pytest.approx(loud / 100, rel=0.05) and scale().gain == 1
-        viewer.views["lfp"].set_gain(8)
-        viewer.seek(45)
-        viewer.reset()
-        viewer.set_scale("lfp")
-        draw(viewer)
-        assert scale().span == pytest.approx(loud, rel=0.05) and scale().gain == 1
+        panel = viewer.panels[0]
+        usual = panel.scale.row(0).span
+        for mode in "independent", "shared":
+            viewer.seek(5)
+            viewer.refit("lfp")
+            panel.set_gain(8)
+            viewer.set_scale("lfp", mode)
+            draw(viewer)
+            scale = panel.scale.row(0)
+            assert scale.span == pytest.approx(usual, rel=0.05) and scale.gain == 1
 
 
 def test_an_unknown_name_is_told():
@@ -2121,7 +2133,7 @@ def test_guides_sit_in_the_plots_and_theme_switch_reuses_graphics(labels):
         assert (viewer.center, viewer.span) == (5, 10)
 
 
-def test_a_gain_stays_with_its_stack_and_reset_refits_both_panels():
+def test_a_gain_stays_with_its_stack_and_reset_frees_both_panels():
     t = np.linspace(0, 1, 51)
     inputs = {
         "raw": nap.TsdFrame(t=t, d=np.column_stack([t, -t])),
@@ -2145,9 +2157,12 @@ def test_a_gain_stays_with_its_stack_and_reset_refits_both_panels():
         stack.set_gain(2)
         viewer.seek(2.5)
         draw(viewer)
-        assert other.scale.spacing > 50 * opening
+        assert other.scale.spacing == opening
         assert stack.scale.gain == 2
         viewer.seek(0.5)
+        draw(viewer)
+        viewer.refit("other")
+        assert other.scale.spacing < opening / 50
         viewer.reset()
         draw(viewer)
         assert stack.scale.gain == 1 and other.scale.spacing == opening

@@ -62,7 +62,9 @@ def test_same_scale_native_times_and_one_band_read(comparison):
     v.add_layer("raw", source="trials")
     v.add_layer("licks", source="trials")
     draw(v)
-    assert Counter(reads) == Counter(["raw", "filtered", "licks", "trials"])
+    # A trace has one more read, of its range in the whole session.
+    once = Counter(["raw", "filtered", "licks", "trials"])
+    assert Counter(reads) == once + Counter(["raw", "filtered"])
     assert trials.visible and not filtered.visible
     assert set(raw.layers) == {"raw", "filtered", "trials"}
     bands = raw.layers["trials"], licks.layers["trials"]
@@ -99,7 +101,7 @@ def test_same_scale_native_times_and_one_band_read(comparison):
     v.set_layer_visible("raw", "filtered", False)
     draw(v)
     assert filtered.graphic.visible and not other.graphic.visible
-    assert raw.scale.gain == 2 and raw.scale.center == 2.5
+    assert raw.scale.gain == 2 and raw.scale.center == 3.5
     v.set_layer_visible("raw", "filtered", True)
     v.hide("filtered")
     v.hide("raw")
@@ -553,21 +555,20 @@ def test_a_line_over_a_raster_stands_out_and_can_be_fitted_again(widgets):
         v.set_color("units")
         draw(v)
         assert line.color == v.palette.comparisons[0]
-        fitted = line.own.spacing
+        usual = line.own.spacing
         fits = (
             lambda: v.refit("units"),
-            v.reset,
             lambda: corner_menu(v, widgets, units, "Fit to the data"),
         )
         for fit in fits:
-            v.seek(50)
-            draw(v)
-            v.seek(5)
-            draw(v)
-            assert line.own.spacing > 50 * fitted
             fit()
+            for center in 50, 5:
+                v.seek(center)
+                draw(v)
+                assert line.own.spacing < usual / 50
+            v.reset()
             draw(v)
-            assert line.own.spacing == pytest.approx(fitted)
+            assert line.own.spacing == usual
         v.remove_layer("units", "speed")
         with pytest.raises(ValueError, match="no range"):
             v.refit("units")
@@ -766,6 +767,7 @@ def test_independent_fits_sort_and_color_stay_in_source_coordinates(widgets):
         graphic = panel.graphic
         loaded = v.loader.loaded
         menu(v, widgets, "scale1")
+        v.refit("pose")
         menu(v, widgets, "group")
         menu(v, widgets, "source", "group")
         assert panel.sort_field == "group"

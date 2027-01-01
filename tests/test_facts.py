@@ -830,7 +830,8 @@ def test_a_long_table_keeps_source_positions_and_reads_only_what_an_eye_changes(
         eye(v, widgets, 0)  # what was searched for is still there
         assert panel.columns == tuple(range(1, count))
         reader = panel.primary.reader
-        assert requested() == [reader.read_key, reader.now_key]
+        ends = panel.primary.range_reader.read_key  # of the colors of the columns that stay
+        assert requested() == [reader.read_key, reader.now_key, ends]
         assert (v.center, v.span) == (0.5, 1)
 
 

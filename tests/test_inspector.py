@@ -424,24 +424,26 @@ def test_gain_lock_and_fit_follow_the_scale_in_use(widgets):
             v.set_scale("place", "independent", locked=True)
             panel.set_gain(3)
             corner_menu(v, widgets, panel, "Fit to the data")
-            assert not panel.scale.locked and panel.scale.gain == 1
+            assert panel.scale.locked and panel.scale.gain == 1
             assert panel.scale.independent and panel.primary.data is loaded
             menu(v, widgets, "Shared")
             assert not panel.scale.independent and "range" in widgets
 
 
-def test_a_lock_keeps_the_range_until_it_follows_the_data_again(widgets):
+def test_the_lock_tells_that_a_range_was_fitted_to_a_window_and_frees_it(widgets):
     data = nap.Tsd(TIMES, np.where(TIMES < 10, 1, 100) * np.sign(np.sin(3 * TIMES)))
     with inspected(widgets, {"speed": data}, "speed", center=4, span=4) as v:
         panel = v.views["speed"]
+        usual = value_range(panel)
+        assert usual == pytest.approx((-110, 110))
+        v.refit("speed")
         small = value_range(panel)
-        assert small == pytest.approx((-1.1, 1.1))
-        menu(v, widgets, "lock")
+        assert small == pytest.approx((-1.1, 1.1)) and panel.scale.locked
         v.seek(15)
         refresh(v, widgets)
         assert value_range(panel) == small
         menu(v, widgets, "lock")
-        assert value_range(panel) == pytest.approx((-110, 110)) and not panel.scale.locked
+        assert value_range(panel) == usual and not panel.scale.locked
 
 
 def test_a_single_trace_offers_only_what_it_can_use(widgets):
