@@ -8,9 +8,12 @@ from threading import Event
 
 import numpy as np
 import pynapple as nap
+from numba import njit
 
 # Bound temporary buffers for reductions on long or disk-backed recordings.
 BLOCK_VALUES = 1 << 20
+COMPILED_VALUES = 1 << 16  # fewer are added up before a loop for them could be compiled
+COMPILED_TYPES = "i1", "i2", "i4", "i8", "u1", "u2", "u4", "u8", "f4", "f8"
 CHUNK_VALUES = 1 << 26  # the same for a file whose chunks are larger than such a block
 
 
@@ -580,6 +583,21 @@ def _native_cells(frame, window, first, stop):
     return slice(start + a, start + b), bounds, before, after
 
 
+@njit(cache=True, nogil=True)
+def _add_up(values, bins, starts, square, sums):
+    """Add the rows from each start up to the next one to a bin, in one pass over the samples."""
+    for i in range(len(bins)):
+        total = sums[bins[i]]
+        for row in range(starts[i], starts[i + 1]):
+            if square:
+                for j in range(len(total)):
+                    value = np.float64(values[row, j])
+                    total[j] += value * value
+            else:
+                for j in range(len(total)):
+                    total[j] += np.float64(values[row, j])
+
+
 def _bin_values(frame, indices, cuts, statistic, window, turn):
     """The statistic and the number of finite samples between each two cuts."""
     channels = len(indices) if indices is not None else len(frame.columns)
@@ -597,6 +615,12 @@ def _bin_values(frame, indices, cuts, statistic, window, turn):
         if finite is not None:
             counts[bins] -= np.add.reduceat(~finite, starts, axis=0)
             values = np.where(finite, values, 0)
+        # Numba has no loops for other kinds of numbers, such as those of a big-endian file.
+        known = values.dtype.isnative and values.dtype.str[1:] in COMPILED_TYPES
+        if known and not circular and values.size >= COMPILED_VALUES:
+            ends = np.r_[starts, len(values)]
+            _add_up(np.ascontiguousarray(values), bins, ends, statistic == "rms", sums)
+            continue
         if statistic == "rms":
             values = np.square(values, dtype=np.float64)
         elif circular:

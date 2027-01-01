@@ -10,6 +10,7 @@ dependencies = [
     "fastplotlib[imgui]>=0.7.0",
     "glfw>=2.11.1",
     "jupyter-rfb>=1.0.2",
+    "numba>=0.59",
     "numpy>=1.26",
     "pandas>=2.2.2",
     "pygfx>=0.17.0",

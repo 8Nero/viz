@@ -713,6 +713,31 @@ def test_frame_selection_preserves_mixed_labels_and_rejects_ambiguous_ones():
     np.testing.assert_array_equal(a.read(Window(0.5, 1, 50)).values, [[0, 3], [4, 7]])
 
 
+@pytest.mark.parametrize("dtype", ["<i2", ">i2", "u2", "i4", "f4", "f8"])
+@pytest.mark.parametrize("columns", [None, (1, 2, 3), (0, 5, 39)])
+@pytest.mark.parametrize("statistic", ["mean", "rms"])
+def test_compiled_bins_hold_the_same_sums(monkeypatch, dtype, columns, statistic):
+    t = 1e6 + np.arange(60_000) / 30_000
+    values = np.random.default_rng(2).normal(0, 900, (len(t), 40)).astype(dtype)
+    values[:500, 1] = np.iinfo(dtype).min if values.dtype.kind in "iu" else np.nan
+    if values.dtype.kind == "f":
+        values[7000:7400, 2] = np.inf
+    support = nap.IntervalSet([1e6, 1e6 + 1.2], [1e6 + 0.9, 1e6 + 2])
+    frame = nap.TsdFrame(t=t, d=values, time_support=support)
+    window = Window(1e6 + 1.00013, 1.7, 223)
+    monkeypatch.setattr(reductions, "COMPILED_VALUES", 1)
+    actual = read_heatmap(frame, window, columns, statistic)
+    monkeypatch.setattr(reductions, "COMPILED_VALUES", np.inf)
+    expected = read_heatmap(frame, window, columns, statistic)
+    assert actual.cuts is not None and np.isnan(actual.values).any()
+    # Sums of integers are exact. Those of floats can differ in the order of their additions.
+    exact = values.dtype.kind in "iu"
+    np.testing.assert_allclose(
+        actual.values, expected.values, rtol=0 if exact else 1e-12, atol=0 if exact else 1e-10
+    )
+    np.testing.assert_array_equal(actual.counts, expected.counts)
+
+
 def test_heatmap_pixel_ties_keep_regular_samples():
     t = 1e6 + np.arange(1001) / 1000
     frame = nap.TsdFrame(t=t, d=np.arange(len(t))[:, None])
