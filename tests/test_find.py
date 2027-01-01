@@ -226,7 +226,7 @@ def test_the_empty_list_has_every_key_that_does_something_now(widgets, mp4_path)
             return {item.text for item in v.controls.find._items}
 
         rows, measure = "Select the row below", "Measure a time. Drag its ends to adjust it"
-        keys = {text for key in KEYS for text in key.both or (key.description,)}
+        keys = {text for key in KEYS for text, _, _ in key.each(lambda _: None)}
         assert listed() >= keys - {"Find anything, or see all keys"} | {measure, "Light theme"}
         v.hide("units")
         assert rows not in listed() and measure in listed()

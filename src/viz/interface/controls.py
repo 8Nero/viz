@@ -38,23 +38,22 @@ from .unsaved import Unsaved, ask_before_closing
 
 class Shortcut(NamedTuple):
     label: str
-    action: str
-    description: str
-    events: list[str]  # two call the action with -1 and +1, more with their number from 1
+    action: str  # the name of its command
+    description: str | tuple  # what it does, or what each of two keys does
+    events: list[str]  # two give the command -1 and 1, more of them their number from 1
     available: Callable = lambda viewer: True
-    both: tuple = ()  # what each of two keys does
 
     @property
     def tip(self):
         return f"{self.description} ({self.label})"
 
-    def each(self, action):
+    def each(self, command):
         """What every key does, as a text, the label of the key and a function."""
-        if not self.both:
-            return [(self.description, self.label, action)]
+        if isinstance(self.description, str):
+            return [(self.description, self.label, partial(command, None))]
         *held, first, second = self.label.split()
         keys = "  ".join([*held, first]), "  ".join([*held, second])
-        return zip(self.both, keys, (partial(action, -1), partial(action, 1)))
+        return zip(self.description, keys, (partial(command, -1), partial(command, 1)))
 
 
 def _has_intervals(viewer):
@@ -63,6 +62,10 @@ def _has_intervals(viewer):
 
 def _edits(viewer):
     return viewer.editing is not None and not viewer.controls.editing.busy
+
+
+def _has_guides(viewer):
+    return any(view.has_guides for view in viewer.views.values())
 
 
 class Grab(NamedTuple):
@@ -80,64 +83,53 @@ KEYS = [
     Shortcut(
         "←  →",
         "step",
-        "Previous or next spike, event, interval or frame",
+        ("Previous spike, event, interval or frame", "Next spike, event, interval or frame"),
         ["ArrowLeft", "ArrowRight"],
-        both=(
-            "Previous spike, event, interval or frame",
-            "Next spike, event, interval or frame",
-        ),
     ),
     Shortcut(
         "Shift  ←  →",
         "page",
-        "Step a whole window",
+        ("Step back by a whole window", "Step on by a whole window"),
         ["Shift+ArrowLeft", "Shift+ArrowRight"],
-        both=("Step back by a whole window", "Step on by a whole window"),
     ),
     Shortcut(
         f"{COMMAND}  ←  →",
         "bound",
-        "Start or end before or after, in the view clicked last",
+        ("Go back to a start or end in the view", "Go on to a start or end in the view"),
         ["Control+ArrowLeft", "Control+ArrowRight"],
         lambda viewer: getattr(viewer.focused, "name", None) in viewer.controls.timeline.stamps,
-        ("Go back to a start or end in the view", "Go on to a start or end in the view"),
     ),
     Shortcut(
         "Shift+Tab  Tab",
         "cycle",
-        "Go to the view before or the next one, which the keys act on",
+        ("Go to the view before", "Go to the next view"),
         ["Shift+Tab", "Tab"],
         lambda viewer: bool(viewer.controls.steps.stops),
-        ("Go to the view before", "Go to the next view"),
     ),
     Shortcut(
         "↑  ↓",
         "choose",
-        "Select another row of the view clicked last",
+        ("Select the row above", "Select the row below"),
         ["ArrowUp", "ArrowDown"],
         lambda viewer: any(view.has_rows for view in (*viewer.time_panels, *viewer.tiles)),
-        ("Select the row above", "Select the row below"),
     ),
     Shortcut(
         "−  +",
         "zoom",
-        "Zoom time out or in",
+        ("Zoom time out", "Zoom time in"),
         ["-", "+"],
-        both=("Zoom time out", "Zoom time in"),
     ),
     Shortcut(
         "[  ]",
         "rate",
-        "Slower or faster playback",
+        ("Play slower", "Play faster"),
         ["[", "]"],
-        both=("Play slower", "Play faster"),
     ),
     Shortcut(
         "Home  End",
         "edge",
-        "Start or end of the data",
+        ("Go to the start of the data", "Go to the end of the data"),
         ["Home", "End"],
-        both=("Go to the start of the data", "Go to the end of the data"),
     ),
     Shortcut("L", "loop", "Loop the selection, the interval here or the window", ["l"]),
     Shortcut("I", "inspect", "Open or close the inspector", ["i"]),
@@ -148,14 +140,14 @@ KEYS = [
         "guide",
         "Guides of the view clicked last, on or off",
         ["g"],
-        lambda viewer: any(view.has_guides for view in viewer.views.values()),
+        _has_guides,
     ),
     Shortcut(
         "Shift G",
         "guides",
         "Guides of all views, on or off",
         ["Shift+g"],
-        lambda viewer: any(view.has_guides for view in viewer.views.values()),
+        _has_guides,
     ),
     Shortcut("E", "edit", "Edit the intervals clicked last, or stop", ["e"], _has_intervals),
     Shortcut(
@@ -195,6 +187,13 @@ KEYS = [
     Shortcut(f"/  or  {COMMAND} K", "find", "Find anything, or see all keys", ["?"]),
     Shortcut("Esc", "leave", "Close or let go, one thing at a time", ["Escape"]),
 ]
+SHORTCUTS = {key.action: key for key in KEYS}
+# The shortcut of each event, with what it gives its command.
+BINDINGS = {
+    event: (key, (-1, 1)[i] if len(key.events) == 2 else i + 1)
+    for key in KEYS
+    for i, event in enumerate(key.events)
+}
 # Other ways to type a shortcut. Backends differ on Shift: GLFW sends ? as Shift with /.
 SAME = {"/": "?", "=": "+", "Control+k": "?"}
 HELD = "+", "=", "-"  # they go on while the system repeats their character
@@ -254,6 +253,8 @@ def _face(weight):
 class Controls(ImguiWindow):
     """A fixed edge window that also draws over the views, where the pointer acts."""
 
+    shortcuts = SHORTCUTS
+
     def __init__(self, viewer, shown=True):
         super().__init__()
         self.viewer = viewer
@@ -297,18 +298,7 @@ class Controls(ImguiWindow):
         self.rulers = Rulers(self)
         self.timeline = Timeline(self)
         self.find = Find(self)
-        self.commands = {}
-        self.shortcuts = {}
-        self._bindings = {}
-        for key in KEYS:
-            action = getattr(self, f"_{key.action}")
-            self.commands[key.action] = action
-            self.shortcuts[key.action] = key
-            signs = (-1, 1) if len(key.events) == 2 else range(1, len(key.events) + 1)
-            signs = signs if len(key.events) > 1 else (None,)
-            for event, sign in zip(key.events, signs):
-                callback = action if sign is None else partial(action, sign)
-                self._bindings[event] = key, callback
+        self.commands = self._commands()
 
         figure = viewer.figure
         figure.canvas.add_event_handler(
@@ -379,67 +369,40 @@ class Controls(ImguiWindow):
         # Buttons are bare glyphs until the pointer is over them.
         style.set_color_(imgui.Col_.button, (0, 0, 0, 0))
 
-    # Actions named in KEYS.
-
-    def _toggle(self):
-        viewer = self.viewer
-        if viewer.playing:
-            viewer.pause()
-        else:
-            viewer.play(viewer.speed)
-
-    def _step(self, sign):
-        self.steps.step(sign > 0)
-
-    def _page(self, sign):
-        self.steps.slide(sign)
-
-    def _bound(self, sign):
-        self.steps.bound(sign > 0)
-
-    def _cycle(self, sign):
-        self.steps.cycle(sign > 0)
-
-    def _choose(self, sign):
-        self.steps.choose(sign > 0)
-
-    def _zoom(self, sign):
-        self.viewer._zoom(2.0**-sign)
-
-    def _reset(self):
-        self.viewer.reset()
-
-    def _back(self):
-        # The key that deletes on a Mac has this name.
-        if self.editing.picked is not None:
-            self.editing.remove()
-        else:
-            self.viewer.back()
-
-    def _edit(self):
-        self.editing.toggle()
-
-    def _paint(self, number=None):
-        self.editing.paint(number)
-
-    def _clear(self):
-        self.editing.clear()
-
-    def _add(self):
-        self.editing.add()
-
-    def _remove(self):
-        self.editing.remove()
-
-    def _undo(self):
-        self.editing.cancel()
-        self.viewer.undo()
-
-    def _redo(self):
-        self.viewer.redo()
-
-    def _save(self):
-        self.editing.save()
+    def _commands(self):
+        """What each shortcut does, given -1 or 1 for one of two keys, else a digit or None."""
+        viewer, steps, editing = self.viewer, self.steps, self.editing
+        return {
+            "toggle": lambda _: viewer.pause() if viewer.playing else viewer.play(viewer.speed),
+            "step": lambda n: steps.step(n > 0),
+            "page": steps.slide,
+            "bound": lambda n: steps.bound(n > 0),
+            "cycle": lambda n: steps.cycle(n > 0),
+            "choose": lambda n: steps.choose(n > 0),
+            "zoom": lambda n: viewer._zoom(2.0**-n),
+            "rate": self._rate,
+            "edge": lambda n: viewer.jump(viewer.stop if n > 0 else viewer.start),
+            "loop": lambda _: steps.toggle_loop(),
+            "inspect": lambda _: self.inspector.toggle(),
+            "session": lambda _: self.timeline.toggle(),
+            "fill": self._fill,
+            "guide": self._guide,
+            "guides": self._guides,
+            "edit": lambda _: editing.toggle(),
+            "paint": editing.paint,
+            "clear": lambda _: editing.clear(),
+            "add": lambda _: editing.add(),
+            "remove": lambda _: editing.remove(),
+            "undo": self._undo,
+            "redo": lambda _: viewer.redo(),
+            "save": lambda _: editing.save(),
+            "reset": lambda _: viewer.reset(),
+            # The key that deletes on a Mac has this name.
+            "back": lambda _: viewer.back() if editing.picked is None else editing.remove(),
+            "copy": lambda _: self.copy(partial(code.selection, viewer)),
+            "find": lambda _: self.find.open(),
+            "leave": self._leave,
+        }
 
     def _rate(self, sign):
         # The nearest listed speed on that side of any speed set from Python.
@@ -447,13 +410,7 @@ class Controls(ImguiWindow):
         if options:
             self.viewer.speed = options[0]
 
-    def _edge(self, sign):
-        self.viewer.jump(self.viewer.stop if sign > 0 else self.viewer.start)
-
-    def _loop(self):
-        self.steps.toggle_loop()
-
-    def _fill(self):
+    def _fill(self, _):
         viewer = self.viewer
         if viewer.maximized:
             viewer.maximize()
@@ -462,29 +419,21 @@ class Controls(ImguiWindow):
         else:
             self.tell_hidden()
 
-    def _guide(self):
+    def _guide(self, _):
         view = self.viewer.focused
         if view is not None and view.visible and view.has_guides:
             self.switch_guides(view)
 
-    def _guides(self):
+    def _guides(self, _):
         self.viewer.guides = not self.viewer.guides
+
+    def _undo(self, _):
+        self.editing.cancel()
+        self.viewer.undo()
 
     def switch_guides(self, view):
         """Keep the names and values of a view on screen, or leave them to the pointer."""
         self.viewer.show_guides(view.name, not view.guides)
-
-    def _find(self):
-        self.find.open()
-
-    def _copy(self):
-        self.copy(partial(code.selection, self.viewer))
-
-    def _inspect(self):
-        self.inspector.toggle()
-
-    def _session(self):
-        self.timeline.toggle()
 
     def drop_drag(self):
         """Take back what a drag measured or a box, or leave what was dragged where it is.
@@ -510,7 +459,7 @@ class Controls(ImguiWindow):
             return False
         return True
 
-    def _leave(self):
+    def _leave(self, _):
         viewer = self.viewer
         if self.drop_drag():
             return
@@ -679,15 +628,15 @@ class Controls(ImguiWindow):
         if len(key) == 1:
             key = key.lower()
         key = SAME.get(key, key)
-        binding = self._bindings.get(key)
+        binding = BINDINGS.get(key)
         # By the key, because Caps Lock types capitals too.
         if self._shifted and (len(key) == 1 or key.startswith("Control+")):
-            binding = self._bindings.get(f"Shift+{key}", binding)
+            binding = BINDINGS.get(f"Shift+{key}", binding)
         if binding is None:
             return False
-        shortcut, action = binding
+        shortcut, given = binding
         if shortcut.available(self.viewer):
-            action()
+            self.commands[shortcut.action](given)
         return True
 
     def _pointer(self, event):

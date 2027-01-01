@@ -701,7 +701,7 @@ class Timeline:
         keys, act = ui.shortcuts, ui.commands
         sign = icons.ICON_FA_PAUSE if viewer.playing else icons.ICON_FA_PLAY
         if w.icon(sign, keys["toggle"].tip, "play", 21, y, ink=colors.text, width=30):
-            act["toggle"]()
+            act["toggle"](None)
         looping = viewer.loop is not None
         label = fit(ui.steps.label, self.left - 92 - 24 * looping)
         size = text_width(label)
@@ -721,7 +721,7 @@ class Timeline:
         if looping:
             sign, tip = icons.ICON_FA_REPEAT, f"Stop looping ({keys['loop'].label})"
             if w.icon(sign, tip, "looping", 100 + size, y, ink=colors.bright, width=24):
-                act["loop"]()
+                act["loop"](None)
         right = self.right - 6
         clicked, hot = w.target("", "speed", right - 92, y, 34)
         imgui.set_item_tooltip(f"Playback speed ({keys['rate'].label})")
@@ -736,4 +736,4 @@ class Timeline:
             self.toggle()
         lens = icons.ICON_FA_MAGNIFYING_GLASS
         if w.icon(lens, f"Find ({keys['find'].label})", "find", right - 15, y, ink=colors.text, width=28):
-            act["find"]()
+            act["find"](None)

@@ -1017,5 +1017,5 @@ def test_overlapping_bands_blend_in_scene_and_combined_panel_uses_selection():
         assert len(np.unique(pixels, axis=0)) == 4
         v._focused = v.views["a"]
         v.select_interval("a", "b")
-        v.controls._loop()
+        v.controls.commands["loop"](None)
         assert v.loop == (2, 4)
