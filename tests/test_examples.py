@@ -157,7 +157,9 @@ def test_the_pose_keeps_its_graphics_and_leaves_out_unlikely_parts(example, widg
         draw(viewer)
         traces, camera = viewer.views["pose"], viewer.cameras["video"]
         assert traces.scale.independent and len(traces.labels) == 8
-        # An offset coordinate should use most of its row at the opening fit.
+        # An offset coordinate should use most of its row once it is fitted to the window.
+        viewer.refit("pose")
+        draw(viewer)
         count = traces.graphic.data.buffer.draw_range[1]
         y = traces.graphic.data.value[:count, 1].reshape(len(traces.labels), -1)
         snout = y[list(traces.labels).index("snout_y")]

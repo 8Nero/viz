@@ -98,7 +98,8 @@ def test_ibl_three_cameras_and_trial_clock(session, widgets):
 @pytest.mark.parametrize("session", ["head_direction"], indirect=True)
 def test_head_direction_video_ends_early(session):
     units, manifold = session.panels
-    assert units.graphic.data.buffer.draw_range == (0, 2678)
+    assert units.primary.data.crowd.sum() == 2678  # every spike, in fewer ticks
+    assert units.graphic.data.buffer.draw_range == (0, len(units.primary.data.crowd))
     metadata = units.track.source.metadata
     assert list(units.labels) == list(metadata.sort_values("order", kind="stable").index)
     paint = units.primary.paint
