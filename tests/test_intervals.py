@@ -190,7 +190,8 @@ def test_interval_labels_and_legend_follow_available_space(annotations, widgets)
     header, bands = read_text()
     assert bands == {"Wake", "NREM", "REM"}
     assert any("REM" in item for item in header)
-    menu(v, widgets, "names")
+    menu(v, widgets, "style", "names")
+    strike(v, "Escape")
     assert not sleep.named and behavior.named
     assert not read_text()[1]
     assert "3" in told(v, "Sleep", 300)
@@ -223,7 +224,8 @@ def test_the_names_of_a_set_go_in_every_plot_of_intervals(annotations, widgets):
 
     named = count()
     assert min(named) >= 2  # on both bands
-    menu(v, widgets, "names")
+    menu(v, widgets, "style", "names")
+    strike(v, "Escape")
     assert max(count()) <= 1  # at most in the key beside the name
 
 
@@ -295,7 +297,8 @@ def test_fit_uses_the_pointed_row_and_original_bounds(annotations, widgets):
     click(v, ((18, top + 12), (18, top + 12)))
     refresh(v, widgets)
     assert v.controls.inspector.view is behavior
-    menu(v, widgets, "names")
+    menu(v, widgets, "style", "names")
+    strike(v, "Escape")
     _, top, width, h = behavior.subplot.viewport.rect
     # There is a Rest bout, but no Explore bout at this time.
     right_click(v, width / 2, top + 0.20 * h)

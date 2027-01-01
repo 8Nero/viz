@@ -97,6 +97,9 @@ def arranged(v, given):
     v.group_intervals("laps")
     v.shade("laps", False)
     v.set_color("laps", by="length", cmap="viridis_r")
+    v.set_columns("units", [0, 3, 6, 12])
+    v.filter_rows("units", "region", labels=["CA1"])
+    v.filter_rows("units", "rate", low=2, high=3.5)
     v.set_color("units", cmap="tab10")
     v.set_scale("speed", locked=True)
     v.set_marks("speed", shape="steps", width=2)
@@ -148,6 +151,7 @@ def test_the_code_of_a_look_brings_the_same_picture_back(change):
             twin = other.views[name]
             assert view.marks == twin.marks
             if view in one.panels:
+                assert view.filters == twin.filters and view.unfiltered == twin.unfiltered
                 assert view.columns == twin.columns and np.array_equal(view.order, twin.order)
         draw(one)
         pictures = (np.asarray(v.figure.canvas.draw()).astype(int) for v in (one, other))

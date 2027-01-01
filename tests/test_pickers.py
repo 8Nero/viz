@@ -885,12 +885,12 @@ def test_a_source_shows_the_colors_that_a_click_on_it_gives(widgets):
 
 def test_nothing_scrolls_behind_an_open_list(widgets):
     with open_viewer({"units": raster(40)}, center=1, span=2) as v:
-        v.figure.canvas.set_logical_size(900, 420)
+        v.figure.canvas.set_logical_size(900, 330)
         inspect(v, widgets, "units")
 
         def turn():
             """Turn the wheel over the first lines and then over the table."""
-            for y in 20, 380:
+            for y in 20, 290:
                 point(v, 890, y)
                 send(v, "wheel", x=890, y=y, dx=0, dy=300)
                 draw(v)

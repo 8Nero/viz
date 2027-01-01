@@ -83,6 +83,8 @@ The guide tells more about [scale and row order](../viewer.md#scale-and-row-orde
 
 ::: viz.Viewer.set_columns
 
+::: viz.Viewer.filter_rows
+
 ::: viz.Viewer.sort_by
 
 ::: viz.Viewer.set_scale

@@ -8,12 +8,14 @@ from imgui_bundle import imgui
 
 from ..style.coloring import ONE
 from ..style.widgets import NAME, SHORT_LIST, fit, text_width
+from .heads import Head, told
 from .pickers import Item, search, used_colors, with_numbers
 
 LINE = 21  # height of a field
 TITLE = 43  # and of the name of the row above its fields
 HEAD = 27  # and of the names of the columns above the table
 ROW = 23  # and of a row of the table
+ARROW = 14  # room for the arrow in the head of a column
 FEWEST = 6  # rows that the table shows even if the inspector has to scroll for them
 
 
@@ -436,7 +438,7 @@ class Facts:
         self._widths[key] = width
         if field is not None and not field.numeric:
             width = min(110, width)
-        title = min(110, self.ui.widgets.width(name, True))
+        title = min(110, self.ui.widgets.width(name, True)) + self._arrows(name)
         return max(width, title) + 16, max(width, min(48, title)) + 16
 
     def _columns(self):
@@ -463,6 +465,7 @@ class Facts:
         Those that sort and color the rows always do, without moving the ones before them.
         """
         view, used = self.view, {self._sorting()[0]}
+        used |= self._filters().keys()
         if self._squares() is not None:
             used.add(view.follows(view.look))
         names = view.shown_fields
@@ -490,24 +493,52 @@ class Facts:
         """Texts begin at the left and numbers end at the right."""
         return name in self.view.fields and not self.view.fields[name].numeric
 
+    def _filters(self):
+        return self.view.filters if self.view in self.viewer.panels else {}
+
+    def _arrows(self, name):
+        """The room for the arrow in the head of a column, if that has more to offer."""
+        listed = self.view in self.viewer.panels and Head.offered(self.view, name)
+        return ARROW * listed
+
+    def _offer(self, name, k, x, y):
+        """The arrow beside the name of a column, or the sign of its filter."""
+        w, colors, view = self.ui.widgets, self.ui.colors, self.view
+        head, kept = Head(self.ui, view, name), view.filters.get(name)
+        clicked, hot = w.target(f"More about {name}", f"head{k}", x - 9, y, 18)
+        if kept is None:
+            w.tip(f"Filter, color or place the rows by {name}")
+        else:
+            w.tip(f"Only {told(head.field, kept)}")
+        hot = hot or self.ui.pickers.opened(*head.key)
+        if kept is None:
+            w.arrow(x, y, hot)
+        else:
+            w.glyph(x, y, icons.ICON_FA_FILTER, colors.bright, 9)
+        if clicked:
+            head.open((x - 9, y - 12, 18, 24))
+
     def _header(self, columns, y):
         w, colors, (by, down) = self.ui.widgets, self.ui.colors, self._sorting()
         fields = self.view.fields
         for k, (name, left, width) in enumerate(columns):
+            arrow = self._arrows(name)
             sorts = self.view in self.viewer.panels
             sorts &= name is None or name in fields and fields[name].plain
+            sorted_by = sorts and by == name and (name is not None or down)
+            right = name is not None and not self._leans_left(name)
+            with w.font(bold=True):
+                text = fit(name or self.view.noun, width - 10 - arrow)
+                extent = text_width(text)
+            if arrow:  # before the head, so that it gets the click
+                self._offer(name, k, left + width - 9, y)
             clicked, hot = w.target(name or self.view.noun, f"column{k}", left, y, width)
             if clicked and sorts:
                 self._sort(name)
-            sorted_by = sorts and by == name and (name is not None or down)
             ink = colors.bright if sorted_by or hot and sorts else colors.hint
-            with w.font(bold=True):
-                text = fit(name or self.view.noun, width - 10)
-                extent = text_width(text)
             if name and hot:  # what all rows span
                 w.tip(f"{name}\n{self._told(name, None)}".strip())
-            right = name is not None and not self._leans_left(name)
-            x = left + width - 6 - extent if right else left + 10 * (name is not None)
+            x = left + width - 6 - arrow - extent if right else left + 10 * (name is not None)
             w.text(x, y, text, ink, bold=True)
             if sorted_by:
                 at = x - 9 if right else x + extent + 10

@@ -303,17 +303,21 @@ def test_every_look_keeps_its_own_settings(widgets):
             return *kept, scale.independent, scale.locked, scale.gain, ranges, panel.marks
 
         chosen = {}
-        menu(v, widgets, "depth", "depth", "Each row", "Dots")
+        menu(v, widgets, "depth", "depth", "Each row", "style", "Dots")
         v.set_scale("lfp", "independent", locked=True)
         refresh(v, widgets)
-        type_in(v, widgets, "gain", "2")
         type_in(v, widgets, "width", "3")
+        strike(v, "Escape")
+        refresh(v, widgets)
+        type_in(v, widgets, "gain", "2")
         v.set_color("lfp", by="depth", cmap="magma", limits=(1, 4))
         chosen["Traces"] = settings()
         menu(v, widgets, "Image", "RMS")
         v.set_color("lfp", cmap="cividis", limits=(0, 2))
         chosen["Image"] = settings()
-        menu(v, widgets, "Path", "X", "c", "equal")
+        menu(v, widgets, "Path", "X", "c", "style", "equal")
+        strike(v, "Escape")
+        refresh(v, widgets)
         type_in(v, widgets, "trail", "3")
         v.set_color("lfp", by="time", cmap="plasma")
         chosen["Path"] = settings()
@@ -472,7 +476,7 @@ def test_a_single_trace_offers_only_what_it_can_use(widgets):
     objects = {"voltage": trace, "rate": trace, "trials": nap.IntervalSet(0.2, 0.8)}
     units = {"voltage": "V", "rate": "Hz"}
     with inspected(widgets, objects, "voltage", center=1, span=2, units=units) as v:
-        assert {"range0", "range1", "spread", "shape0", "add"} <= widgets.keys()
+        assert {"range0", "range1", "spread", "style", "add"} <= widgets.keys()
         assert not {"Shared", "Each row", "gain", "range", "Traces"} & widgets.keys()
         menu(v, widgets, "add")
         assert "trials" in widgets and "rate" not in widgets  # which has another unit
@@ -490,7 +494,9 @@ def test_units_sort_turn_around_and_lie_on_a_scale(widgets):
         assert heights(panel) == [1, 3, 0, 2]  # the one without a depth stays last
         menu(v, widgets, "depth")
         assert heights(panel) == [1, 3, 2, 0]
-        menu(v, widgets, "On a scale")
+        menu(v, widgets, "More about depth", "on scale")
+        strike(v, "Escape")
+        refresh(v, widgets)
         first, missing, second, third = heights(panel)
         assert third < first < second < missing
         assert (second - first) / (first - third) == pytest.approx(
@@ -501,13 +507,16 @@ def test_units_sort_turn_around_and_lie_on_a_scale(widgets):
         turned = heights(panel)
         assert turned[2] < turned[0] < turned[3] < turned[1] == missing
         assert panel.order.tolist() == [2, 0, 3, 1]
-        menu(v, widgets, "In order", "depth")
+        menu(v, widgets, "More about depth", "on scale")
+        strike(v, "Escape")
+        menu(v, widgets, "depth")
         assert heights(panel) == [1, 3, 2, 0]
         menu(v, widgets, "depth")
         assert heights(panel) == [0, 1, 2, 3]
-        # In their given order or by a text they have no scale, so the first number sorts them.
-        for by in ([], ["region"]):
-            menu(v, widgets, *by, "On a scale")
+        for by in ([], ["region"]):  # the scale brings its own order
+            menu(v, widgets, *by, "More about depth", "on scale")
+            strike(v, "Escape")
+            refresh(v, widgets)
             assert panel.sort_field == "depth"
             assert heights(panel) == [first, missing, second, third]
             v.sort_by("units", None)
@@ -541,6 +550,7 @@ def test_sizes_reach_what_is_drawn_until_a_double_click_makes_them_automatic(wid
         with nothing_read(v):
             for (name, role), size in drawn.items():
                 inspect(v, widgets, name)
+                menu(v, widgets, "style")
                 usual = size()
                 pull(v, widgets, role, -70)
                 factor = 0.5 if role == "opacity" else np.exp(-70 / 80)
@@ -550,10 +560,12 @@ def test_sizes_reach_what_is_drawn_until_a_double_click_makes_them_automatic(wid
                     assert size() == pytest.approx(0.75 * usual, rel=0.02)
                 twice(v, widgets, role)
                 assert size() == usual
+                strike(v, "Escape")
 
 
 def test_a_drag_goes_on_from_a_size_that_only_typing_reaches(widgets):
     with inspected(widgets, {"speed": wave()}, "speed") as v:
+        menu(v, widgets, "style")
         for role, typed, out in ("width", 7, 9), ("width", 0.1, -9), ("opacity", 0.05, -9):
             type_in(v, widgets, role, str(typed))
             pull(v, widgets, role, out)
@@ -568,7 +580,8 @@ def test_a_drag_goes_on_from_a_size_that_only_typing_reaches(widgets):
 @pytest.mark.parametrize("way", ["the name of another plot", "inspect", "hide"])
 def test_the_keys_come_back_when_the_control_of_a_half_typed_number_goes(widgets, way):
     with inspected(widgets, {"speed": wave(), "units": raster()}, "speed") as v:
-        start_typing(v, widgets, "width", "7")
+        fitted = value_range(v.views["speed"])
+        start_typing(v, widgets, "range1", "7")
         now = v.center
         strike(v, "ArrowRight")
         assert v.center == now  # the number has the keys
@@ -583,7 +596,7 @@ def test_the_keys_come_back_when_the_control_of_a_half_typed_number_goes(widgets
         strike(v, "ArrowRight")
         assert v.center > now
         inspect(v, widgets, "units" if way == "hide" else "speed")
-        assert "width" in widgets and v.views["speed"].marks.width == 1
+        assert value_range(v.views["speed"]) == fitted
 
 
 def test_a_double_click_on_a_name_leaves_the_inspector_open(widgets):
@@ -598,7 +611,7 @@ def test_another_line_shape_is_drawn_at_once(widgets):
     with inspected(widgets, {"speed": data}, "speed", center=4, span=8) as v, nothing_read(v):
         layer = v.views["speed"].primary
         plain = line(layer).copy()
-        menu(v, widgets, "Steps")
+        menu(v, widgets, "style", "Steps")
         moves = np.diff(line(layer)[:-1], axis=0)
         assert (moves == 0).any(axis=1).all()  # it goes straight on or straight up
         menu(v, widgets, "Dots")
@@ -611,9 +624,26 @@ def test_another_line_shape_is_drawn_at_once(widgets):
 def test_another_shape_keeps_a_size_that_python_gave(widgets):
     with inspected(widgets, {"speed": wave()}, "speed") as v:
         v.set_marks("speed", width=3)
-        menu(v, widgets, "Steps")
+        menu(v, widgets, "style", "Steps")
         marks = v.views["speed"].marks
         assert (marks.shape, marks.width) == ("steps", 3)
+
+
+def test_auto_takes_back_all_that_the_style_of_a_view_changed(widgets):
+    objects = {"speed": wave(), "place": frame("xy"), "laps": laps()}
+    with inspected(widgets, objects, "speed") as v:
+        v.set_marks("speed", width=3, shape="steps")
+        v.set_state_space("place", "x", "y", equal_aspect=False, trail=2)
+        laps_ = v.views["laps"]
+        laps_.named = False
+        for name in objects:
+            inspect(v, widgets, name)
+            menu(v, widgets, "style", "auto")
+            strike(v, "Escape")
+        assert all(v.views[name].marks == type(laps_.marks)() for name in objects)
+        options = v.views["place"].state.options
+        assert options["equal_aspect"] and options["trail"] == 2
+        assert laps_.named
 
 
 def test_python_chooses_the_units_on_show_by_their_ids():
@@ -884,9 +914,9 @@ def test_every_inspector_goes_from_what_is_shown_to_its_look_and_the_other_views
     sides = nap.IntervalSet([1, 5], [2, 7], metadata={"side": ["left", "right"]})
     objects = {"signals": frame(depth=[3, 1, 2]), "units": raster(), "sides": sides}
     orders = {
-        "signals": ("look", "scale", "spread", "range", "color", "width", "add"),
-        "units": ("placed", "color", "height", "add"),
-        "sides": ("labels", "lengths", "show0", "source", "opacity", "names", "shade"),
+        "signals": ("look", "scale", "spread", "range", "color", "add"),
+        "units": ("source", "add"),
+        "sides": ("labels", "lengths", "show0", "source", "shade"),
     }
     with open_viewer(objects, center=5, span=10) as v:
         v.group_intervals("sides", "side")

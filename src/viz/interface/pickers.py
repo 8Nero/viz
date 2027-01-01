@@ -118,7 +118,7 @@ def _entered():
     return any(imgui.is_key_pressed(key, False) for key in keys)
 
 
-class _Popup:
+class Popup:
     """Where a popup belongs and how large it is."""
 
     def __init__(self, ui, key, view, rect, valid=lambda: True):
@@ -217,7 +217,7 @@ class Lines:
         self.ui.widgets.text(x + 12, y + 2, item.text, self.ui.colors.hint)
 
 
-class _List(Lines, _Popup):
+class _List(Lines, Popup):
     """Lines to choose from in a popup, with a search field if there are many."""
 
     def __init__(
@@ -237,7 +237,7 @@ class _List(Lines, _Popup):
         typed=False,
         **options,
     ):
-        _Popup.__init__(self, ui, key, view, rect, **options)
+        Popup.__init__(self, ui, key, view, rect, **options)
         self._find = find  # returns the items for a typed text
         self._several = several  # a choice leaves the list open
         self._foot = foot  # draws below the lines
@@ -329,7 +329,7 @@ class _List(Lines, _Popup):
             w.text(right, y, hint, colors.text if lit else colors.hint, right=True)
 
 
-class _Colors(_Popup):
+class _Colors(Popup):
     """One color: automatic, one of the theme, any other from the field, or its name."""
 
     width, height = 236, 176
@@ -441,6 +441,10 @@ class Pickers:
     def opened(self, *key):
         """Whether this list is open, so that the field that it belongs to stays lit."""
         return self._popup is not None and self._popup.key == key
+
+    def ask(self, popup):
+        """Open this one with the next draw, in place of any other."""
+        self._asked = popup
 
     def list(self, key, view, rect, find, **options):
         """Offer the items that `find` returns for a typed text."""

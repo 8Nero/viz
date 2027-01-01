@@ -1164,8 +1164,10 @@ def test_settings_of_a_failed_source_apply_once_it_works(failing, caplog, monkey
     broken.set()  # so it has never loaded
     inspect(viewer, widgets, "bad")
     count = len(reads)
-    menu(viewer, widgets, "color", "swatch1")
+    menu(viewer, widgets, "color", "swatch1", "style")
     enter(viewer, widgets, "width", "3")
+    strike(viewer, "Escape")
+    refresh(viewer, widgets)
     enter(viewer, widgets, "range1", "9")
     assert viewer.error == "bad: OSError · disk gone" and red(viewer, bad)
     assert len(reads) == count and logged(caplog) == ["bad"]

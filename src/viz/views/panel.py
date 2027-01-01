@@ -53,6 +53,8 @@ class Panel(View):
         self.rows = arrange(track.row_order(None), len(track.labels))
         self.columns = track.column_indices(None) if track.is_frame else None
         self.column_set = frozenset(self.columns or ())
+        self.filters = {}  # by field, the lowest and highest number or the codes to show
+        self._unfiltered = None  # the rows that these chose from
         self.sort_field = None
         self.descending = None  # whether the highest is on top. None leaves it to viz
         self.unit = unit  # of the values, or of the scale that shares of one are spread along
@@ -192,7 +194,9 @@ class Panel(View):
         fields = self.fields
         if self.track.unit:  # already next to every value
             fields = {k: v for k, v in fields.items() if k not in ("unit", "units")}
-        return first_fields(fields, [self.follows("rows"), self.sort_field], self.live_fields)
+        return first_fields(
+            fields, [self.follows("rows"), self.sort_field, *self.filters], self.live_fields
+        )
 
     @property
     def live_fields(self):
@@ -481,7 +485,50 @@ class Panel(View):
         self.arrange_rows()
         return changed
 
+    @property
+    def unfiltered(self):
+        """The rows that are on show or only left out by a filter."""
+        return self._unfiltered if self.filters else self.columns
+
+    def passes(self, name, kept):
+        """Which rows a filter keeps: numbers between two ends, or the codes of labels."""
+        field = self.track.field(name)
+        if kept is None:
+            return np.ones(self.count, bool)
+        if isinstance(kept, frozenset):
+            return np.isin(field.groups[0], list(kept))
+        values = field.values.to_numpy(float)
+        return (values >= kept[0]) & (values <= kept[1])  # a missing one never does
+
+    def filter_rows(self, filters):
+        """Show what passes all of these, out of the rows that nothing else hides."""
+        rows = self.unfiltered
+        rows = tuple(range(self.count)) if rows is None else rows
+        found = self._passing(filters)
+        self.filters, self._unfiltered = filters, rows
+        return self._show_rows(tuple(i for i in rows if found[i]))
+
+    def _passing(self, filters):
+        """Which rows pass all of these."""
+        found = [self.passes(name, kept) for name, kept in filters.items()]
+        return np.logical_and.reduce(found) if found else np.ones(self.count, bool)
+
     def set_rows(self, columns):
+        """Show these rows. A filter that one of them does not pass is over."""
+        if self.filters and columns != self.columns:
+            kept = {
+                name: kept
+                for name, kept in self.filters.items()
+                if columns and self.passes(name, kept)[list(columns)].all()
+            }
+            found, now = self._passing(kept), set(columns)
+            rows = tuple(i for i in self._unfiltered if i in now or not found[i])
+            if tuple(i for i in rows if i in now) != columns:  # others, or in another order
+                rows = *columns, *(i for i in rows if i not in now)
+            self.filters, self._unfiltered = kept, rows
+        return self._show_rows(columns)
+
+    def _show_rows(self, columns):
         """Change the selection while retaining the active view and its settings."""
         changed = self._update_rows(columns)
         self.arrange_rows()
@@ -685,7 +732,11 @@ class Panel(View):
     def lit(self):
         """Source position of the row that stands out, or None: the one that the inspector points
         at, else the selected one, if the plot shows it."""
-        if self.pointed is not None and self.has_rows and self.rows.find(self.pointed) is not None:
+        if (
+            self.pointed is not None
+            and self.has_rows
+            and self.rows.find(self.pointed) is not None
+        ):
             return self.pointed
         return None if self.picked_row is None else self.picked
 

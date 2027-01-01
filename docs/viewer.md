@@ -254,8 +254,8 @@ The inspector at the right edge tells what a view is, how it looks and what its 
 
 The ruler icon at the top keeps the [guides](#guides) of the view on screen. Below it every inspector has the same order, with a line between two parts:
 
-1. **What is shown:** the way to draw it, the range and thresholds of traces, order, labels and filters.
-2. **How it looks:** colors, the range of an image, sizes and names.
+1. **What is shown:** the way to draw it, the range and thresholds of traces, the labels and lengths of intervals.
+2. **How it looks:** colors, the range of an image and the **Style** of the marks.
 3. **Other views:** what lies on top, the probe and the shades.
 4. **Rows:** a table of all rows, then the fields of the selected one.
 
@@ -266,6 +266,8 @@ The line below the name counts the rows, such as **3 of 12 units** when some are
 | A field with an arrow | Opens a list. Rest the pointer on a color or map to see it in the plots, and click to keep it. Lists of more than 12 entries have a search field. **Auto** below a list goes back to what viz chooses. |
 | A number | Drag it sideways, or click to type it and press Enter. For automatic leave it empty or double-click. |
 | Two handles | The ends of a **Range** in a histogram of the values, or the shortest and longest interval under **Length**. Double-click for automatic. |
+| **Style** | Opens the shape, width, height and opacity of what is drawn, the **Names** on intervals or the **Equal axes** of a path. A number beside it, as in **Style 2**, counts what you changed, and resting the pointer on it tells what. **Auto** takes all of that back. |
+| An arrow in the head of a table of units | Filters the units by this column, colors them by it or places them on its scale. |
 | A small square | The color of a row, label, layer or body part. Click to change it. The square of an interval changes its whole label. If all rows have the same color, point at a row to see its square. |
 | An eye | Hides a row, label or layer. Alt-click shows only this row or label, and a second Alt-click brings all back. Shift-click on the eye of a channel or unit does the same to all rows since the last eye that you clicked. |
 | The eye in the head of the table | Hides all rows, to pick a few of many channels. It is crossed as long as any row is hidden, and a click then brings all back. |
@@ -277,6 +279,7 @@ The line below the name counts the rows, such as **3 of 12 units** when some are
 - Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the count, such as **6 of 41**, to search and tick others. Fields that hold an array, such as a waveform, are drawn for the selected row.
 - **now** is the value at the cursor. For stacked areas, **in view** is the mean of all samples in the window. For intervals and events viz adds their times and lengths.
 - Click a column head, or a field of the selected row, to sort by it. A second click turns the order around, and a third brings back the original one. Channels and units in the plot follow.
+- **Filters.** The arrow beside the name of a column of units keeps those with some labels, such as `CA1`, or with a number between two handles, such as a rate above 1 Hz. Alt-click a label to keep only that one. Several columns count together. A funnel then takes the place of the arrow, and the line below the name of the view tells how many are left, such as **8 of 12 units**. Units without a value do not pass a range. The eyes still hide single units, and the eye of one that a filter leaves out brings it back and ends that filter. A filter stops the units from following a probe, as the eyes do.
 - Tables of more than 12 columns, units or body parts have a search field. It finds a row by its name, or by a text in one of the fields on show, such as `CA1` or `layer 5`. The eye beside it hides all other rows in the plot, and a second click brings them back.
 - Click a row to select it. An interval or event also moves the cursor to its start.
 
@@ -285,6 +288,9 @@ viewer.inspect("units")  # without a name it closes
 viewer.show_fields("units", "depth", "region", "waveform")
 viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the table
 viewer.set_columns("units", [])  # none of them. Without a list all are back
+viewer.filter_rows("units", "rate", low=1)                      # at least 1 Hz
+viewer.filter_rows("units", "region", labels=["CA1", "CA3"])    # and in one of these
+viewer.filter_rows("units")                                     # no filter any more
 ```
 
 ### Find
@@ -489,7 +495,7 @@ viewer.set_marks("camera", brightness=1.4)
 - **Crowded rasters.** Where the ticks of a unit would run together, each pixel has one tick, and the more events it stands for the stronger it is. The strongest stands for three times the rate of the fastest unit on show, so the same strength means the same rate at every such zoom and anywhere in the session. Zoom in for single ticks at full strength.
 - **Alt + scroll** over the plot changes the amplitude of either kind and of a single trace. At a high gain a peak can extend into a neighboring row.
 - **Sorting.** Click a head of the table in the inspector. A second click turns the order around and a third restores the given one. A click on the first head turns the given order around. To sort by a field without a column, tick it in the list of fields or click it below the table for a selected row. Equal keys keep their source order, and missing entries come last. Each row keeps its color when it moves.
-- **On a scale.** **Rows → On a scale** places each unit of a raster at its value, such as a depth or a preferred direction. It takes the number that sorts the units, or else the first one in the table. Another click on the head of that number turns the scale around. Units without a value stay below the scale. An image with numbers as columns has the same line.
+- **On a scale.** Click the arrow in the head of a number and turn on **Place rows on its scale**. Each unit of a raster then lies at its value, such as a depth or a preferred direction. Another click on that head turns the scale around. Units without a value stay below the scale. An image with numbers as columns has the line **Rows → On a scale** instead.
 
 ```python
 viewer.set_scale("skeleton", "independent")  # each row for itself
@@ -603,7 +609,7 @@ viewer.set_color("Path", by="speed")
 - **Current point** uses the last finite pair at or before the cursor in the same support interval. It can precede the displayed path. If there is no such pair, the dot disappears.
 - **Spikes.** Select a unit in a raster, and its spikes in the window lie on every path, in the color of the unit.
 - **Behind** adds a faint cloud from **All** of the recording, from what is in view now or from an interval set. In Python pass any `IntervalSet` as `reference`. Use a shorter epoch for a large recording. The default skips the cloud.
-- **Equal axes** gives all axes of a path the same scale, which suits positions. Turn it off or pass `equal_aspect=False` for columns in different units.
+- **Equal axes** under **Style** gives all axes of a path the same scale, which suits positions. Turn it off or pass `equal_aspect=False` for columns in different units.
 - **Follow**, or `follow=True`, moves a closer view along with it, in 2D and in 3D. The picture stands still while the point is around its middle and stops at the end of the path. You can still drag it elsewhere, and it comes back when the time goes on.
 - **Zoom.** Otherwise the picture holds its place during playback and seeks. A double-click, **Fit to the data** or `viewer.refit(name)` fits the path and its reference at the current time. Without a reference it fits the path of the whole visible window, however short the trail is.
 
@@ -629,7 +635,7 @@ An interval set opens with the labels of its `label` or `category` [metadata](ht
 
 - **Labels** chooses another field or **None**. A few directions, such as the orientation of each trial, can be labels too. **Rows** shows all intervals together or gives each visible label its own row.
 - **Color** can follow another field than the labels, such as the place of each action, or the length of the intervals.
-- **Names** writes the label where the full text fits, or the number of an interval without one.
+- **Names** under **Style** writes the label where the full text fits, or the number of an interval without one.
 - **Length** shows how long the intervals take. Drag its handles to leave out shorter or longer ones.
 - Point at a label and its intervals stand out in every plot, while the others step back.
 - The eye beside a label hides its intervals. Labels and lengths filter every view, the arrows and loops. The original interval IDs stay. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.

@@ -24,13 +24,14 @@ from ..style.theme import u32
 from ..style.widgets import COMMAND, FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
 from .editing import Editing
 from .find import Find
-from .inspector import SIZES, Inspector
+from .inspector import Inspector
 from .legends import Legends
 from .menus import Menus
 from .moving import Moving
 from .pickers import Pickers
 from .ranges import Ranges
 from .rulers import Rulers
+from .sizes import DRAGGED
 from .steps import Steps
 from .thresholds import Thresholds
 from .timeline import BAR, SPEEDS, Timeline
@@ -1162,7 +1163,7 @@ class Controls(ImguiWindow):
             if name not in panel.sizes:
                 return
             now = getattr(panel.marks, name)
-            size = bounded(now * factor, now, *SIZES)
+            size = bounded(now * factor, now, *DRAGGED)
             viewer._set_marks(panel, **{name: size})
             text = f"{name.capitalize()} {size:.2g}×"
         self._note = panel, text, perf_counter() + 1.4

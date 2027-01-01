@@ -923,6 +923,52 @@ class Viewer:
             self._detach_probe(panel)
         self._present(refresh=changed)  # a line also comes back with the scale of its image
 
+    def filter_rows(self, name, field=None, *, low=None, high=None, labels=None):
+        """Show only the units of a TsGroup with these values of a metadata field.
+
+        `low` and `high` are the ends of a range of numbers, and one of them is enough. `labels`
+        are the values to keep of any other field. Several fields count together. A field
+        without values lets go of its filter, and without a field all filters are gone. Units
+        that were hidden in another way stay hidden. To show one that a filter leaves out ends
+        that filter.
+        """
+        view = self._panel(name, "events")
+        if not view.track.is_group:
+            raise ValueError(f"{view.name} has no units to filter")
+        if field is None:
+            if any(value is not None for value in (low, high, labels)):
+                raise ValueError("Name the field of these values")
+            self._filter(view, None, None)
+            return
+        known = view.track.field(field)
+        kept = None
+        if labels is not None:
+            if low is not None or high is not None:
+                raise ValueError("Filter by labels or by a range, not by both")
+            if isinstance(labels, str) or not known.plain:
+                raise ValueError(f"Pass a list of labels that {field!r} has")
+            kept = frozenset(map(known.code_for, labels))
+        elif low is not None or high is not None:
+            if not known.numeric:
+                raise ValueError(f"{field!r} has no numbers. Pass labels=[...]")
+            kept = (
+                -math.inf if low is None else float(low),
+                math.inf if high is None else float(high),
+            )
+            if not kept[0] <= kept[1]:
+                raise ValueError("The lowest value must not be above the highest")
+        self._filter(view, field, kept)
+
+    def _filter(self, view, field, kept):
+        """Set the filter of one field, or let go of it or of all."""
+        filters = {} if field is None else {k: v for k, v in view.filters.items() if k != field}
+        if kept is not None:
+            filters[field] = kept
+        changed = view.filter_rows(filters)
+        if changed:
+            self._detach_probe(view)
+        self._present(refresh=changed)
+
     def _detach_probe(self, panel):
         """A manual channel selection stops following the probe until rechecked."""
         if link := self._probe_for.get(panel.name):
@@ -991,7 +1037,9 @@ class Viewer:
     def _select_probe(self, link, selected, step, targets):
         link.select(selected, step, targets)
         for name in targets:
-            self.views[name].set_rows(link.source_rows(name))
+            view = self.views[name]
+            view.filters = {}  # the probe alone chooses now
+            view.set_rows(link.source_rows(name))
         view = self.selected
         linked = view is not None and view.name in targets | {link.probe.name}
         if linked and not view.shows(view.picked):

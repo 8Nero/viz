@@ -18,6 +18,7 @@ from tests._offscreen import (
     click,
     drag,
     draw,
+    enter,
     hover,
     inspect,
     leave,
@@ -444,10 +445,10 @@ def test_a_wider_inspector_has_room_for_more_columns(widgets):
             return next(line for line in lines(v) if line.startswith("unit | ")).split(" | ")
 
         usual = heads()
-        assert 2 < len(usual) < 7 and usual == ["unit", *chosen][: len(usual)]
+        assert 2 < len(usual) < 7 and usual[:-1] == ["unit", *chosen][: len(usual) - 1]
         assert heads(700) == ["unit", *chosen]
         narrow = heads(1270)
-        assert 1 < len(narrow) < len(usual) and narrow == usual[: len(narrow)]
+        assert 1 < len(narrow) < len(usual) and narrow[:-1] == usual[: len(narrow) - 1]
         menu(v, widgets, "row0")
         for name in chosen:  # below is the rest
             assert (f"field {name}" in widgets) == (name not in narrow)
@@ -588,7 +589,7 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
         eye(v, widgets, 5)
         eye(v, widgets, 2)
         assert panel.order.tolist() == [7, 6, 4, 3, 1, 0]
-        hover(v, widgets["placed0"])  # above the table
+        hover(v, widgets["source"])  # above the table
         refresh(v, widgets)
         assert rows(widgets) == [7, 6, 4, 3, 1, 0, 5, 2]  # in the order of the others
         assert {role for role in widgets if role[:3] == "eye"} == {"eye2", "eye5"}
@@ -1125,15 +1126,15 @@ def test_missing_values_are_blank_and_dates_and_yes_or_no_are_words(widgets):
         v.show_fields("units", "region", "depth", "good")
         inspect(v, widgets, "units")
         assert lines(v)[-3:] == ["0 | CA1 | 1.25 | yes", "10 |  |  | ", "20 | CA3 | 3.00 | no"]
-        v.show_fields("units", "day", "good")
+        v.show_fields("units", "day")
         refresh(v, widgets)
         for order in ([2, 0, 1], [0, 2, 1]):  # missing last in both directions
             menu(v, widgets, "day")
             assert rows(widgets) == order
         assert lines(v)[-3:] == [
-            "0 | 2026-01-03 00:00:00 | yes",
-            "20 | 2026-01-02 00:00:00 | no",
-            "10 |  | ",
+            "0 | 2026-01-03 00:00:00",
+            "20 | 2026-01-02 00:00:00",
+            "10 | ",
         ]
 
 
@@ -1234,3 +1235,84 @@ def test_body_parts_tell_their_pixel_and_have_neither_an_order_nor_eyes(
         write(v, "part1")
         refresh(v, widgets)
         assert rows(widgets) == [1, 10, 11, 12] and "found" not in widgets
+
+
+def filters_of(v, widgets, name, *path):
+    """Click in the list below the head of a column and close it."""
+    menu(v, widgets, f"More about {name}", *path)
+    strike(v, "Escape")
+    refresh(v, widgets)
+
+
+def test_the_head_of_a_column_filters_the_units_by_labels_and_numbers(widgets):
+    fields = {"region": ["CA1", "CA3", None] * 2, "depth": [10.0, 20, 30, 40, 50, np.nan]}
+    with open_viewer({"units": raster(6, **fields)}, center=1, span=2) as v:
+        panel = v.panels[0]
+        inspect(v, widgets, "units")
+        filters_of(v, widgets, "region", "CA3")
+        assert panel.columns == (0, 2, 3, 5) and "4 of 6 units" in lines(v)
+        menu(v, widgets, "More about depth")
+        enter(v, widgets, "end0", "20")
+        for _ in range(3):
+            draw(v)
+        assert panel.columns == (2, 3)  # and not the one without a depth
+        assert panel.filters["depth"] == (20, np.inf)  # the other end stays open
+        strike(v, "Escape")
+        refresh(v, widgets)
+        filters_of(v, widgets, "region", "CA3")  # takes its filter back
+        assert panel.columns == (1, 2, 3, 4) and list(panel.filters) == ["depth"]
+        menu(v, widgets, "More about depth")
+        (left, top), (right, bottom) = widgets["filter"]
+        drag(v, (top + bottom) / 2, right - 8, (left + right) / 2)
+        low, high = panel.filters["depth"]
+        assert (
+            low == 20 and 25 < high < 35 and panel.columns == ((1, 2) if high >= 30 else (1,))
+        )
+
+
+def test_a_filter_leaves_rows_hidden_by_hand_alone_and_ends_when_a_row_comes_back(widgets):
+    units = raster(6, depth=np.arange(6.0))
+    with open_viewer({"units": units}, center=1, span=2) as v:
+        panel = v.panels[0]
+        inspect(v, widgets, "units")
+        eye(v, widgets, 4)
+        v.filter_rows("units", "depth", low=2)
+        refresh(v, widgets)
+        assert panel.columns == (2, 3, 5)
+        eye(v, widgets, 3)  # hides another one that the filter lets through
+        assert panel.filters and panel.columns == (2, 5)
+        v.filter_rows("units", "depth")
+        assert not panel.filters and panel.columns == (0, 1, 2, 5)
+        v.filter_rows("units", "depth", high=1)
+        refresh(v, widgets)
+        eye(v, widgets, 5)  # a filter that still counted would be wrong about this one
+        assert not panel.filters and set(panel.columns) == {0, 1, 5}
+
+
+def test_a_filter_refuses_what_it_cannot_mean():
+    units = raster(4, depth=np.arange(4.0), region=["CA1", "CA3"] * 2)
+    with open_viewer({"units": units, "lfp": frame("ab")}, center=1, span=2) as v:
+        for name, field, options in (
+            ("units", "region", {"low": 1}),
+            ("units", "region", {"labels": ["CA2"]}),
+            ("units", "region", {"labels": "CA1"}),
+            ("units", "depth", {"low": 2, "high": 1}),
+            ("units", "depth", {"low": np.nan}),
+            ("units", "depth", {"low": 1, "labels": [2.0]}),
+            ("units", None, {"low": 1}),
+            ("lfp", None, {}),
+        ):
+            with pytest.raises(ValueError):
+                v.filter_rows(name, field, **options)
+        assert v.views["units"].columns is None
+
+
+def test_the_head_of_a_column_colors_the_units_and_gives_them_a_scale(widgets):
+    with open_viewer({"units": raster(6, depth=[3.0, 1, 2, 9, 5, 4])}, center=1, span=2) as v:
+        panel = v.panels[0]
+        inspect(v, widgets, "units")
+        menu(v, widgets, "More about depth", "color by", "on scale")
+        assert panel.paint.by == "depth" and panel.axis is not None
+        assert panel.order.tolist() == [3, 4, 5, 0, 2, 1]  # the highest on top
+        menu(v, widgets, "color by", "on scale")
+        assert panel.paint.by == "one color" and panel.axis is None

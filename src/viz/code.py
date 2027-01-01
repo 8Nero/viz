@@ -270,8 +270,10 @@ def _rows(viewer, panel):
     usual = tuple(range(len(track.labels)))
     if link is not None and name in link.targets:
         usual = link.source_rows(name)  # which can still be in an order of their own
-    if panel.columns not in (None, usual) and not is_path:
+    if panel.unfiltered not in (None, usual) and not is_path:
         yield _try(_columns, panel)
+    for field, kept in panel.filters.items():
+        yield _filter(panel, field, kept)
     if drawn != before:
         yield drawn
     if not is_path and not panel.graded and (order := _order(panel)) != opened.order:
@@ -302,7 +304,16 @@ def _order(panel):
 
 
 def _columns(panel):
-    return _call("set_columns", panel.name, [_label(panel.track, i) for i in panel.columns])
+    return _call("set_columns", panel.name, [_label(panel.track, i) for i in panel.unfiltered])
+
+
+def _filter(panel, name, kept):
+    if isinstance(kept, frozenset):
+        field = panel.track.field(name)
+        known = [*field.labels, None]  # the last one is a missing value
+        return _call("filter_rows", panel.name, name, labels=[known[k] for k in sorted(kept)])
+    ends = {key: end for key, end in zip(("low", "high"), kept) if math.isfinite(end)}
+    return _call("filter_rows", panel.name, name, **ends)
 
 
 def _path(viewer, panel):
