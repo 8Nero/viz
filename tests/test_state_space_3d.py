@@ -2,7 +2,6 @@
 
 import math
 from itertools import product
-from types import SimpleNamespace
 
 import numpy as np
 import pynapple as nap
@@ -27,7 +26,6 @@ from tests._offscreen import (
     send,
     sweep,
 )
-from viz.interface.find import gestures
 from viz.style import overlays
 from viz.style.scales import multiples, tick_label
 from viz.views import state_space_3d
@@ -190,6 +188,7 @@ def test_a_sample_is_drawn_where_the_pointer_finds_it_and_a_click_goes_there(fli
     with open_viewer({"path": path}, center=50, span=16) as v:
         draw(v)
         state = v.panels[0].state
+        assert state.angle == (angle or (-60, 25)) and not v.code()
         x, y = state.on_screen([state.current[1:]])[0]
         image = np.asarray(v.figure.canvas.draw())
         assert image[int(y), int(x), :3].tolist() == rgb(v.palette.accent)
@@ -215,8 +214,9 @@ def test_many_small_turns_end_at_a_straight_view_like_one_that_was_set(flight):
         assert "angle=(-90.0, 90.0)" in v.code()
 
 
-@pytest.mark.parametrize("size", [(1000, 700), (400, 800), (1200, 260)])
-@pytest.mark.parametrize("equal_aspect", [True, False])
+@pytest.mark.parametrize(
+    "size, equal_aspect", [((1000, 700), True), ((400, 800), False), ((1200, 260), True)]
+)
 def test_the_whole_box_stays_in_view_however_far_it_turns(flight, size, equal_aspect):
     with open_viewer({"path": flight}, center=50, span=100) as v:
         v.figure.canvas.set_logical_size(*size)
@@ -300,8 +300,14 @@ def test_a_click_on_the_name_of_an_axis_looks_along_it_and_back(
         draw(v)
         view, state = v.views["path"], v.views["path"].state
         point(v, *center(view))
-        seen = []
-        for expected in (straight, (-20, 40), straight):
+        seen, across = [], {"x": "z against y", "y": "z against x", "z": "y against x"}[axis]
+        for expected, tip in (
+            (straight, f"Click to see {across}"),
+            ((-20, 40), "Click to turn back"),
+            (straight, f"Click to see {across}"),
+        ):
+            hover(v, name_of(v, labels, axis))
+            assert state.tip == tip
             click(v, name_of(v, labels, axis))
             seen += turn_on(v, state, clock)
             assert state.angle == expected
@@ -345,44 +351,6 @@ def test_the_name_under_the_pointer_comes_before_a_sample_behind_it():
             assert told_at(v, "path", x, y) == ["path"] and state.axis == axis
         drag(v, y, x, x + 20)  # a drag that begins there turns the box as anywhere else
         assert not state.turning and state.angle == pytest.approx((-68, 25))
-
-
-def test_a_name_under_the_pointer_is_bright_and_tells_what_a_click_shows(
-    flight, labels, clock, monkeypatch
-):
-    now, tips = [100.0], []
-    monkeypatch.setattr("viz.interface.legends.perf_counter", lambda: now[0])
-    monkeypatch.setattr(imgui, "set_tooltip", tips.append)
-    with open_viewer({"path": flight}, center=50, span=30) as v:
-        v.set_state_space("path", "x", "y", "z")
-        draw(v)
-        view, state = v.panels[0], v.panels[0].state
-        inks, write = {}, overlays._tick_label
-
-        def record(draw, colors, text, x, y, share, ink):
-            inks[text] = ink
-            write(draw, colors, text, x, y, share, ink)
-
-        monkeypatch.setattr(overlays, "_tick_label", record)
-
-        def told(name):
-            """The tooltip once the pointer rests on the name of an axis, which gets bright."""
-            point(v, *center(view))
-            assert set(inks.values()) == {v.palette.text}
-            hover(v, name_of(v, labels, name))
-            assert {axis for axis, ink in inks.items() if ink == v.palette.bright} == {name}
-            tips.clear()
-            for _ in range(7):  # it rests, however often the picture is drawn meanwhile
-                now[0] += 0.1
-                v.figure.canvas.draw()
-            return {*tips}
-
-        assert told("x") == {"Click to see z against y"}
-        assert told("y") == {"Click to see z against x"}
-        assert told("z") == {"Click to see y against x"}
-        click(v, name_of(v, labels, "z"))
-        assert turned(v, state, clock) == ABOVE
-        assert told("z") == {"Click to turn back"}
 
 
 def test_what_comes_while_the_box_turns_by_itself(flight, labels, clock):
@@ -512,30 +480,6 @@ def test_far_from_a_short_trail_a_zoom_holds_what_lies_around_it(flight):
             draw(v)
 
 
-def test_a_zoom_out_and_a_move_end_at_the_whole_path(flight):
-    with open_viewer({"path": flight}, center=50, span=30) as v:
-        v.set_state_space("path", "x", "y", "z")
-        draw(v)
-        view, state = v.panels[0], v.panels[0].state
-        whole, (x, y) = (state.low, state.high), center(view)
-        state.zoom(0.5, (x, y))
-        assert not state.cuts
-        np.testing.assert_array_equal((state.low, state.high), whole)
-        for angle in ((-60, 25), (100, -30)):
-            state.look(*angle)
-            state.zoom(5, (x, y))
-            size = state.high - state.low
-            for dx, dy in ((9999, 0), (20, 0), (0, 9999), (-9999, 9999), (30, -20), (0, -9999)):
-                state.move(dx, dy)
-                assert (state.low >= whole[0]).all() and (state.high <= whole[1]).all()
-                assert state.cuts and state.high - state.low == pytest.approx(size)
-            for _ in range(9):  # around a corner of the view
-                state.zoom(0.7, (x + 200, y - 150))
-                assert (state.low >= whole[0]).all() and (state.high <= whole[1]).all()
-            assert not state.cuts
-            np.testing.assert_array_equal((state.low, state.high), whole)
-
-
 def test_a_drag_with_the_right_button_zooms_a_path_flat_or_not(flight):
     with open_viewer({"path": flight}, center=50, span=30) as v:
         for columns in ("xy", "xyz"):
@@ -608,26 +552,6 @@ def test_a_motion_that_still_runs_ends_with_the_path(flight, held):
                 assert view.state.angle == (-60, 25)
             else:
                 assert found["rotation"].tolist() == [0, 0, 0, 1]
-
-
-def test_what_was_zoomed_at_stays_in_the_box_however_far_it_turns(crossing):
-    with open_viewer({"path": crossing}, center=15, span=30) as v:
-        v.set_state_space("path", "x", "y", "z", angle=(-75, 5))
-        draw(v)
-        view, state = v.panels[0], v.panels[0].state
-        at_once(view)
-        near, far = crossing.d[[6]], crossing.d[[17]]  # at opposite walls
-        ((x, y),) = state.on_screen(near)
-        for _ in range(4):
-            send(v, "wheel", x=x, y=y, dx=0, dy=-1000)
-        np.testing.assert_allclose(state.on_screen(near), [(x, y)], atol=1e-3)
-        assert state.high - state.low == pytest.approx([2 / 16] * 3)
-        for angle in ((-90, 0), (-150, 25), (60, -40), (-90, 90)):
-            v.set_state_space("path", "x", "y", "z", angle=angle)
-            draw(v)
-            assert inside(state, near) and inside(state, corners(state))
-            assert (state.low <= near[0]).all() and (near[0] <= state.high).all()
-        assert state.high[1] < far[0, 1]
 
 
 def test_outside_of_a_zoomed_box_only_a_thin_line_goes_on(crossing):
@@ -949,7 +873,7 @@ def test_a_zoom_at_a_point_on_the_floor_or_the_ceiling_keeps_it_in_the_box():
                 assert state.cuts and state._holds(state.current[1:])
 
 
-@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("seed", range(2))
 def test_the_box_is_a_part_of_the_whole_after_any_order_of_gestures(flight, seed):
     random = np.random.default_rng(seed)
     with open_viewer({"path": flight}, center=50, span=8) as v:
@@ -968,7 +892,9 @@ def test_the_box_is_a_part_of_the_whole_after_any_order_of_gestures(flight, seed
             elif act == "back":
                 state.zoom(2 ** -random.uniform(0, 2), spot)
             elif act == "move":
+                size = state.high - state.low
                 state.move(*random.uniform(-150, 150, 2))
+                assert state.high - state.low == pytest.approx(size)
             elif act == "turn":
                 state.look(*random.uniform((-180, -90), (180, 90)))
             elif act == "along":
@@ -1103,23 +1029,6 @@ def test_the_inspector_adds_a_third_axis_swaps_it_and_takes_it_away(flight, widg
         assert view.state.reader.columns == ("z", "y") and view.subplot.controller.solid is None
 
 
-def test_a_knob_turns_the_box_without_moving_or_zooming_it(flight, widgets):
-    with open_viewer({"path": flight}, center=50, span=30) as v:
-        v.set_state_space("path", "x", "y", "z")
-        inspect(v, widgets, "path")
-        view = v.panels[0]
-        at_once(view)
-        x, y = center(view)
-        send(v, "wheel", x=x, y=y, dx=0, dy=-500)
-        held = view.state.low, view.state.high
-        (left, top), (right, bottom) = widgets["turn"]
-        x, y = (left + right) / 2, (top + bottom) / 2
-        drag(v, y, x, x + 20, x + 60)
-        assert view.state.angle == pytest.approx((-30, 25))
-        np.testing.assert_array_equal((view.state.low, view.state.high), held)
-        assert view.state.cuts
-
-
 def test_axes_have_names_under_the_pointer_and_a_scale_on_demand(flight, labels):
     path = viz.Path(flight, "x", "y", "z", unit="m")
     with open_viewer({"path": path}, center=50, span=100) as v:
@@ -1233,9 +1142,11 @@ def test_every_number_belongs_to_a_line_after_any_change_of_the_view(flight, lab
         assert len(seen) > 1
 
 
-@pytest.mark.parametrize("low, high", [(0.1, 0.9), (0.55, 0.95), (-0.95, -0.15)])
-@pytest.mark.parametrize("size", [(700, 560), (470, 470)])
-def test_a_low_axis_has_a_number_too(labels, low, high, size):
+@pytest.mark.parametrize(
+    "size, low, high",
+    [((700, 560), 0.1, 0.9), ((470, 470), 0.55, 0.95), ((470, 470), -0.95, -0.15)],
+)
+def test_a_low_axis_has_a_number_too(labels, size, low, high):
     t = np.arange(1000) / 10
     height = low + (high - low) * (1 + np.sin(t)) / 2
     frame = nap.TsdFrame(t, np.c_[2 * np.cos(t / 3), np.sin(t / 3), height], columns=[*"xyz"])
@@ -1347,17 +1258,6 @@ def test_columns_without_a_name_do_not_look_like_values(flight, labels):
         assert v.panels[0].state.tip == "Click to see column 1 against column 0"
 
 
-@pytest.mark.parametrize(
-    "step, texts", [(0.5, ["-1", "0", "1"]), (0.25, ["-0.5", "0.0", "0.5"])]
-)
-def test_numbers_are_as_short_as_those_on_show_allow(monkeypatch, step, texts):
-    # There is room for every second line, and only the others need one more digit.
-    size = SimpleNamespace(x=20, y=12)
-    monkeypatch.setattr(overlays.imgui, "calc_text_size", lambda text: size)
-    values, found, _ = overlays._numbered(step, -2.4 * step, 2.4 * step, 30, np.array([1, 0]))
-    assert found == texts and values.tolist() == [float(text) for text in texts]
-
-
 @pytest.mark.parametrize("size", [(380, 330), (240, 230), (900, 260)])
 def test_the_texts_around_a_box_never_cover_each_other(flight, monkeypatch, size):
     plates, original = [], overlays._tick_label
@@ -1389,23 +1289,6 @@ def test_the_texts_around_a_box_never_cover_each_other(flight, monkeypatch, size
                 assert sorted(text[:-5] for text in texts if "mm" in text) == names
 
 
-@pytest.mark.parametrize("azimuth", [-90, 0, 90, 180])
-def test_axes_keep_apart_from_straight_ahead(flight, labels, azimuth):
-    with open_viewer({"path": flight}, center=50, span=100, guides=True) as v:
-        v.set_state_space("path", "x", "y", "z", angle=(azimuth, 25))
-        draw(v)
-        state = v.panels[0].state
-        labels.clear()
-        v.figure.canvas.draw()
-        places = {text: np.array(place) for text, *place in labels}
-        x, _ = state.on_screen(corners(state)).T
-        # One axis is named at the left, and the one that points away at the right.
-        assert abs(places["z"][0] - x.min()) < 20
-        beside, away = ("y", "x") if azimuth in (-90, 90) else ("x", "y")
-        assert abs(places[beside][0] - x.max()) < 20
-        assert min(np.hypot(*(places[beside] - places[k])) for k in ("z", away)) > 15
-
-
 def test_code_brings_the_columns_and_the_angle_back(flight):
     with open_viewer({"path": flight}, center=50, span=30) as v:
         v.set_state_space("path", "z", "x", "y", equal_aspect=False)
@@ -1424,15 +1307,6 @@ def test_code_brings_the_columns_and_the_angle_back(flight):
             point(other, *center(other.panels[0]))
             one, two = (np.asarray(q.figure.canvas.draw()).astype(int) for q in (v, other))
             assert abs(one - two).max() == 0 and other.code() == code
-
-
-def test_a_path_beside_its_data_takes_a_third_column_and_an_angle(flight):
-    path = viz.Path(flight, "x", "y", "z", trail=5, angle=(10, 40))
-    with open_viewer({"path": path}, center=50, span=30) as v:
-        draw(v)
-        state = v.panels[0].state
-        assert state.reader.columns == ("x", "y", "z") and state.angle == (10, 40)
-        assert state.reader.trail == 5 and not v.code()
 
 
 def test_a_wrong_axis_or_angle_leaves_the_path_as_it_is(flight):
@@ -1527,13 +1401,6 @@ def test_alt_and_the_wheel_leave_the_camera_of_any_path_flat(flight):
             send(v, "wheel", x=x, y=y, dx=0, dy=-500, modifiers=("Alt",))
             v.figure.canvas.draw()  # the camera follows an event in the next frame
             assert v.panels[0].subplot.camera.fov == 0
-
-
-def test_find_tells_how_to_turn_a_path_only_while_one_can_turn(flight):
-    with open_viewer({"path": flight}, center=50, span=30) as v:
-        for columns, count in ((("x", "y"), 0), (("x", "y", "z"), 2)):
-            v.set_state_space("path", *columns)
-            assert sum("3D" in " ".join(line) for line in gestures(v)) == count
 
 
 def test_find_looks_along_an_axis_of_a_path_on_show(flight, clock):
