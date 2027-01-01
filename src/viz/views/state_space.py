@@ -230,6 +230,9 @@ class StateSpace:
     def _shift(self, shift):
         self.subplot.controller.shift(shift)
 
+    def look_as_usual(self):
+        """A path in 3D turns back. A flat one has no angle."""
+
     def refit(self, around=None):
         """Fit once, waiting for the first finite pair if the window is empty.
 

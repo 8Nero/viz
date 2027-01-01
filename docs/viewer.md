@@ -160,7 +160,7 @@ Each input has a view with its name at the top left. The strong line through the
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
 | Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. Double-click it to fit the window to it, and drag either end to adjust it, from any time plot. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
 | Alt + scroll | Change the amplitude of traces, the range of image colors or the height of ticks. With Shift it is the width of lines or ticks. |
-| Double-click | Fit the window to a measured time, or to an interval in its own row. Elsewhere it fits the view: the range of traces or colors to what is in view, which then [holds](#scale-and-row-order), the height of ticks, or the zoom of a video or a path. A probe brings all contacts back. Limits and a gain that you set go as well. The time stays, as all plots share it. |
+| Double-click | Fit the window to a measured time, or to an interval in its own row. Elsewhere it fits the view: the range of traces or colors to what is in view, which then [holds](#scale-and-row-order), the height of ticks, or the zoom of a video or a path. A path in 3D also turns back to its usual angle. A probe brings all contacts back. Limits and a gain that you set go as well. The time stays, as all plots share it. |
 | Click a name | Open or close the [inspector](#the-inspector), which has every setting of that view. |
 | Click the name of an axis | Look along it in a [path in 3D](#a-path-in-3d). Click it again to turn back. |
 | Drag a name | [Move the view](#arrange-the-views), or put a trace on top of another view. |
@@ -238,7 +238,7 @@ Press **D** or click the arrow in the bar. Each input has a row with its own tim
 ![The session open below the plots, with one row for each of six inputs. The pointer reads an interval.](images/session.png)
 
 - **Highlight.** The bright row is that of the view that the keys act on.
-- **Point** at a row to read the nearest event or interval, the firing rate of a group or the sampling rate of a signal, beside the time below the rows. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. In an open row without one there, it lets go of what is selected in another input. A drag moves the cursor.
+- **Point** at a row to read how much the input holds, such as **12 units**, and the nearest event or interval, the firing rate of a group or the sampling rate of a signal, beside the time below the rows. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. In an open row without one there, it lets go of what is selected in another input. A drag moves the cursor.
 - **Zoom.** Hold Cmd or Ctrl and scroll over the rows or the bar to see a part of the session around the pointer, and scroll sideways to move along. The window of the plots stays as it is. A thin line at the upper edge tells which part of the session is on show. You can zoom in until single timestamps stand apart, also far into the window. When the window leaves that part, the timeline brings it back into the middle. A part shorter than two windows follows the cursor instead. It holds still while you drag or if you look elsewhere during playback. Double-click or press **R** for the whole session.
 - **Eye.** Hide a view or bring it back. A click on the name of a hidden one shows it, too.
 - **Drag a name** to give the view a [place](#arrange-the-views).
@@ -626,9 +626,9 @@ viewer.set_state_space("Path", "x", "y", "z", trail=3, angle=(-60, 25))
 
 ![A flight in a box, colored by its speed, with a gray shadow on the floor and the spikes of the selected unit on the path. The pointed sample has a line to the floor, and its x, y and z stand beside the name.](images/path-3d.png)
 
-- **Turn** the box with a drag. Click the name of an axis to look along it, and again to turn back. A fit keeps the angle.
+- **Turn** the box with a drag. Click the name of an axis to look along it, and again to turn back. A double-click or **R** brings back the usual angle with the whole path. **Fit to the data** keeps yours.
 - **Zoom and move.** The box is the frame of this path. Scroll for a closer look at the sample closest to the pointer, and Shift + drag to see what lies beside it. The box stays where it is, and its walls cut the rest. Outside, a thin gray line shows where the path goes on, and the current point is a small dot. Seen along an axis, a zoom keeps what lies in front and behind, as on a flat path. **Follow** moves what the box holds along with it. Scroll back to see the whole path again, or double-click.
-- **Angle** in the inspector turns it with two numbers. **Turn** is the azimuth and **Tilt** the elevation of the viewer in degrees, in the order of `angle`. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
+- **Angle.** In Python `angle` is the azimuth and the elevation of the viewer in degrees. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
 - **Depth.** The shadow of the path lies on the floor, right below it, and a line joins the current point to it. Where the path crosses itself, the part in front covers the other one. The current point and the spikes are never covered. There is no perspective, so a length along an axis looks the same anywhere in the box. From below there is no shadow.
 - **Box.** It holds what the last fit saw, and makes room for a path that leaves it. A side that a zoom has cut waits with this until you scroll back. Only the edges behind the path are drawn. Point at the view to see the names of its axes. [Guides](#guides) keep them on screen and add values and a grid.
 

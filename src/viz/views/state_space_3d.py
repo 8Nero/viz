@@ -196,6 +196,9 @@ class StateSpace3D(StateSpace):
         self._turn = None
         self._look(azimuth, elevation)
 
+    def look_as_usual(self):
+        self.look(*ANGLE)
+
     def _look(self, azimuth, elevation):
         self.angle = float((azimuth + 180) % 360 - 180), float(min(90, max(-90, elevation)))
         self._draw_box()

@@ -482,7 +482,7 @@ class Inspector(ImguiWindow):
         return counts
 
     def _path(self, view):
-        """The columns, the angle in 3D, how much of the path to draw and how to look at it."""
+        """The columns, how much of the path to draw and how to look at it."""
         w, viewer, reader = self.w, self.viewer, view.state.reader
         apply = partial(viewer.set_state_space, view.name, **view.state.options)
         names, columns = view.track.row_names, view.track.state_columns
@@ -502,12 +502,23 @@ class Inspector(ImguiWindow):
                 labels = dict(zip("xyz", (view.track.labels[k] for k in new)))
                 yield Item(names[i], partial(apply, **labels, **angle), i == held)
 
-        for axis, word in enumerate("XYZ"[: len(columns)]):
+        axes = "XYZ"[: len(columns)]
+        room = (self.right - self.left + 8) / len(axes)
+        # One line, unless any name that can be chosen would be cut there.
+        widest = max(text_width(text) for text in ("None", *(names[i] for i in columns)))
+        beside = widest <= room - 8 - 16 - 28
+        for axis, word in enumerate(axes):
             text = names[reader.indices[axis]] if axis < len(reader.indices) else "None"
-            items = partial(choices, axis)
-            self._drop(view, text, word, items, *self._row(word), hint="Search columns")
-        if len(reader.indices) == 3:
-            self._angle(view, apply)
+            if beside:
+                x, y, width = self.left + axis * room + 16, self.at, room - 8 - 16
+                with w.font(size=NAME):
+                    w.text(x - 16, y, word, self.ui.colors.hint)
+            else:
+                x, y, width = self._row(word)
+            self._drop(
+                view, text, word, partial(choices, axis), x, y, width, hint="Search columns"
+            )
+        self.at += LINE * beside
         x, y, width = self._row("Trail")
         trail = reader.trail
         shown = viewer.span if trail is None else trail
@@ -557,29 +568,6 @@ class Inspector(ImguiWindow):
         if self._switch("Follow", "follow", follows):
             apply(follow=not follows)
         imgui.set_item_tooltip("Keep the current point in view")
-
-    def _angle(self, view, apply):
-        """From where the box of a path in 3D is seen. A drag over the plot does the same."""
-        x, y, width = self._row("Angle")
-        now, half = view.state.angle, (width - 5) / 2
-        own = view.state.options["angle"] is not None
-        for k, name in enumerate(("Turn", "Tilt")):
-            changed, new = self.w.knob(
-                name,
-                name.lower(),
-                f"{round(now[k])}°",
-                now[k],
-                lambda held, pixels: held + pixels / 2,
-                x + k * (half + 5),
-                y,
-                half,
-                own=own,
-            )
-            if changed and new is None:
-                apply(angle=None)
-            elif changed:
-                turned = [*now[:k], new, *now[k + 1 :]]
-                apply(angle=(turned[0], _clip(turned[1], -90, 90)))
 
     def in_rows(self, view):
         """Whether these intervals have rows and names anywhere, and do not just shade data."""

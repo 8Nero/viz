@@ -10,7 +10,7 @@ from imgui_bundle import imgui
 
 from ..data.loader import describe_error
 from ..data.timestamps import Timestamps
-from ..style.scales import bounded, decimals, grouped, lasting, tick_step, visible_time
+from ..style.scales import bounded, counted, decimals, grouped, lasting, tick_step, visible_time
 from ..style.theme import mix, u32
 from ..style.widgets import FONT_SIZE, NAME, dragged, fit, text_width, typeset
 
@@ -234,12 +234,11 @@ class Timeline:
         rest = flags.no_move | flags.no_scrollbar | flags.no_scroll_with_mouse | flags.no_nav
         imgui.begin("##timeline", None, ui.window_flags | rest)
         imgui.pop_style_var()  # tooltips keep theirs
-        counts = {name: q.count for name, q in self.stamps.items() if q.count is not None}
-        self.counts = {name: grouped(count) for name, count in counts.items()}
-        widest = max(map(text_width, self.counts.values()), default=0)
-        self.left = 132 if size.x < 760 else 196
-        # Below the counts of the rows the bar has the speed and, with room, the window length.
+        # The bar has the speed and, with room, the window length below where a row counts.
         self._lengthy = size.x >= 560
+        counts = [grouped(q.count) for q in self.stamps.values() if q.count is not None]
+        widest = max(map(text_width, counts), default=0)
+        self.left = 132 if size.x < 760 else 196
         self.width = int(size.x - self.left - 62 - max(44 + 64 * self._lengthy, widest + 8))
         self._spot = None
         self._follow()
@@ -264,6 +263,15 @@ class Timeline:
             ui.editing.strip(self.top - ui.editing.room, size.x, self.left)
         if not imgui.is_mouse_down(0):
             self._grip = None  # only now, because the draw that lets go still needs it
+
+    def _count(self, view):
+        """How much an input has, with the word for it where there is room."""
+        count = self.stamps[view.name].count
+        if count is None:
+            return ""
+        noun = "frame" if view in self.viewer.cameras.values() else view.noun
+        text, room = counted(count, noun), self.right - 62 - self.left - self.width - 8
+        return text if text_width(text) <= room else grouped(count)
 
     def _rows(self):
         """The name, the count and the eye of each input. Yield where its times go."""
@@ -290,8 +298,8 @@ class Timeline:
                 if text_width(view.type_name) <= room:  # as a whole or not at all
                     w.text(self.left - 14, y, view.type_name, colors.hint, right=True)
             self._name(i, view, y, shown, here or chosen)
-            if timed:
-                w.text(self.right - 62, y, self.counts.get(name, ""), colors.hint, right=True)
+            if timed and here:
+                w.text(self.right - 62, y, self._count(view), colors.hint, right=True)
             tip = "Hide its view" if shown else "Show its view"
             if w.eye(shown, tip, f"shown{i}", self.right - 21, y):
                 (viewer.hide if shown else viewer.show)(name)

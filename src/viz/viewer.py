@@ -1605,6 +1605,7 @@ class Viewer:
         """Pause, clear the loop and restore the window and all views. The cursor stays.
 
         Traces and images take the range of the whole session, and videos and paths are fitted.
+        A path in 3D turns back to its usual angle.
         The timeline shows the whole session again.
 
         The window is the one that the figure opened with, or as long a one around a cursor
@@ -1896,6 +1897,8 @@ class Viewer:
             self._set_marks(view, height=1.0)
         if not view.fits:
             return
+        if view in self.spatial_panels:
+            view.state.look_as_usual()
         if session and view in self.panels and view.state is None:
             self._fits.discard(view)
             view.free()
