@@ -272,6 +272,64 @@ def test_a_probe_and_a_filter_count_together_in_either_order(sources, probe, wid
         assert list(frame.labels) == ["a", "c"] and link.targets == {"LFP", "Units"}
 
 
+def test_the_contacts_are_filtered_in_their_table_for_every_view(sources, probe, widgets):
+    with linked(sources, probe) as v:
+        (frame, units), contacts = v.panels, v.probe_views[0]
+        inspect(v, widgets, probe.name)
+        menu(v, widgets, "More about shank", "1")  # takes it out
+        strike(v, "Escape")
+        refresh(v, widgets)
+        assert v.selected_contacts(probe) == (10, 20, 30)
+        assert list(frame.labels) == ["b", "d", "e"] and list(units.labels) == [4, 8, 21]
+        v.filter_rows(probe.name, "y_um", low=10)
+        refresh(v, widgets)
+        assert v.selected_contacts(probe) == (20, 30)
+        hover(v, widgets["row1"])
+        menu(v, widgets, "eye1")  # a contact that both filters let through
+        assert v.selected_contacts(probe) == (30,) and len(contacts.filters.chosen) == 2
+        code = v.code()
+        v.filter_rows(probe.name)
+        assert v.selected_contacts(probe) == (10, 30, 40, 50, 60)  # without the hidden one
+        v.select_contacts(probe)
+        exec(code, {"viewer": v})
+        assert v.selected_contacts(probe) == (30,) and v.code() == code
+        refresh(v, widgets)
+        menu(v, widgets, "every")
+        assert len(v.selected_contacts(probe)) == 6 and not contacts.filters.chosen
+        with pytest.raises(ValueError, match="Choose from shank"):
+            v.filter_rows(probe.name, "LFP", labels=["a"])
+
+
+def test_pointing_at_a_contact_in_the_table_lights_its_rows(
+    sources, probe, widgets, monkeypatch
+):
+    with linked(sources, probe) as v:
+        frame, units = v.panels
+        inspect(v, widgets, probe.name)
+        in_frame, in_units = lit(monkeypatch, frame), lit(monkeypatch, units)
+        hover(v, widgets["row1"])
+        draw(v)
+        assert in_frame[-1] == ["d"] and in_units[-1] == [8, 21]
+        inspect(v, widgets, "Units")
+        in_frame.clear()
+        hover(v, widgets["row3"])
+        draw(v)
+        assert in_frame[-1] == ["c"]  # of the unit 35
+
+
+def test_contacts_picked_on_the_probe_replace_what_a_filter_left(sources, probe):
+    with linked(sources, probe) as v:
+        filters = v.probe_views[0].filters
+        v.filter_rows(probe.name, "y_um", low=10)
+        v.select_contacts(probe, [20, 50], step=2)
+        assert filters.chosen and v.selected_contacts(probe) == (20, 50)
+        v.filter_rows(probe.name)
+        assert v.selected_contacts(probe) == (20, 50) and v._probes[probe].step == 2
+        v.filter_rows(probe.name, "y_um", low=10)
+        v.select_contacts(probe, [10, 20])  # the first one is too deep for it
+        assert not filters.chosen and v.selected_contacts(probe) == (10, 20)
+
+
 def test_pending_event_subset_cannot_replace_new_selection(sources, probe):
     with linked(sources, probe) as v:
         draw(v)
@@ -531,7 +589,7 @@ def test_contacts_and_their_rows_find_each_other(sources, probe, widgets, monkey
         assert units.row_name(units.picked) == "21"
         v.set_columns("Units")
         inspect(v, widgets, probe.name)
-        assert "field Units" in widgets and "row0" not in widgets
+        assert "row1" in widgets
         assert contacts.fields["Units"].text(contacts.picked) == "8, 21"
         strike(v, "ArrowDown")
         assert contacts.row_name(contacts.picked) == "10"

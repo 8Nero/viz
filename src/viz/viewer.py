@@ -670,6 +670,7 @@ class Viewer:
             view.pointed, view.pointed_label = row, label
         for changed in {before, view} - {None}:
             self._recolor(changed)
+        self._wake()  # the contact of a row is drawn before the table knows the pointer
 
     @property
     def focused(self):
@@ -922,6 +923,10 @@ class Viewer:
 
     def _select_columns(self, panel, indices):
         """Take source positions, which tell duplicate labels apart."""
+        if panel in self.probe_views:
+            link, mask = panel.link, np.isin(np.arange(panel.count), list(indices))
+            self._select_probe(link, mask, link.step, link.targets, amend=True)
+            return
         changed = panel.set_rows(indices)
         if changed:
             self._detach_probe(panel)
@@ -936,13 +941,16 @@ class Viewer:
         that were hidden in another way stay hidden, such as those that a probe leaves out. To
         show one that a filter leaves out ends that filter.
 
-        Intervals are hidden in every plot, and steps and loops skip them.
+        Intervals are hidden in every plot, and steps and loops skip them. With the name of a
+        probe its contacts are kept by their shank or their position, as by `select_contacts`.
         """
-        view = self._panel(name, "trace", "events", "intervals")
-        if not view.has_rows and view.track.kind != "intervals":
-            raise ValueError(f"{view.name} has no columns, units or intervals to filter")
+        owner = view = self._view(name)
+        if view not in self.probe_views:
+            owner = self._panel(name, "trace", "events", "intervals").track
+            if not view.has_rows and not view.bands:
+                raise ValueError(f"{view.name} has no columns, units or intervals to filter")
         if field is not None:
-            kept = wanted(view.track.field(field), low, high, labels)
+            kept = wanted(owner.field(field), low, high, labels)
         elif any(value is not None for value in (low, high, labels)):
             raise ValueError("Name the field of these values")
         else:
@@ -951,7 +959,12 @@ class Viewer:
 
     def _filter(self, view, field, kept):
         """Set the filter of one field, or let go of it or of all."""
-        if view.track.kind != "intervals":
+        if view in self.probe_views:
+            link, mask = view.link, np.zeros(view.count, bool)
+            mask[list(view.filters.choose(field, kept, sorted(view.column_set)))] = True
+            self._follow_probe(link, mask, link.step, link.targets)
+            return
+        if not view.bands:
             self._present(refresh=view.filter_rows(field, kept))
             return
         before = view.filters.chosen
@@ -1025,7 +1038,21 @@ class Viewer:
         self.views[self._linked(probe).probe.name].orientation = orientation
         self._relayout()
 
-    def _select_probe(self, link, selected, step, targets):
+    def _select_probe(self, link, selected, step, targets, amend=False):
+        """Keep these contacts. A filter of the probe that one of them fails is over.
+
+        When the other filters go, they bring back what they hid if this only changes some
+        contacts, to `amend` the choice. Otherwise these are all that there were.
+        """
+        filters, before = self.views[link.probe.name].filters, link.selected
+        if not np.array_equal(selected, before):
+            new = tuple(np.flatnonzero(selected).tolist())
+            filters.settle(new, tuple(np.flatnonzero(before).tolist()))
+            if not amend:
+                filters.among(new)
+        self._follow_probe(link, selected, step, targets)
+
+    def _follow_probe(self, link, selected, step, targets):
         link.select(selected, step, targets)
         for name in targets:
             view = self.views[name]

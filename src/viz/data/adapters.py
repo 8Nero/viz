@@ -818,6 +818,11 @@ class Track:
         """Whether each row holds shares of one."""
         return self.shares_issue is None
 
+    @property
+    def count(self):
+        """How many columns, units or intervals the fields tell about."""
+        return len(self.source if self.kind == "intervals" else self.labels)
+
     def field(self, name):
         if not isinstance(name, str) or name not in self.fields:
             raise ValueError(f"Unknown metadata field {name!r} for {self.name}")

@@ -156,7 +156,7 @@ def look(viewer):
             lines.extend(_intervals(viewer, panel))
     # The rows first, because a layout checks what fits on them.
     for link in viewer._probes.values():
-        lines.extend(_contacts(link))
+        lines.extend(_contacts(viewer.views[link.probe.name]))
     for panel in viewer.panels:
         if panel.track.kind != "intervals":
             lines.extend(_rows(viewer, panel))
@@ -247,16 +247,19 @@ def _intervals(viewer, panel):
         yield _call("shade", name, panel.shades)
 
 
-def _contacts(link):
-    options = {}
+def _contacts(view):
+    link, options = view.link, {}
     if link.step != 1:
         options["step"] = link.step
     if link.targets != set(link.contacts):
         options["targets"] = sorted(link.targets)
     ids = link.probe.contact_ids
-    kept = [] if link.selected.all() else [[ids[i] for i in np.flatnonzero(link.selected)]]
+    rows = view.filters.rows(np.flatnonzero(link.selected).tolist())
+    kept = [] if len(rows) == len(ids) else [[ids[i] for i in sorted(rows)]]
     if kept or options:
         yield _call("select_contacts", link.probe.name, *kept, **options)
+    for field, chosen in view.filters.chosen.items():
+        yield _filter(view, field, chosen)
 
 
 def _rows(viewer, panel):
@@ -310,7 +313,7 @@ def _columns(panel):
 
 def _filter(panel, name, kept):
     if isinstance(kept, frozenset):
-        field = panel.track.field(name)
+        field = panel.fields[name]
         missing = len(field.labels)
         labels = [None if k == missing else _named(field, k) for k in sorted(kept)]
         return _call("filter_rows", panel.name, name, labels=labels)

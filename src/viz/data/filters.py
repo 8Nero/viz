@@ -59,9 +59,9 @@ class Filters:
     by a probe are not among them, so that they stay hidden when a filter goes.
     """
 
-    def __init__(self, track):
+    def __init__(self, owner):
         self.chosen = {}  # by the name of the field
-        self._track = track
+        self._owner = owner  # a track or a probe, which has the fields
         self._rows = None
 
     def rows(self, shown):
@@ -96,7 +96,7 @@ class Filters:
         self.chosen = {
             name: kept
             for name, kept in self.chosen.items()
-            if new and passes(self._track.field(name), kept)[list(new)].all()
+            if new and passes(self._owner.field(name), kept)[list(new)].all()
         }
         found, now = self.passing(), set(new)
         rows = tuple(i for i in self._rows if i in now or not found[i])
@@ -106,17 +106,15 @@ class Filters:
 
     def passing(self, but=None):
         """Which source positions pass all filters, or all but that of one field."""
-        track = self._track
-        count = len(track.support if track.kind == "intervals" else track.labels)
-        found = np.ones(count, bool)
+        found = np.ones(self._owner.count, bool)
         for name, kept in self.chosen.items():
             if name != but:
-                found &= passes(track.field(name), kept)
+                found &= passes(self._owner.field(name), kept)
         return found
 
     def labels(self, name):
         """Which labels of a field its filter leaves, one value per code."""
-        field, kept = self._track.field(name), self.chosen.get(name)
+        field, kept = self._owner.field(name), self.chosen.get(name)
         codes, names = field.groups
         shown = np.ones(len(names), bool)
         if isinstance(kept, frozenset):

@@ -59,10 +59,10 @@ class Facts:
     def draw(self, view, x, y, width, bottom):
         """Fill the rest of the inspector and return where the content ends."""
         self._area = None
-        if view in self.viewer.probe_views:
-            rows = view.picked is not None
-        elif view in self.viewer.panels:
+        if view in self.viewer.panels:
             rows = view.state is None and (view.has_rows or view.track.kind != "trace")
+        elif view in self.viewer.probe_views:
+            rows = True
         else:
             rows = view.points is not None
         if not rows:
@@ -74,9 +74,6 @@ class Facts:
             for name in view.live_fields
             if name not in view.fields
         }
-        if not view.tabled:
-            y = self._title(y - 8, view.picked, chooser=True) + 9
-            return self._fields(y, view.shown_fields)
         self.ui.widgets.line(x + 1, y - 8, width - 1)
         # What is missing of a picked row comes below the table, so that the row stays under the
         # pointer.
@@ -141,36 +138,22 @@ class Facts:
         """Whether each row has a color of its own in the plot."""
         return self.view.has_rows and not self.view.heatmap
 
-    def _title(self, y, i, chooser=False):
-        """The name of a row or of all, and the way to choose the fields.
-
-        A table has both above it already.
-        """
+    def _title(self, y, i):
+        """The name of a row above the fields that the table has no room for."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
-        known, shown = self._known(), view.shown_fields
         w.line(self.x + 1, y, self.width - 1)
         y += 20
         indent = 0
-        if i is not None and self._tinted():
+        if self._tinted():
             indent = 18
             self._swatch(i, y, self._place(i))
-        if i is None:
-            title = f"All {view.noun}s"
-        else:
-            title = view.row_name(i)
-            if title.lstrip("-").replace(".", "", 1).isdigit():  # a number needs its word
-                title = f"{view.noun.capitalize()} {title}"
-        right = self.right
-        if chooser and len(known) > 2:
-            label = f"{len(known)} fields"
-            if len(shown) < len(known):
-                label = f"{len(shown)} of {len(known)}"
-            right = self._chooser(label, y)
-        ink = colors.hint if i is None else colors.bright
+        title = view.row_name(i)
+        if title.lstrip("-").replace(".", "", 1).isdigit():  # a number needs its word
+            title = f"{view.noun.capitalize()} {title}"
         with w.font(bold=True, size=NAME):
-            title = fit(title, right - self.left - indent - 8)
+            title = fit(title, self.right - self.left - indent - 8)
             if title:
-                w.text(self.left + indent, y, title, ink)
+                w.text(self.left + indent, y, title, colors.bright)
         return y + 14
 
     def _chooses(self):
@@ -180,11 +163,11 @@ class Facts:
     def _tooled(self):
         """Whether there is anything to do with the table as a whole."""
         view = self.view
-        return view.count > 1 or self._chooses() or view.shown_count < view.count
+        return view.count > 1 or self._chooses() or view.kept_count < view.count
 
     def _hides(self):
         """Whether the rows of this view can be hidden one by one."""
-        return self.view.has_rows and self.view in self.viewer.panels
+        return self.view.has_rows and self.view.filters is not None
 
     def _fields(self, y, names):
         """These values of the selected row, one below the other."""
@@ -192,22 +175,6 @@ class Facts:
             self._field(name, y, self.view.picked)
             y += LINE
         return y + 2
-
-    def _chooser(self, label, y):
-        """The number of fields on show. A click lists all of them."""
-        w, colors, view = self.ui.widgets, self.ui.colors, self.view
-        width = text_width(label) + 28
-        left = self.right - width + 6
-        clicked, hot = w.target(label, "fields", left, y, width, 22)
-        hot = hot or self.ui.pickers.opened("fields", view.name)
-        imgui.set_item_tooltip("Choose what to show")
-        if hot:
-            w.rect(left, y - 11, width, 22, colors.hover)
-        w.text(self.right - 15, y, label, colors.bright if hot else colors.hint, right=True)
-        w.arrow(self.right - 5, y, hot)
-        if clicked:
-            self._choose(y)
-        return left
 
     def _choose(self, y):
         """List all fields below this line."""
@@ -254,7 +221,7 @@ class Facts:
         left, right = self.left, self.right
         field = None if name in self.live else view.fields[name]
         array = None if field is None else field.array(i)
-        sorts = view.tabled and field is not None and field.plain and view.count > 1
+        sorts = field is not None and field.plain and view.count > 1
         width = right - left + 12
         clicked, hot = w.target(name, f"field {name}", left - 6, y, width, LINE)
         if clicked and sorts:
@@ -336,8 +303,8 @@ class Facts:
             return np.concatenate((view.order, hidden)).astype(np.intp)
         by, down = self._sorting()
         shown = None  # the columns in the plot or a mask of its intervals. None for all
-        if view in self.viewer.panels:
-            shown = view.columns if view.has_rows else view.track.visible
+        if view.filters is not None:
+            shown = view.track.visible if view.bands else view.columns
         key = by, down
         last_key, last_shown, order = self._orders.get(view.name, (None, None, None))
         if last_key != key or last_shown is not shown:
@@ -407,7 +374,7 @@ class Facts:
         w, view, x = self.ui.widgets, self.view, self.right - 7
         w.rect(self.left - 6, y - 12, self.width - 18, 24, self.ui.colors.surface)
         w.glyph(self.left + 5, y, icons.ICON_FA_MAGNIFYING_GLASS, self.ui.colors.hint, 10)
-        hidden = view.shown_count < view.count
+        hidden = view.kept_count < view.count
         eye = hidden or self._hides() and view.count > 1
         plus = x - 22 * eye
         if self._chooses():
@@ -608,7 +575,7 @@ class Facts:
     def _squares(self):
         """The color of every row, or None if they say nothing."""
         view = self.view
-        if self._tinted() or view.track.kind == "intervals" and view.paint.by != ONE:
+        if self._tinted() or view.bands and view.paint.by != ONE:
             return view.paint.table
         return None
 
@@ -617,11 +584,11 @@ class Facts:
         return name in self.view.fields and not self.view.fields[name].numeric
 
     def _filters(self):
-        return self.view.filters.chosen if self.view in self.viewer.panels else {}
+        return self.view.filters.chosen if self.view.filters else {}
 
     def _arrows(self, name):
         """The room for the arrow in the head of a column, if that has more to offer."""
-        listed = self.view in self.viewer.panels and Head.offered(self.view, name)
+        listed = self.view.filters is not None and Head.offered(self.view, name)
         return ARROW * listed
 
     def _offer(self, name, k, x, y):
@@ -652,7 +619,7 @@ class Facts:
         """The name of a column, what it does to the rows and the arrow for more."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
         (by, down), arrow = self._sorting(), self._arrows(name)
-        sorts = view in self.viewer.panels
+        sorts = view.filters is not None
         sorts &= name is None or name in view.fields and view.fields[name].plain
         sorted_by = sorts and by == name and (name is not None or down)
         right = name is not None and not self._leans_left(name)
@@ -687,7 +654,7 @@ class Facts:
         """One row. A click selects it, and goes to the time of an interval or event."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
         x, width = self.x + 6, self.width - 6
-        shown, picked = view.shows(i), view.picked == i
+        shown, picked = view.keeps(i), view.picked == i
         left, right = columns[0][1], self.right
         over = w.points_at(y, ROW)
         if over:
@@ -769,14 +736,14 @@ class Facts:
         else:
             viewer._select(view, i)
             source = view.track.source
-            times = source.start if view.track.kind == "intervals" else source.t
+            times = source.start if view.bands else source.t
             viewer.jump(float(times[i]))
         # Fields that appear with the first selection can cover its row, so let the table scroll.
         self._seen[view.name] = None if first else view.picked
 
     def _show_all(self):
         viewer, view = self.viewer, self.view
-        if view.track.kind == "intervals":
+        if view.bands:
             viewer._filter(view, None, None)
         else:
             viewer._select_columns(view, tuple(range(view.count)))
@@ -797,7 +764,7 @@ class Facts:
             self._keep([k for k in now if k not in some])
         else:
             rows = dict.fromkeys([*self._kept[2], *now, *some])
-            self._keep([k for k in rows if k in some or view.shows(k)])
+            self._keep([k for k in rows if k in some or view.keeps(k)])
 
     def _up_to(self, i):
         """This row, and with Shift also those in the table since the last eye clicked."""

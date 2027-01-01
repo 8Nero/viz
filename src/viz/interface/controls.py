@@ -549,17 +549,17 @@ class Controls(ImguiWindow):
 
     def keep_shank(self, probe, shank, more=False):
         """Show one shank, or all if it was alone. With `more` it only joins or leaves."""
-        self._keep(probe, probe.link.keep(shank, more))
+        self._keep(probe, probe.link.keep(shank, more), amend=more)
 
     def keep_all(self, probe):
         """Bring all contacts of a probe view back."""
         self._keep(probe, np.ones_like(probe.link.selected))
 
-    def _keep(self, probe, kept):
+    def _keep(self, probe, kept, amend=False):
         """Show these contacts wherever the rows follow the probe. None of them means all."""
         link = probe.link
         kept = kept if kept.any() else ~kept
-        self.viewer._select_probe(link, kept, link.step, link.targets)
+        self.viewer._select_probe(link, kept, link.step, link.targets, amend)
 
     def copy_look(self):
         """Copy whatever differs from what viz.show(session) does by itself."""
@@ -802,17 +802,23 @@ class Controls(ImguiWindow):
         imgui.pop_font()
 
     def _link_rows(self):
-        """Light the contact of the row under the pointer, and the other rows on it."""
-        if self._item is None:
+        """Light the contact of the row under the pointer, and the other rows on it.
+
+        The pointer can rest on it in a plot or in the table of the inspector.
+        """
+        view, row = self.hovered, self._item
+        if row is None:
+            view, row, _ = self.viewer._pointed
+        if row is None:
             return
         for probe in self.viewer.probe_views:
-            site = probe.link.site(self.hovered.name, self._item)
+            site = probe.link.site(view.name, row)
             if site is None or not probe.visible:
                 continue
             probe.ring(site)
             for panel in self.viewer.time_panels:
                 sites = probe.link.contacts.get(panel.name)
-                if sites is not None and panel is not self.hovered and panel.primary.enabled:
+                if sites is not None and panel is not view and panel.primary.enabled:
                     # The selected one stands out already.
                     others = panel.order != panel.picked
                     panel.highlight_rows(others & (sites[panel.order] == site))

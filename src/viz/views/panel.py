@@ -189,6 +189,10 @@ class Panel(View):
         return {name: field for name, field in self.track.fields.items() if field.plain}
 
     @property
+    def bands(self):
+        return self.track.kind == "intervals"
+
+    @property
     def filters(self):
         """What the values of the fields leave on show."""
         return self.track.filters

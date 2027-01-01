@@ -92,11 +92,11 @@ class Head:
         field = view.fields.get(name)
         if field is None:
             return False
-        if view.track.kind == "intervals":
+        if view.bands:
             groups = view.track.groups
             if field.labeling or groups and groups.name == name:
                 return True  # even one that tells nothing apart can be written on them
-        elif not view.has_rows:
+        elif not view.has_rows or view.track is None and name not in view.color_fields:
             return False
         if view.count < 2:
             return False
@@ -178,13 +178,13 @@ class Head:
             rule = replace(view.chosen, by=None if new == usual else new)
             change = partial(self.viewer._set_rule, view, rule)
             switches.append(("Color by it", "color by", by == name, change))
-        if view.track.is_group and self.field.measured:
+        if view.track is not None and view.track.is_group and self.field.measured:
             sorts = view.sort_field == name
             on = sorts and view.axis is not None
             down = view.descending if sorts else None
             change = partial(view.sort_by, name, down, not on)
             switches.append(("Place rows on its scale", "on scale", on, change))
-        if view.track.kind == "intervals":
+        if view.bands:
             switches += self._labelings()
         return switches
 
