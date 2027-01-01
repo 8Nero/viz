@@ -73,6 +73,7 @@ CHANGES = {
     "select_interval": lambda v: v.select_interval("epochs", "epochs"),
     "set_traces": lambda v: v.set_traces("states"),
     "set_columns": lambda v: v.set_columns("lfp", [0, 1]),
+    "filter_rows": lambda v: v.filter_rows("units", "depth", low=20),
     "select_contacts": lambda v: v.select_contacts("probe", [0, 1]),
     "set_probe": lambda v: v.set_probe("probe", "lfp"),
     "set_orientation": lambda v: v.set_orientation("probe", "upright"),

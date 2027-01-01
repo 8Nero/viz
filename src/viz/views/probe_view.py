@@ -8,6 +8,7 @@ import numpy as np
 from imgui_bundle import imgui
 
 from ..data.fields import Field
+from ..data.filters import Filters
 from ..style.coloring import ROWS, Paint, check_paint
 from ..style.scales import tick_step
 from ..style.theme import pack, rgba, u32, veil
@@ -45,7 +46,6 @@ class ProbeView(View):
     orientations = "auto", "upright", "sideways"
     noun = "contact"
     has_rows = True
-    tabled = False  # they are all in the picture
     sizes = ()
 
     def __init__(self, subplot, link, panels, colors):
@@ -54,6 +54,8 @@ class ProbeView(View):
         self.orientation = "auto"
         self.chosen_input = None  # the name of the one to show, None leaves it to viz
         self.trial = None  # which contacts a box that is still being drawn would keep
+        self.filters = Filters(self)  # which choose the contacts for all views that follow
+        self._kept = None, None, None  # the kept contacts: as a mask, as positions and as a set
         self._last = None  # the places of the last draw and the rectangle that they are for
         self._measure()
         probe, (x, y) = link.probe, link.xy.T
@@ -133,6 +135,40 @@ class ProbeView(View):
     def row_name(self, i):
         return str(self.link.probe.contact_ids[i])
 
+    def field(self, name):
+        """A field of the contacts themselves. The rows on them have filters of their own."""
+        if name not in self.color_fields:
+            raise ValueError(
+                f"The contacts of {self.name} have no field {name!r}. Choose from "
+                f"{', '.join(self.color_fields)}"
+            )
+        return self.color_fields[name]
+
+    def _keeping(self):
+        mask = self.link.selected
+        if self._kept[0] is not mask:
+            rows = tuple(np.flatnonzero(mask).tolist())
+            self._kept = mask, rows, frozenset(rows)
+        return self._kept
+
+    @property
+    def columns(self):
+        """The kept contacts, or None for all of them."""
+        _, rows, _ = self._keeping()
+        return None if len(rows) == self.count else rows
+
+    @property
+    def column_set(self):
+        return self._keeping()[2]
+
+    def keeps(self, i):
+        """A kept contact can still have no row on show, which only its strength tells."""
+        return i in self.column_set
+
+    @property
+    def kept_count(self):
+        return len(self.column_set)
+
     def shows(self, i):
         return bool(self.lit_by()[i])
 
@@ -154,7 +190,8 @@ class ProbeView(View):
         return order[self.lit_by()[order]]
 
     def _usual_fields(self):
-        return [*self.color_fields, *(k for k in self.fields if k not in self.color_fields)]
+        """The depth and the rows tell more about a contact than where it is across."""
+        return ["shank", DEPTH, *self.inputs, "x_um"]
 
     def readers(self):
         return {}
@@ -189,17 +226,26 @@ class ProbeView(View):
     def lit_by(self, selected=None):
         """The contacts to draw bright, now or after a box that would keep `selected`.
 
-        They are those with rows on show in the input that the probe shows. A kept contact without any row is
-        bright too, or nobody could see what a box keeps.
+        They are those with rows on show in the input that the probe shows. A kept contact
+        without any row is bright too, or nobody could see what a box keeps.
         """
         link = self.link
         selected = link.selected if selected is None else selected
         view = self.shown
-        if view is None or view.name in link.targets:
-            return link.sample(selected) if view and view.name in link.frames else selected
+        if view is None:
+            return selected
         sites, lit = link.contacts[view.name], selected.copy()
+        if view.name not in link.targets:
+            lit[sites] = False
+            lit[sites[self._on_show(view)]] = True
+            return lit
+        kept = link.sample(selected) if view.name in link.frames else selected
+        if not view.filters.chosen:
+            return kept
+        lit = kept.copy()
         lit[sites] = False
-        lit[sites[self._on_show(view)]] = True
+        passing = sites[view.filters.passing()]
+        lit[passing] = kept[passing]
         return lit
 
     @property
@@ -344,7 +390,9 @@ class ProbeView(View):
             size, middles = (wide, tall), (left + across, top + down)
             shanks, highest, lowest = left + shanks, top + before, top + lowest
         ends, free = (highest, lowest), pitch - 2 * half
-        return Places(*middles, *size, shanks, half, named, *ends, scale, lies, not beside, free)
+        return Places(
+            *middles, *size, shanks, half, named, *ends, scale, lies, not beside, free
+        )
 
     def hover_at(self, x, y):
         """The contact at a place on the canvas, or the nearest one beside its edge."""

@@ -303,15 +303,21 @@ def test_every_look_keeps_its_own_settings(widgets):
             return *kept, scale.independent, scale.locked, scale.gain, ranges, panel.marks
 
         chosen = {}
-        menu(v, widgets, "depth", "depth", "Per row", "lock", "Dots")
-        type_in(v, widgets, "gain", "2")
+        menu(v, widgets, "depth", "depth", "Each row", "style", "Dots")
+        v.set_scale("lfp", "independent", locked=True)
+        refresh(v, widgets)
         type_in(v, widgets, "width", "3")
+        strike(v, "Escape")
+        refresh(v, widgets)
+        type_in(v, widgets, "gain", "2")
         v.set_color("lfp", by="depth", cmap="magma", limits=(1, 4))
         chosen["Traces"] = settings()
         menu(v, widgets, "Image", "RMS")
         v.set_color("lfp", cmap="cividis", limits=(0, 2))
         chosen["Image"] = settings()
-        menu(v, widgets, "Path", "X", "c", "equal")
+        menu(v, widgets, "Path", "X", "c", "style", "equal")
+        strike(v, "Escape")
+        refresh(v, widgets)
         type_in(v, widgets, "trail", "3")
         v.set_color("lfp", by="time", cmap="plasma")
         chosen["Path"] = settings()
@@ -365,7 +371,25 @@ def test_a_long_number_is_typed_with_all_of_its_digits(widgets):
         assert value_range(v.views["clock"]) == (12_345_678, 12_345_702)
 
 
-def test_rows_share_one_range_that_a_lock_or_a_number_holds(widgets):
+def test_an_empty_number_and_a_double_click_are_automatic(widgets):
+    with inspected(widgets, {"speed": wave()}, "speed") as v:
+        panel = v.views["speed"]
+        for free in "empty", "double":
+            type_in(v, widgets, "range1", "20")
+            assert panel.scale.locked
+            if free == "empty":
+                start_typing(v, widgets, "range1", "")
+                strike(v, "Backspace")
+                strike(v, "Enter")
+            else:  # the first of the two opens the field, which the second one meets
+                twice(v, widgets, "range1")
+            refresh(v, widgets)
+            assert (
+                not panel.scale.locked and "range1" in widgets and not v.controls.widgets.typing
+            )
+
+
+def test_rows_share_one_range_that_a_number_holds(widgets):
     with inspected(widgets, {"lfp": frame(range(400))}, "lfp") as v, nothing_read(v):
         scale = v.views["lfp"].scale
         fitted = scale.spacing
@@ -397,14 +421,14 @@ def test_a_number_holds_the_range_of_rows_far_from_zero_around_each_of_them(widg
         assert view.scale.spacing == fitted and not view.scale.locked
 
 
-def test_gain_lock_and_fit_follow_the_scale_in_use(widgets):
+def test_gain_and_fit_follow_the_scale_in_use(widgets):
     data = nap.TsdFrame(t=[0, 1, 2], d=[[1, 100], [2, 102], [3, 101]])
     with inspected(widgets, {"place": data}, "place", center=1, span=2) as v:
         panel = v.views["place"]
         loaded = panel.primary.data
         with nothing_read(v):
             assert "range" in widgets and "gain" not in widgets
-            menu(v, widgets, "Per row")
+            menu(v, widgets, "Each row")
             assert "gain" in widgets and "range" not in widgets
             pull(v, widgets, "gain", 80)
             assert panel.scale.gain == pytest.approx(np.e)
@@ -413,35 +437,38 @@ def test_gain_lock_and_fit_follow_the_scale_in_use(widgets):
             type_in(v, widgets, "gain", "2")
             for text in ("0", "-1", "nan"):
                 type_in(v, widgets, "gain", text)
-            menu(v, widgets, "lock")
+            v.set_scale("place", "independent", locked=True)
+            refresh(v, widgets)
             assert panel.scale.locked and panel.scale.gain == 2
             # Each row fills half of its height with 2 or with 102 - 100.
             drawn = line(panel.primary)[:, 1].reshape(2, -1)[:, :3]
             assert np.ptp(drawn, axis=1) == pytest.approx(2 / 1.1, rel=1e-5)
-            menu(v, widgets, "lock")
+            twice(v, widgets, "gain")
             assert not panel.scale.locked and panel.scale.gain == 1
             assert panel.scale.independent
             v.set_scale("place", "independent", locked=True)
             panel.set_gain(3)
             corner_menu(v, widgets, panel, "Fit to the data")
-            assert not panel.scale.locked and panel.scale.gain == 1
+            assert panel.scale.locked and panel.scale.gain == 1
             assert panel.scale.independent and panel.primary.data is loaded
             menu(v, widgets, "Shared")
             assert not panel.scale.independent and "range" in widgets
 
 
-def test_a_lock_keeps_the_range_until_it_follows_the_data_again(widgets):
+def test_a_double_click_frees_a_range_that_was_fitted_to_a_window(widgets):
     data = nap.Tsd(TIMES, np.where(TIMES < 10, 1, 100) * np.sign(np.sin(3 * TIMES)))
     with inspected(widgets, {"speed": data}, "speed", center=4, span=4) as v:
         panel = v.views["speed"]
+        usual = value_range(panel)
+        assert usual == pytest.approx((-110, 110))
+        v.refit("speed")
         small = value_range(panel)
-        assert small == pytest.approx((-1.1, 1.1))
-        menu(v, widgets, "lock")
+        assert small == pytest.approx((-1.1, 1.1)) and panel.scale.locked
         v.seek(15)
         refresh(v, widgets)
         assert value_range(panel) == small
-        menu(v, widgets, "lock")
-        assert value_range(panel) == pytest.approx((-110, 110)) and not panel.scale.locked
+        twice(v, widgets, "spread")
+        assert value_range(panel) == usual and not panel.scale.locked
 
 
 def test_a_single_trace_offers_only_what_it_can_use(widgets):
@@ -449,8 +476,8 @@ def test_a_single_trace_offers_only_what_it_can_use(widgets):
     objects = {"voltage": trace, "rate": trace, "trials": nap.IntervalSet(0.2, 0.8)}
     units = {"voltage": "V", "rate": "Hz"}
     with inspected(widgets, objects, "voltage", center=1, span=2, units=units) as v:
-        assert {"range0", "range1", "lock", "shape0", "add"} <= widgets.keys()
-        assert not {"Shared", "Per row", "gain", "range", "Traces"} & widgets.keys()
+        assert {"range0", "range1", "spread", "style", "add"} <= widgets.keys()
+        assert not {"Shared", "Each row", "gain", "range", "Traces"} & widgets.keys()
         menu(v, widgets, "add")
         assert "trials" in widgets and "rate" not in widgets  # which has another unit
 
@@ -467,7 +494,9 @@ def test_units_sort_turn_around_and_lie_on_a_scale(widgets):
         assert heights(panel) == [1, 3, 0, 2]  # the one without a depth stays last
         menu(v, widgets, "depth")
         assert heights(panel) == [1, 3, 2, 0]
-        menu(v, widgets, "On a scale")
+        menu(v, widgets, "More about depth", "on scale")
+        strike(v, "Escape")
+        refresh(v, widgets)
         first, missing, second, third = heights(panel)
         assert third < first < second < missing
         assert (second - first) / (first - third) == pytest.approx(
@@ -478,13 +507,16 @@ def test_units_sort_turn_around_and_lie_on_a_scale(widgets):
         turned = heights(panel)
         assert turned[2] < turned[0] < turned[3] < turned[1] == missing
         assert panel.order.tolist() == [2, 0, 3, 1]
-        menu(v, widgets, "In order", "depth")
+        menu(v, widgets, "More about depth", "on scale")
+        strike(v, "Escape")
+        menu(v, widgets, "depth")
         assert heights(panel) == [1, 3, 2, 0]
         menu(v, widgets, "depth")
         assert heights(panel) == [0, 1, 2, 3]
-        # In their given order or by a text they have no scale, so the first number sorts them.
-        for by in ([], ["region"]):
-            menu(v, widgets, *by, "On a scale")
+        for by in ([], ["region"]):  # the scale brings its own order
+            menu(v, widgets, *by, "More about depth", "on scale")
+            strike(v, "Escape")
+            refresh(v, widgets)
             assert panel.sort_field == "depth"
             assert heights(panel) == [first, missing, second, third]
             v.sort_by("units", None)
@@ -518,6 +550,7 @@ def test_sizes_reach_what_is_drawn_until_a_double_click_makes_them_automatic(wid
         with nothing_read(v):
             for (name, role), size in drawn.items():
                 inspect(v, widgets, name)
+                menu(v, widgets, "style")
                 usual = size()
                 pull(v, widgets, role, -70)
                 factor = 0.5 if role == "opacity" else np.exp(-70 / 80)
@@ -527,10 +560,12 @@ def test_sizes_reach_what_is_drawn_until_a_double_click_makes_them_automatic(wid
                     assert size() == pytest.approx(0.75 * usual, rel=0.02)
                 twice(v, widgets, role)
                 assert size() == usual
+                strike(v, "Escape")
 
 
 def test_a_drag_goes_on_from_a_size_that_only_typing_reaches(widgets):
     with inspected(widgets, {"speed": wave()}, "speed") as v:
+        menu(v, widgets, "style")
         for role, typed, out in ("width", 7, 9), ("width", 0.1, -9), ("opacity", 0.05, -9):
             type_in(v, widgets, role, str(typed))
             pull(v, widgets, role, out)
@@ -545,7 +580,8 @@ def test_a_drag_goes_on_from_a_size_that_only_typing_reaches(widgets):
 @pytest.mark.parametrize("way", ["the name of another plot", "inspect", "hide"])
 def test_the_keys_come_back_when_the_control_of_a_half_typed_number_goes(widgets, way):
     with inspected(widgets, {"speed": wave(), "units": raster()}, "speed") as v:
-        start_typing(v, widgets, "width", "7")
+        fitted = value_range(v.views["speed"])
+        start_typing(v, widgets, "range1", "7")
         now = v.center
         strike(v, "ArrowRight")
         assert v.center == now  # the number has the keys
@@ -560,7 +596,7 @@ def test_the_keys_come_back_when_the_control_of_a_half_typed_number_goes(widgets
         strike(v, "ArrowRight")
         assert v.center > now
         inspect(v, widgets, "units" if way == "hide" else "speed")
-        assert "width" in widgets and v.views["speed"].marks.width == 1
+        assert value_range(v.views["speed"]) == fitted
 
 
 def test_a_double_click_on_a_name_leaves_the_inspector_open(widgets):
@@ -575,7 +611,7 @@ def test_another_line_shape_is_drawn_at_once(widgets):
     with inspected(widgets, {"speed": data}, "speed", center=4, span=8) as v, nothing_read(v):
         layer = v.views["speed"].primary
         plain = line(layer).copy()
-        menu(v, widgets, "Steps")
+        menu(v, widgets, "style", "Steps")
         moves = np.diff(line(layer)[:-1], axis=0)
         assert (moves == 0).any(axis=1).all()  # it goes straight on or straight up
         menu(v, widgets, "Dots")
@@ -588,9 +624,26 @@ def test_another_line_shape_is_drawn_at_once(widgets):
 def test_another_shape_keeps_a_size_that_python_gave(widgets):
     with inspected(widgets, {"speed": wave()}, "speed") as v:
         v.set_marks("speed", width=3)
-        menu(v, widgets, "Steps")
+        menu(v, widgets, "style", "Steps")
         marks = v.views["speed"].marks
         assert (marks.shape, marks.width) == ("steps", 3)
+
+
+def test_auto_takes_back_all_that_the_style_of_a_view_changed(widgets):
+    objects = {"speed": wave(), "place": frame("xy"), "laps": laps()}
+    with inspected(widgets, objects, "speed") as v:
+        v.set_marks("speed", width=3, shape="steps")
+        v.set_state_space("place", "x", "y", equal_aspect=False, trail=2)
+        laps_ = v.views["laps"]
+        laps_.named = False
+        for name in objects:
+            inspect(v, widgets, name)
+            menu(v, widgets, "style", "auto")
+            strike(v, "Escape")
+        assert all(v.views[name].marks == type(laps_.marks)() for name in objects)
+        options = v.views["place"].state.options
+        assert options["equal_aspect"] and options["trail"] == 2
+        assert laps_.named
 
 
 def test_python_chooses_the_units_on_show_by_their_ids():
@@ -851,7 +904,7 @@ def test_a_view_without_values_opens_in_every_look_and_makes_up_no_range(widgets
         for name in objects:
             inspect(v, widgets, name)
             made_up |= {name} if {"-0.50", "0.50", "±0.50"} & widgets.keys() else set()
-            for look in ("Image", "Path", "Traces", "Per row"):
+            for look in ("Image", "Path", "Traces", "Each row"):
                 if look in widgets:
                     menu(v, widgets, look)
     assert not made_up
@@ -861,9 +914,9 @@ def test_every_inspector_goes_from_what_is_shown_to_its_look_and_the_other_views
     sides = nap.IntervalSet([1, 5], [2, 7], metadata={"side": ["left", "right"]})
     objects = {"signals": frame(depth=[3, 1, 2]), "units": raster(), "sides": sides}
     orders = {
-        "signals": ("look", "range", "scale", "color", "width", "add"),
-        "units": ("placed", "color", "height", "add"),
-        "sides": ("labels", "lengths", "show0", "source", "opacity", "names", "shade"),
+        "signals": ("look", "scale", "spread", "range", "color", "add"),
+        "units": ("source", "add"),
+        "sides": ("show0", "source", "shade"),
     }
     with open_viewer(objects, center=5, span=10) as v:
         v.group_intervals("sides", "side")
@@ -911,3 +964,27 @@ def test_colors_that_follow_the_labels_say_so(widgets):
         v.set_color("sides", by="arm")
         refresh(v, widgets)
         assert "As labels" not in widgets and "arm" in widgets
+
+
+def test_long_names_that_differ_at_the_end_stay_apart(widgets):
+    names = [f"left_hippocampus_pyramidal_layer_ch{i}" for i in range(3)]
+    with inspected(widgets, {"lfp": frame(names)}, "lfp") as v:
+        v.set_threshold("lfp", {names[1]: 1})
+        w = v.controls.widgets
+        texts, text = [], w.text
+
+        def record(x, y, words, *args, **options):
+            texts.append(words)
+            return text(x, y, words, *args, **options)
+
+        with patch.object(w, "text", record):
+            draw(v)
+        cut = {words for words in texts if "…" in words}
+        assert {words[-3:] for words in cut} == {"ch0", "ch1", "ch2"}
+        assert len([words for words in cut if words.endswith("ch1")]) == 2  # threshold and row
+        v.set_state_space("lfp", *names[:2])
+        refresh(v, widgets)
+        texts.clear()
+        with patch.object(w, "text", record):
+            draw(v)
+        assert {words[-3:] for words in texts if "…" in words} == {"ch0", "ch1"}

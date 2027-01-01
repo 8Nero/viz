@@ -104,9 +104,7 @@ def test_a_cyclic_map_spans_the_turn_that_the_numbers_fill():
     objects = {"turned": nap.Tsd(t=t, d=36 * t), "units": units}
     with open_viewer(objects, center=1, span=2) as v:
         v.set_color("turned", cmap="phase")
-        draw(v)
-        assert v.views["turned"].paint.limits == (0, 72)  # a fifth could be anything
-        for center in 8, 1:
+        for center in 1, 8, 1:  # only a fifth of a turn is in view
             v.seek(center)
             draw(v)
             assert v.views["turned"].paint.limits == (0, 360)
@@ -725,7 +723,7 @@ def test_traces_return_in_the_theme_colors_and_sizes_of_the_meantime(signals, st
         lines = v.views["states"].graphic
         colors = rgba([v.palette.labels[0], "#ff0000", v.palette.labels[2]])
         np.testing.assert_array_equal(drawn(lines).reshape(3, -1, 4)[:, 0], colors)
-        assert lines.alpha == 0.5
+        assert v.views["states"].primary.samples.alpha == 0.5
 
 
 def test_every_line_of_an_input_shares_the_map_and_limits_of_its_values():
@@ -905,7 +903,7 @@ def test_a_decoded_angle_lies_on_its_scale_with_the_highest_value_on_top(decoded
         np.testing.assert_array_equal(view.labels, np.sort(shares.columns)[::-1])
         np.testing.assert_array_equal(other.graphic.data.value, view.graphic.data.value)
         row = view.row_at(5, 1 - 105 / 360)  # the heading at 5 s, in the middle of a bin
-        assert told(v, "decoded", 5, row).startswith("decoded  105 deg")
+        assert "  105 deg" in told(v, "decoded", 5, row)
         point(v, *place(v, "speed", 5))
         values = view.primary.values_at(5)
         assert values.argmax() == row

@@ -202,7 +202,7 @@ class Rulers:
         moved = dragged()
         held = imgui.is_item_active() or imgui.is_item_deactivated()
         if held and (moved or self._grip is None):
-            t = self._time_at(x + (self._grip or 0.0), left, width)
+            t = self.ui.steps.nearest(self._time_at(x + (self._grip or 0.0), left, width))
             if t != viewer.time:
                 viewer._scrub(t)
         elif clicked and self._grip is not None and not moved:

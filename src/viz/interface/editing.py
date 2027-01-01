@@ -12,10 +12,11 @@ from ..data import edits
 from ..data.adapters import in_memory
 from ..style.scales import lasting
 from ..style.theme import u32
-from ..style.widgets import HEIGHT, drag_total
+from ..style.widgets import HEIGHT, NAME, drag_total, fit
 from .pickers import Item, search
 
 REACH = 6  # pixels from an end within which a press takes it
+STRIP = 30  # pixels of the strip with the labels
 SNAP = 3  # pixels from a border within which a measured time is meant to end there
 CROWD = 50  # intervals under the pointer that are too many to tell their ends apart
 
@@ -191,7 +192,7 @@ class Editing:
         groups = view.track.groups
         labels = groups.field.labels if groups else ()
         if number is None:
-            self.ui.tell("Press the number beside a label in the inspector")
+            self.ui.tell("Press the number of a label in the strip above the bar")
         elif number > len(labels):
             what = f"no label {number}" if labels else "no label yet. Give one in the inspector"
             self.ui.tell(f"{view.name} has {what}")
@@ -254,7 +255,9 @@ class Editing:
         before = view.track.source
         self._try(self.viewer.take_intervals, name, *args)
         if view.track.source is not before:
-            self.ui.tell(f"Copied from {name}. {self.ui.shortcuts['undo'].label} takes it back")
+            self.ui.tell(
+                f"Replaced with {name}. {self.ui.shortcuts['undo'].label} takes it back"
+            )
 
     def _others(self, view):
         """The other intervals of the figure, each with its text and the arguments of `take`."""
@@ -296,6 +299,88 @@ class Editing:
             return False
         return True
 
+    # The strip above the bar.
+
+    @property
+    def room(self):
+        """The height of the strip, which is there during an edit."""
+        return STRIP if self.viewer._editing is not None else 0
+
+    def strip(self, top, width, left):
+        """What to do with the measured time or the selected interval, from `left` on."""
+        ui, w, view, y = self.ui, self.ui.widgets, self.viewer._editing, top + STRIP / 2
+        imgui.set_next_window_pos((0, top))
+        imgui.set_next_window_size((width, STRIP))
+        imgui.push_style_var(imgui.StyleVar_.window_padding, (0, 0))
+        flags = imgui.WindowFlags_
+        rest = flags.no_move | flags.no_scrollbar | flags.no_scroll_with_mouse | flags.no_nav
+        imgui.begin("##editing", None, ui.window_flags | rest)
+        imgui.pop_style_var()  # tooltips keep theirs
+        w.rect(0, top, width, 1, ui.colors.divider, 0)
+        with w.font(bold=True, size=NAME):
+            w.text(14, y, fit(view.name, left - 24), ui.colors.bright)
+        self._label_keys(view, left, self._actions(view, width, y) - 12, y)
+        imgui.end()
+
+    def _actions(self, view, width, y):
+        """Buttons up to the right edge. Return where they begin."""
+        viewer, ui, w = self.viewer, self.ui, self.ui.widgets
+        measured, picked = viewer.range is not None, self.picked is not None
+        actions = [
+            ("Add", "add", icons.ICON_FA_PLUS, measured),
+            ("Clear", "clear", icons.ICON_FA_ERASER, measured or picked),
+            ("Delete", "remove", icons.ICON_FA_TRASH, picked),
+            ("Undo", "undo", icons.ICON_FA_ROTATE_LEFT, bool(viewer._done)),
+            ("Redo", "redo", icons.ICON_FA_ROTATE_RIGHT, bool(viewer._undone)),
+            ("Save", "save", icons.ICON_FA_FLOPPY_DISK, view.name in viewer.unsaved),
+            ("Done", "edit", icons.ICON_FA_CHECK, True),
+        ]
+        words = width >= 900
+        x = width - 10
+        for word, action, glyph, live in reversed(actions):
+            size = w.width(word) + 16 if words else 28
+            x -= size
+            # An idle one still answers, and tells what it lacks.
+            if w.button(word if words else glyph, f"{action} edit", x, y, size, idle=not live):
+                if action == "edit":
+                    viewer.editing = None  # the key can also go on to other intervals
+                    break
+                ui.run(action)
+            tip = "Stop editing" if action == "edit" else ui.shortcuts[action].description
+            imgui.set_item_tooltip(f"{tip} ({ui.shortcuts[action].label})")
+        return x
+
+    def _label_keys(self, view, x, end, y):
+        """Every label with the number that gives it, as far as there is room."""
+        w, colors, groups = self.ui.widgets, self.ui.colors, view.track.groups
+        labels = groups.field.labels if groups else ()
+        swatches = view.primary.group_colors
+        given = None if self.picked is None or not groups else groups.codes[self.picked]
+        for k in range(len(labels)):
+            number, name = str(k + 1) if k < 9 else "", fit(groups.names[k], 130)
+            before = w.width(number) + 6 if number else 0
+            size = before + 16 * (swatches is not None) + w.width(name, bold=True) + 16
+            last = k == len(labels) - 1
+            if x + size > end - (0 if last else 40):
+                rest = f"+{len(labels) - k}"
+                if x + 34 <= end and w.button(rest, "more labels", x, y, 34):
+                    self.viewer.inspect(view.name)
+                return
+            clicked, hot = w.target(groups.names[k], f"give{k}", x, y, size)
+            w.face(x, y, size, hot or k == given)
+            at = x + 8
+            w.text(at, y, number, colors.hint)
+            at += before
+            if swatches is not None:
+                w.rect(at, y - 5, 10, 10, swatches[k], 2)
+                at += 16
+            ink = colors.bright if hot or k == given else colors.text
+            w.text(at, y, name, ink, bold=k == given)
+            if clicked:
+                self.paint(k + 1)
+                return  # the labels can be others now
+            x += size + 4
+
     def inspect(self, inspector, view):
         """Begin to edit these intervals, then change the selected one."""
         viewer, w = self.viewer, self.ui.widgets
@@ -308,7 +393,7 @@ class Editing:
                 for text, args in self._others(view):
                     yield Item(text, partial(self.take, view, *args))
 
-            x, y, width = inspector._row("Copy from")
+            x, y, width = inspector._row("Replace with")
             inspector._drop(view, "Other intervals", "take", items, x, y, width)
         i = self.picked
         if not on or viewer._editing is not view or i is None:
@@ -317,15 +402,12 @@ class Editing:
         text = groups.names[groups.codes[i]] if groups else "None"
         x, y, width = inspector._row("Selected")
         opened = self.ui.pickers.opened("give", view.name)
-        if w.field(text, "give", x, y, width - 30, opened=opened):
-            rect = x, y - HEIGHT / 2, width - 30, HEIGHT
+        if w.field(text, "give", x, y, width, opened=opened):
+            rect = x, y - HEIGHT / 2, width, HEIGHT
             find = partial(self._labels, view, i)
             self.ui.pickers.list(
                 ("give", view.name), view, rect, find, hint="Label or a new one", typed=True
             )
-        tip = self.ui.shortcuts["remove"].tip
-        if w.icon(icons.ICON_FA_TRASH, tip, "remove", inspector.right - 9, y):
-            self.remove()
 
     def _labels(self, view, i, typed):
         """The labels to give to an interval, and the typed text as a new one."""

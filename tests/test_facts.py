@@ -18,6 +18,7 @@ from tests._offscreen import (
     click,
     drag,
     draw,
+    enter,
     hover,
     inspect,
     leave,
@@ -72,7 +73,9 @@ def texts(viewer, window="###inspect"):
 
         def add_text(self, *args):
             self.list.add_text(*args)
-            text = {icons.ICON_FA_CHECK: "✓"}.get(args[-1], args[-1]).replace("\u2212", "-")
+            text = {icons.ICON_FA_CHECK: "✓", "+": "\ue000"}.get(args[-1], args[-1]).replace(
+                "\u2212", "-"
+            )
             if not self.heard or "\ue000" <= text[:1] <= "\uf8ff":
                 return  # another icon
             (x, y), _, _ = args
@@ -194,10 +197,8 @@ def test_a_few_telling_fields_are_on_show_until_the_user_picks(widgets):
         v.set_color("units", by="probe")
         v.sort_by("units", "probe")
         inspect(v, widgets, "units")
-        menu(v, widgets, "row0")  # what the table has no room for is below it
-        heads = next(line for line in lines(v) if line.startswith("unit | ")).split(" | ")
-        below = [name for name in told if f"field {name}" in widgets]
-        assert below and sorted(heads[1:] + below) == sorted(told) and "6 of 10" in widgets
+        menu(v, widgets, "row0")  # all of its fields are below the table
+        assert {f"field {name}" for name in told} <= widgets.keys()
         v.show_fields("units", "waveform", "depth", "waveform")
         v.sort_by("units", "region")
         assert units.shown_fields == ["waveform", "depth"]
@@ -217,7 +218,8 @@ def test_chosen_fields_lead_the_table_which_says_all_of_the_selected_row(widgets
         told = lines(v)
         assert told.index("unit | rate | depth") < told.index("10 | 4 | 400")
         assert "Unit 10" not in told and "field rate" not in widgets
-        assert "2 of 3" in widgets and "region" not in widgets
+        assert tooltip(v, widgets["fields"]) == "Choose columns\n2 of 3 on show"
+        assert "region" not in widgets
         for name, fields, problem in (
             ("units", ("depht",), "units has no field 'depht', only .*'depth'"),
             ("units", ("depth", "now"), "no field 'now'"),
@@ -228,23 +230,23 @@ def test_chosen_fields_lead_the_table_which_says_all_of_the_selected_row(widgets
         assert v.views["units"].shown_fields == ["rate", "depth"]
 
 
-def test_the_field_list_finds_one_among_many_and_puts_it_first(widgets):
+def test_the_field_list_finds_one_among_many_and_adds_it_at_the_end(widgets):
     scores = {f"score_{i}": np.arange(6.0) + i for i in range(38)}
     units = raster(waveform=list(np.eye(6)), **scores)
     with open_viewer({"units": units}, center=1, span=2) as v:
         inspect(v, widgets, "units")
         panel, window, reads = v.panels[0], v._window, log_reads(v)
         few = panel.shown_fields
-        menu(v, widgets, "6 of 42", "score_9")
-        assert panel.shown_fields == ["score_9", *few]
+        menu(v, widgets, "fields", "score_9")
+        assert panel.shown_fields == [*few, "score_9"]
         write(v, "wave")
         refresh(v, widgets)
         assert lines(v, "##Popup") == ["waveform | 6 values", "Auto | 7 of 42 shown"]
         strike(v, "Enter")
-        assert panel.shown_fields == ["waveform", "score_9", *few]
+        assert panel.shown_fields == [*few, "score_9", "waveform"]
         refresh(v, widgets)
         menu(v, widgets, "waveform")
-        assert panel.shown_fields == ["score_9", *few]
+        assert panel.shown_fields == [*few, "score_9"]
         menu(v, widgets, "Auto")
         assert panel.shown_fields == few and v.controls.pickers.open
         strike(v, "Escape")
@@ -262,7 +264,7 @@ def test_live_facts_can_be_chosen_from_the_list_like_metadata(widgets):
     fields = {"depth": [3, 1, 2], "region": ["CA1", "CA1", "CA3"]}
     with open_viewer({"signal": frame("abc", metadata=fields)}, center=0.5, span=1) as v:
         inspect(v, widgets, "signal")
-        menu(v, widgets, "3 fields")
+        menu(v, widgets, "fields")
         assert lines(v, "##Popup") == [
             "✓ | depth | 1 to 3",
             "✓ | region | CA1, CA3",
@@ -272,7 +274,7 @@ def test_live_facts_can_be_chosen_from_the_list_like_metadata(widgets):
         menu(v, widgets, "now")
         assert v.panels[0].shown_fields == ["depth", "region"]
         menu(v, widgets, "now")
-        assert v.panels[0].shown_fields == ["now", "depth", "region"]
+        assert v.panels[0].shown_fields == ["depth", "region", "now"]
 
 
 def test_a_list_of_numbers_is_drawn_for_the_selected_row_and_never_a_column(widgets):
@@ -347,6 +349,7 @@ def test_a_click_on_a_field_or_a_head_sorts_up_then_down_then_as_given(widgets):
 
 def test_a_clicked_head_stays_under_the_pointer_for_the_next_click(widgets):
     with open_viewer({"units": raster(quality=["good", "mua"] * 3)}, center=1, span=2) as v:
+        v.show_fields("units", "quality", "depth")
         inspect(v, widgets, "units")
         panel, place, told = v.panels[0], widgets["quality"], []
         for _ in range(3):
@@ -378,7 +381,6 @@ def test_a_scrolled_inspector_comes_back_when_fewer_fields_are_on_show(widgets):
         inspect(v, widgets, "units")
         menu(v, widgets, "row0")
         assert rows(widgets) == [0, 1, 2, 3, 4, 5]
-        assert "field region" not in widgets
         wheel(v, widgets, widgets["field score_5"], 9000)
         assert "score_39 | 39" in lines(v) and "units" not in lines(v)
         v.show_fields("units", "region", "depth")
@@ -406,13 +408,13 @@ def test_sorting_intervals_or_events_changes_only_their_table(widgets):
         assert v._window == window and not reads
 
 
-def test_intervals_that_are_filtered_out_leave_the_table_too(widgets):
+def test_intervals_that_are_filtered_out_go_below_the_others(widgets):
     with open_viewer({"laps": laps()}, center=5, span=10) as v:
         inspect(v, widgets, "laps")
         menu(v, widgets, "score")
         v.show_lengths("laps", shortest=1)
         refresh(v, widgets)
-        assert rows(widgets) == [2, 0, 3] and "3 of 5 intervals" in lines(v)
+        assert rows(widgets) == [2, 0, 3, 4, 1] and "3 of 5 intervals" in lines(v)
         menu(v, widgets, "Show all")
         assert rows(widgets) == [2, 4, 0, 3, 1] and "5 intervals" in lines(v)
 
@@ -444,26 +446,115 @@ def test_a_wider_inspector_has_room_for_more_columns(widgets):
             return next(line for line in lines(v) if line.startswith("unit | ")).split(" | ")
 
         usual = heads()
-        assert 2 < len(usual) < 7 and usual == ["unit", *chosen][: len(usual)]
+        assert 2 < len(usual) < 7 and usual[:-1] == ["unit", *chosen][: len(usual) - 1]
         assert heads(700) == ["unit", *chosen]
         narrow = heads(1270)
-        assert 1 < len(narrow) < len(usual) and narrow == usual[: len(narrow)]
+        assert 1 < len(narrow) <= len(usual) and narrow[:-1] == usual[: len(narrow) - 1]
         menu(v, widgets, "row0")
-        for name in chosen:  # below is the rest
-            assert (f"field {name}" in widgets) == (name not in narrow)
+        assert {f"field {name}" for name in chosen} <= widgets.keys()  # below are all of them
 
 
-def test_the_last_column_cuts_its_name_rather_than_leave_room(widgets):
-    numbers = np.arange(6) / 7
-    units = raster(state=["Continuous"] * 6, peak_frequency_in_hertz=numbers, z=numbers)
-    with open_viewer({"units": units}, center=1, span=2) as v:
-        v.show_fields("units", "state", "peak_frequency_in_hertz", "z")
+def test_columns_beyond_the_edge_scroll_into_view_beside_the_names_of_the_rows(widgets):
+    fields = {f"score_{i}": np.arange(6.0) + i for i in range(12)}
+    with open_viewer({"units": raster(**fields)}, center=1, span=2) as v:
+        v.show_fields("units", *fields)
         inspect(v, widgets, "units")
-        head = next(line for line in lines(v) if line.startswith("unit | ")).split(" | ")
-        assert head[:2] == ["unit", "state"] and len(head) == 3
-        assert head[2].startswith("peak") and head[2].endswith("…")
-        assert tooltip(v, widgets["column2"]) == "peak_frequency_in_hertz\n0.00 to 0.71"
-        assert "0 | Continuous | 0.00" in lines(v)
+
+        def heads():
+            told = (line.split(" | ") for line in lines(v))
+            # One that is half out of sight begins left of the noun.
+            return [name for name in next(t for t in told if "unit" in t) if name != "unit"]
+
+        def scroll(dx=0, dy=0, held=()):
+            x, y = middle(widgets["row1"])
+            point(v, x, y)
+            send(v, "wheel", x=x, y=y, dx=dx, dy=dy, modifiers=held)
+            refresh(v, widgets)
+
+        first = heads()
+        assert first[0] == "score_0" and len(first) < 5
+        menu(v, widgets, "row0")
+        below = [role for role in widgets if role.startswith("field ")]
+        scroll(dx=150, dy=20)
+        assert v.panels[0].picked == 0
+        assert heads()[-1] > first[-1] and rows(widgets)[0] == 0
+        assert below == [role for role in widgets if role.startswith("field ")]  # they stay
+        name = heads()[1]
+        k = list(fields).index(name)
+        (left, top), (right, bottom) = widgets[name]
+        click(v, ((left + 12, top + 9),) * 2)
+        assert v.panels[0].sort_field == name  # what is clicked is what is seen there
+        refresh(v, widgets)
+        assert f"0 | {k}" in " ".join(lines(v)) and heads()[1] == name
+        scroll(dx=9000)
+        assert heads()[-1] == "score_11"
+        v.sort_by("units", "score_0")  # comes in view wherever that was asked
+        refresh(v, widgets)
+        assert heads()[0] == "score_0"
+        (left, top), (right, bottom) = widgets["across"]
+        drag(v, (top + bottom) / 2, left + 5, right + 400)
+        refresh(v, widgets)
+        assert heads()[-1] == "score_11"
+
+
+def test_a_crooked_swipe_moves_only_the_columns_or_only_the_rows(widgets):
+    fields = {f"score_{i}": np.arange(60.0) for i in range(12)}
+    with open_viewer({"units": raster(60, **fields)}, center=1, span=2) as v:
+        v.show_fields("units", *fields)
+        inspect(v, widgets, "units")
+        x, y = middle(widgets["row3"])
+
+        def swipe(*steps):
+            point(v, x, y)
+            for dx, dy in steps:
+                v.figure.canvas.submit_event(
+                    {"event_type": "wheel", "modifiers": (), "x": x, "y": y, "dx": dx, "dy": dy}
+                )
+                v.figure.canvas._process_events()
+            refresh(v, widgets)
+            return rows(widgets)[0], widgets["column0"][0].x, widgets["across"][0].x
+
+        start = swipe()
+        across = swipe((60, 5), (4, 30), (60, 5))
+        assert across[0] == start[0] == 0 and across[2] > start[2]
+        v.controls.inspector._facts._swiped = 0  # the finger has rested
+        down = swipe((5, 90), (40, 20), (5, 90))
+        assert down[0] > 0 and down[2] == across[2]
+
+
+def test_nothing_moves_in_the_frame_of_a_click_on_each_row(widgets):
+    t = np.arange(100) / 100
+    waves = nap.TsdFrame(t=t, d=np.sin(9 * t[:, None] + np.arange(3)) * [1, 2, 3])
+    with open_viewer({"signal": waves}, center=0.5, span=1) as v:
+        inspect(v, widgets, "signal")
+        canvas, tops = v.figure.canvas, [widgets["column0"][0].y]
+        for choice in ("Each row", "Shared"):
+            x, y = middle(widgets[choice])
+            point(v, x, y)
+            for kind, buttons in (("pointer_down", (1,)), ("pointer_up", ())):
+                place = {"x": x, "y": y, "button": 1, "buttons": buttons, "modifiers": ()}
+                canvas.submit_event({"event_type": kind, **place})
+                canvas._process_events()
+                for _ in range(3):
+                    canvas.draw()
+                    tops.append(widgets["column0"][0].y)
+            assert v.panels[0].scale.independent == (choice == "Each row")
+        assert len(set(tops)) == 1
+
+
+def test_the_table_stays_while_a_list_tries_colors(widgets):
+    fields = {f"score_{i}": np.arange(6.0) + i for i in range(12)}
+    with open_viewer({"units": raster(**fields)}, center=1, span=2) as v:
+        v.show_fields("units", *fields)
+        inspect(v, widgets, "units")
+        left = widgets["across"][0].x
+        menu(v, widgets, "source")
+        write(v, "score_11")
+        refresh(v, widgets)
+        assert v.panels[0].paint.by == "score_11" and widgets["across"][0].x == left
+        strike(v, "Enter")
+        refresh(v, widgets)
+        assert widgets["across"][0].x > left  # what was chosen comes in view
 
 
 def test_the_table_never_cuts_a_number(widgets):
@@ -498,18 +589,30 @@ def test_a_row_of_small_values_makes_room_for_its_decimals(widgets):
         assert lines(v)[-3:] == ["x | 500 | 1", "sure | 0.99500 | 2", "y | -450 | 3"]
 
 
-def test_more_than_twelve_rows_can_be_searched_by_label(widgets):
+def test_rows_can_be_searched_by_label(widgets):
     names = [f"Shank {i // 4} Site {i % 4}" for i in range(13)]
-    objects = {"few": frame(names[:12]), "many": frame(names), "units": raster(40)}
+    objects = {
+        "few": frame(names[:12]),
+        "many": frame(names),
+        "units": raster(40),
+        "laps": laps(),
+    }
     with open_viewer(objects, center=0.5, span=1) as v:
-        inspect(v, widgets, "few")
-        assert "##rows" not in widgets
+        v.show("laps")
+        for name, text, found in (("few", "site 1", [1, 5, 9]), ("laps", "r", [1, 3])):
+            inspect(v, widgets, name)
+            click(v, widgets["##rows"])
+            write(v, text)
+            refresh(v, widgets)
+            assert rows(widgets) == found
         inspect(v, widgets, "many")
         click(v, widgets["##rows"])
         write(v, "SITE 3 2")
         refresh(v, widgets)
         assert rows(widgets) == [names.index("Shank 2 Site 3")]
-        menu(v, widgets, "Shank 2 Site 3")
+        (left, top), _ = widgets["Shank 2 Site 3"]
+        click(v, ((left + 45, top + 11),) * 2)  # its name, as the eye comes after it
+        refresh(v, widgets)
         assert v.views["many"].picked == 11
         click(v, widgets["##rows"])
         write(v, " x")
@@ -588,11 +691,11 @@ def test_hidden_rows_stay_listed_at_the_end_until_they_are_shown_again(widgets):
         eye(v, widgets, 5)
         eye(v, widgets, 2)
         assert panel.order.tolist() == [7, 6, 4, 3, 1, 0]
-        hover(v, widgets["placed0"])  # above the table
+        hover(v, widgets["source"])  # above the table
         refresh(v, widgets)
         assert rows(widgets) == [7, 6, 4, 3, 1, 0, 5, 2]  # in the order of the others
         assert {role for role in widgets if role[:3] == "eye"} == {"eye2", "eye5"}
-        assert {"6 of 8 units", "3 fields"} <= set(lines(v))
+        assert "6 of 8 units" in lines(v)
         eye(v, widgets, 2)
         assert rows(widgets) == [7, 6, 4, 3, 1, 0, 5, 2]  # until the pointer leaves
         _, y = middle(widgets["row2"])
@@ -818,7 +921,7 @@ def test_a_long_table_keeps_source_positions_and_reads_only_what_an_eye_changes(
         eye(v, widgets, 359, "Alt")
         assert panel.columns == (359,)
         assert requested() == [panel.primary.reader.read_key]
-        menu(v, widgets, "Show all")
+        eye(v, widgets, 359, "Alt")
         assert panel.columns == tuple(range(count))
         requested()
         v.set_heatmap("Readings")
@@ -830,7 +933,8 @@ def test_a_long_table_keeps_source_positions_and_reads_only_what_an_eye_changes(
         eye(v, widgets, 0)  # what was searched for is still there
         assert panel.columns == tuple(range(1, count))
         reader = panel.primary.reader
-        assert requested() == [reader.read_key, reader.now_key]
+        ends = panel.primary.range_reader.read_key  # of the colors of the columns that stay
+        assert requested() == [reader.read_key, reader.now_key, ends]
         assert (v.center, v.span) == (0.5, 1)
 
 
@@ -871,7 +975,7 @@ def test_the_table_scrolls_once_to_a_unit_picked_in_the_raster(widgets):
         assert rows(widgets)[0] == 0 and 40 not in rows(widgets)
         below = min(place[0].y for role, place in widgets.items() if role[:6] == "field ")
         end = below - 32  # where the selected unit begins
-        wheel(v, widgets, widgets["row1"], 12)  # so that the last one is in sight by half
+        wheel(v, widgets, widgets["row1"], 24)  # so that the last one is in sight by half
         cut = next(i for i in rows(widgets) if widgets[f"row{i}"][1].y > end + 4)
         assert widgets[f"row{cut}"][0].y < end - 4
         (x, y), _ = widgets[f"row{cut}"]
@@ -1124,15 +1228,15 @@ def test_missing_values_are_blank_and_dates_and_yes_or_no_are_words(widgets):
         v.show_fields("units", "region", "depth", "good")
         inspect(v, widgets, "units")
         assert lines(v)[-3:] == ["0 | CA1 | 1.25 | yes", "10 |  |  | ", "20 | CA3 | 3.00 | no"]
-        v.show_fields("units", "day", "good")
+        v.show_fields("units", "day")
         refresh(v, widgets)
         for order in ([2, 0, 1], [0, 2, 1]):  # missing last in both directions
             menu(v, widgets, "day")
             assert rows(widgets) == order
         assert lines(v)[-3:] == [
-            "0 | 2026-01-03 00:00:00 | yes",
-            "20 | 2026-01-02 00:00:00 | no",
-            "10 |  | ",
+            "0 | 2026-01-03 00:00:00",
+            "20 | 2026-01-02 00:00:00",
+            "10 | ",
         ]
 
 
@@ -1233,3 +1337,107 @@ def test_body_parts_tell_their_pixel_and_have_neither_an_order_nor_eyes(
         write(v, "part1")
         refresh(v, widgets)
         assert rows(widgets) == [1, 10, 11, 12] and "found" not in widgets
+
+
+def filters_of(v, widgets, name, *path):
+    """Click in the list below the head of a column and close it."""
+    menu(v, widgets, f"More about {name}", *path)
+    strike(v, "Escape")
+    refresh(v, widgets)
+
+
+def test_the_head_of_a_column_filters_the_units_by_labels_and_numbers(widgets):
+    fields = {"region": ["CA1", "CA3", None] * 2, "depth": [10.0, 20, 30, 40, 50, np.nan]}
+    with open_viewer({"units": raster(6, **fields)}, center=1, span=2) as v:
+        panel = v.panels[0]
+        inspect(v, widgets, "units")
+        filters_of(v, widgets, "region", "CA3")
+        assert panel.columns == (0, 2, 3, 5) and "4 of 6 units" in lines(v)
+        menu(v, widgets, "More about depth")
+        enter(v, widgets, "end0", "20")
+        for _ in range(3):
+            draw(v)
+        assert panel.columns == (2, 3)  # and not the one without a depth
+        assert panel.filters.chosen["depth"] == (20, np.inf)  # the other end stays open
+        strike(v, "Escape")
+        refresh(v, widgets)
+        filters_of(v, widgets, "region", "CA3")  # takes its filter back
+        assert panel.columns == (1, 2, 3, 4) and list(panel.filters.chosen) == ["depth"]
+        menu(v, widgets, "More about depth")
+        (left, top), (right, bottom) = widgets["filter"]
+        drag(v, (top + bottom) / 2, right - 8, (left + right) / 2)
+        low, high = panel.filters.chosen["depth"]
+        assert (
+            low == 20 and 25 < high < 35 and panel.columns == ((1, 2) if high >= 30 else (1,))
+        )
+
+
+def test_a_filter_leaves_rows_hidden_by_hand_alone_and_ends_when_a_row_comes_back(widgets):
+    units = raster(6, depth=np.arange(6.0))
+    with open_viewer({"units": units}, center=1, span=2) as v:
+        panel = v.panels[0]
+        inspect(v, widgets, "units")
+        eye(v, widgets, 4)
+        v.filter_rows("units", "depth", low=2)
+        refresh(v, widgets)
+        assert panel.columns == (2, 3, 5)
+        eye(v, widgets, 3)  # hides another one that the filter lets through
+        assert panel.filters.chosen and panel.columns == (2, 5)
+        v.filter_rows("units", "depth")
+        assert not panel.filters.chosen and panel.columns == (0, 1, 2, 5)
+        v.filter_rows("units", "depth", high=1)
+        refresh(v, widgets)
+        eye(v, widgets, 5)  # a filter that still counted would be wrong about this one
+        assert not panel.filters.chosen and set(panel.columns) == {0, 1, 5}
+
+
+def test_a_filter_refuses_what_it_cannot_mean():
+    units = raster(4, depth=np.arange(4.0), region=["CA1", "CA3"] * 2)
+    with open_viewer(
+        {"units": units, "speed": nap.Tsd([0, 1], [0, 1]), "path": frame("ab")},
+        center=1,
+        span=2,
+    ) as v:
+        v.set_state_space("path", "a", "b")
+        for name, field, options in (
+            ("units", "region", {"low": 1}),
+            ("units", "region", {"labels": ["CA2"]}),
+            ("units", "region", {"labels": "CA1"}),
+            ("units", "depth", {"low": 2, "high": 1}),
+            ("units", "depth", {"low": np.nan}),
+            ("units", "depth", {"low": 1, "labels": [2.0]}),
+            ("units", None, {"low": 1}),
+            ("speed", None, {}),
+            ("path", "depth", {"low": 1}),
+        ):
+            with pytest.raises(ValueError):
+                v.filter_rows(name, field, **options)
+        assert v.views["units"].columns is None
+
+
+def test_the_head_of_a_column_colors_the_units_and_gives_them_a_scale(widgets):
+    with open_viewer({"units": raster(6, depth=[3.0, 1, 2, 9, 5, 4])}, center=1, span=2) as v:
+        panel = v.panels[0]
+        inspect(v, widgets, "units")
+        menu(v, widgets, "More about depth", "color by", "on scale")
+        assert panel.paint.by == "depth" and panel.axis is not None
+        assert panel.order.tolist() == [3, 4, 5, 0, 2, 1]  # the highest on top
+        menu(v, widgets, "color by", "on scale")
+        assert panel.paint.by == "one color" and panel.axis is None
+
+
+def test_the_head_of_a_column_filters_channels_in_every_look_that_has_rows(widgets):
+    lfp = frame("abcd", metadata={"region": ["CA1", "CA3"] * 2, "depth": [10.0, 20, 30, 40]})
+    with open_viewer({"lfp": lfp}, center=0.5, span=1) as v:
+        panel = v.panels[0]
+        inspect(v, widgets, "lfp")
+        filters_of(v, widgets, "region", "CA3")
+        assert panel.columns == (0, 2) and sorted(panel.order) == [0, 2]
+        v.set_heatmap("lfp")
+        refresh(v, widgets)
+        draw(v)
+        assert panel.columns == (0, 2) and sorted(panel.order) == [0, 2]
+        filters_of(v, widgets, "region", "CA3", "CA1")
+        assert panel.columns == (1, 3)
+        v.set_heatmap("lfp", statistic="rms", columns=["a", "b"])  # one of each region
+        assert panel.columns == (0, 1) and not panel.filters.chosen

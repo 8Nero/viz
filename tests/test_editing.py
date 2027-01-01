@@ -207,10 +207,39 @@ def test_the_inspector_edits_and_offers_a_new_label(viewer, widgets):
     draw(viewer)
     assert stage(viewer) == ["Wake", "REM", "Drowsy"]
     refresh(viewer, widgets)
-    menu(viewer, widgets, "remove")
+    menu(viewer, widgets, "remove edit")
     assert stage(viewer) == ["Wake", "REM"]
     menu(viewer, widgets, "edit")
     assert viewer.editing is None
+
+
+def test_the_strip_labels_adds_deletes_and_takes_back(viewer, widgets):
+    viewer.editing = "stages"
+    viewer.range = 5.5, 6.5
+    refresh(viewer, widgets)
+    menu(viewer, widgets, "REM")
+    assert ends(viewer) == [[1, 3], [3, 5], [5.5, 6.5], [7, 9]]
+    assert stage(viewer) == ["Wake", "REM", "REM", "Wake"]
+    menu(viewer, widgets, "undo edit")
+    assert stage(viewer) == ["Wake", "REM", "Wake"]
+    viewer.range = None
+    choose(viewer, 8)
+    menu(viewer, widgets, "remove edit")
+    assert stage(viewer) == ["Wake", "REM"]
+    menu(viewer, widgets, "edit edit")
+    assert viewer.editing is None and "edit edit" not in widgets
+
+
+def test_the_strip_offers_the_labels_it_has_no_room_for_in_the_inspector(widgets):
+    names = [f"a rather long label {i}" for i in range(12)]
+    bouts = nap.IntervalSet(np.arange(12), np.arange(12) + 0.5, metadata={"kind": names})
+    with open_viewer({"bouts": bouts}, center=6, span=12) as v:
+        v.editing = "bouts"
+        refresh(v, widgets)
+        assert names[0] in widgets and names[-1] not in widgets
+        assert widgets["more labels"][1].x < widgets["add edit"][0].x
+        menu(v, widgets, "more labels")
+        assert v.controls.inspector.view is v.views["bouts"]
 
 
 def test_labels_keep_their_rows_and_colors_until_they_come_back(viewer):

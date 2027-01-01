@@ -137,7 +137,7 @@ def look(viewer):
         _figure(viewer),
         *(_intervals(viewer, p) for p in panels if p.track.kind == "intervals"),
         # The rows first, because a layout checks what fits on them.
-        *map(_contacts, viewer._probes.values()),
+        *(_contacts(viewer.views[p.probe.name]) for p in viewer._probes.values()),
         *(_rows(viewer, p) for p in panels if p.track.kind != "intervals"),
         # Before the layout as well, because its pixels are for a probe that stands or lies so.
         *map(_probe, viewer.probe_views),
@@ -231,31 +231,33 @@ def _labels(panel):
 
 
 def _intervals(viewer, panel):
-    track, name, groups = panel.track, panel.name, panel.track.groups
+    name, groups = panel.name, panel.track.groups
     if (labels := _labels(panel)) != viewer.opened[name].labels:
         yield labels
-    for code in np.flatnonzero(~groups.shown) if groups else ():
-        yield _call(
-            "set_category_visible", name, _named(groups.field, code), groups.shown[code]
-        )
-    if track.lengths is not None:
-        low, high = track.lengths
-        ends = [low] if high == math.inf else [low or None, high]
-        yield _call("show_lengths", name, *ends)
-    if panel.shades != (track is viewer.intervals[0]):
+    for field, kept in panel.filters.chosen.items():
+        hidden = np.flatnonzero(~groups.shown) if groups and groups.name == field else ()
+        if isinstance(kept, frozenset) and 0 < len(hidden) <= len(kept):
+            for code in hidden:  # shorter than all that are left
+                yield _call("set_category_visible", name, _named(groups.field, code), False)
+        else:
+            yield _filter(panel, field, kept)
+    if panel.shades != viewer._shades_first(panel):
         yield _call("shade", name, panel.shades)
 
 
-def _contacts(link):
-    options = {}
+def _contacts(view):
+    link, options = view.link, {}
     if link.step != 1:
         options["step"] = link.step
     if link.targets != set(link.contacts):
         options["targets"] = sorted(link.targets)
     ids = link.probe.contact_ids
-    kept = [] if link.selected.all() else [[ids[i] for i in np.flatnonzero(link.selected)]]
+    rows = view.filters.rows(np.flatnonzero(link.selected).tolist())
+    kept = [] if len(rows) == len(ids) else [[ids[i] for i in sorted(rows)]]
     if kept or options:
         yield _call("select_contacts", link.probe.name, *kept, **options)
+    for field, chosen in view.filters.chosen.items():
+        yield _filter(view, field, chosen)
 
 
 def _rows(viewer, panel):
@@ -270,8 +272,10 @@ def _rows(viewer, panel):
     usual = tuple(range(len(track.labels)))
     if link is not None and name in link.targets:
         usual = link.source_rows(name)  # which can still be in an order of their own
-    if panel.columns not in (None, usual) and not is_path:
+    if panel.unfiltered not in (None, usual) and not is_path:
         yield _try(_columns, panel)
+    for field, kept in panel.filters.chosen.items():
+        yield _filter(panel, field, kept)
     if drawn != before:
         yield drawn
     if not is_path and not panel.graded and (order := _order(panel)) != opened.order:
@@ -302,7 +306,17 @@ def _order(panel):
 
 
 def _columns(panel):
-    return _call("set_columns", panel.name, [_label(panel.track, i) for i in panel.columns])
+    return _call("set_columns", panel.name, [_label(panel.track, i) for i in panel.unfiltered])
+
+
+def _filter(panel, name, kept):
+    if isinstance(kept, frozenset):
+        field = panel.fields[name]
+        missing = len(field.labels)
+        labels = [None if k == missing else _named(field, k) for k in sorted(kept)]
+        return _call("filter_rows", panel.name, name, labels=labels)
+    ends = {key: end for key, end in zip(("low", "high"), kept) if math.isfinite(end)}
+    return _call("filter_rows", panel.name, name, **ends)
 
 
 PATH = {"trail": None, "reference": None, "equal_aspect": True, "follow": False, "angle": None}
@@ -410,12 +424,22 @@ def found(viewer, panel, column):
 def _scale(viewer, panel):
     """The range of traces. Other looks have none, and only the traces keep theirs."""
     scale, name = panel.scale, panel.name
+    if any(layer.alone and layer.own.fitted for layer in panel.trace_layers):
+        yield f"# The line on {_write(name)} is fitted to what is in view when this runs"
+        yield _call("refit", name)
     if panel.track.kind != "trace" or panel.state is not None or panel.primary.fills:
         return
-    if (line := _range(panel)) != viewer.opened[name].scale:
+    line = _range(panel)
+    if scale.fitted and (scale.independent or scale.centered):
+        # No limits suit all rows.
+        if scale.independent:
+            yield _call("set_scale", name, "independent")
+        yield f"# The rows of {_write(name)} are fitted to what is in view when this runs"
+        yield _call("refit", name)
+        if scale.gain != 1:
+            yield line
+    elif line != viewer.opened[name].scale:
         yield line
-    if scale.locked and (scale.independent or scale.centered):
-        yield f"# The rows of {_write(name)} hold what is in view when this runs"
 
 
 def _colors(viewer, view):

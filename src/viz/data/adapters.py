@@ -1,7 +1,7 @@
 """Windowed Pynapple reads. No graphical objects or playback state."""
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from functools import cached_property, partial
 from itertools import combinations
 
@@ -11,6 +11,7 @@ import pynapple as nap
 
 from ..style.scales import short_names
 from .fields import Field, fields_of
+from .filters import Filters, carried
 from .reductions import (
     BLOCK_VALUES,
     Window,
@@ -26,7 +27,8 @@ from .reductions import (
 )
 
 FEW_LABELS = 12  # that a field can have to label intervals without being asked for
-FINE = 4  # columns per pixel in which each unit draws one event of a crowded window
+FINE = 4  # events per pixel and unit from which on a burst draws one tick per pixel
+PEAK = 3  # times the rate of the fastest unit at which its ticks are brightest
 
 
 @dataclass(frozen=True)
@@ -391,7 +393,9 @@ class Events:
     times: np.ndarray
     xy: np.ndarray  # y is minus the source position of the unit, so the first lies on top
     drawn: np.ndarray | slice = slice(None)  # which of them get a tick
-    crowd: np.ndarray | int = 1  # how many events each tick stands for
+    crowd: np.ndarray | None = None  # how many events each tick stands for, if they crowd
+    full: float = 1.0  # how many of them make a tick as bright as it gets
+    pixels: np.ndarray | None = None  # the middle of the pixel of each tick, in local seconds
 
     def row_times(self, row, bounds=None):
         """Select an original row, optionally clipped to the visible part of the slice."""
@@ -404,7 +408,9 @@ class Events:
 
 
 def _thin(times, y, window):
-    """The first event of each row in each column of the window, and how many it stands for.
+    """The first event of each row in each pixel of the window, and how many it stands for.
+
+    Return also the middle of these pixels. They are anchored to session time zero.
 
     They keep the order of the last events there, as where rows overlap the latest is on top.
     """
@@ -412,7 +418,7 @@ def _thin(times, y, window):
     cuts = np.r_[0, bin_starts(times, window.bin_edges()[1:-1]), len(times)]
     # Neither the events nor the rows of a block of columns take much memory.
     step = max(1, BLOCK_VALUES // max(rows, len(times) // len(cuts)))
-    drawn, crowd = [], []
+    drawn, crowd, columns = [], [], []
     for i in range(0, len(cuts) - 1, step):
         window.check()
         edges = cuts[i : i + step + 1]
@@ -429,7 +435,24 @@ def _thin(times, y, window):
         filled = cell[np.sort(last[count > 0])]
         drawn.append(start + first[filled])
         crowd.append(count[filled])
-    return np.concatenate(drawn), np.concatenate(crowd)
+        columns.append(i + filled // rows)
+    middles = window.pixel * (window.first_bin + np.concatenate(columns) + 0.5)
+    return np.concatenate(drawn), np.concatenate(crowd), middles - window.center
+
+
+def _full(group, indices, window):
+    """How many events in a pixel are as bright as it gets.
+
+    It follows from the rates in the whole session, so that one brightness means one rate
+    wherever the window is. Up to one event the ticks of a unit hardly ever overlap.
+    """
+    if isinstance(group, nap.Ts):
+        rates = np.array([len(group) / max(group.time_support.tot_length(), window.pixel)])
+    else:
+        rates = np.asarray(group.rates, dtype=float)
+        rates = rates if indices is None else rates[list(indices)]
+    rates = rates[np.isfinite(rates)]
+    return PEAK * window.pixel * float(rates.max(initial=0.0))
 
 
 def spike_window(group, window, indices=None):
@@ -452,10 +475,12 @@ def spike_window(group, window, indices=None):
     xy = np.empty((len(times), 2), dtype=np.float32)
     xy[:, 0] = times - window.center
     xy[:, 1] = y
-    fine = replace(window, pixels=FINE * window.pixels)
-    if len(times) <= count * fine.pixels:
+    full = _full(group, indices, window)
+    crowded = full > 1 or len(times) > FINE * count * window.pixels
+    if not len(times) or not crowded:
         return Events(window, times, xy)
-    return Events(window, times, xy, *_thin(times, y, fine))
+    drawn, crowd, pixels = _thin(times, y, window)
+    return Events(window, times, xy, drawn, crowd, max(1.0, full), pixels)
 
 
 @dataclass(frozen=True)
@@ -598,19 +623,30 @@ class IntervalGroups:
         self.field = field
         self.codes, self.names = field.groups
         self.shown = np.ones(len(self.names), dtype=bool)
-        self.counts = None  # of the intervals with each label and a length on show
+        self.counts = None  # of the intervals with each label that pass the other filters
         self.positions = np.arange(len(self.names))  # row of each label among those on show
         self.n_visible = len(self.names)
         self.separate = False
 
-    def set_visible(self, code, visible):
-        """Keep the rows in sync with the labels on show. None stands for all labels."""
-        if code is None:
-            self.shown[:] = visible
-        else:
-            self.shown[code] = visible
+    def show(self, shown):
+        """Show these labels, with the rows in sync."""
+        self.shown = shown
         self.positions = np.cumsum(self.shown) - 1
         self.n_visible = int(self.shown.sum())
+
+
+def closest(tracks, whole, videos=False):
+    """The fewest seconds worth a look: ten samples of the fastest trace, or a tenth of the
+    `whole` session if it has only a few of them.
+
+    Events, the ends of intervals and frames can lie closer, so those ask for 10 ms or less.
+    """
+    steps = [np.diff(track.source.t[:10_000]) for track in tracks if track.kind == "trace"]
+    spans = [10 * float(np.median(step[step > 0])) for step in steps if (step > 0).any()]
+    if not spans:
+        return 0.001
+    alone = not videos and all(track.kind == "trace" for track in tracks)
+    return min(whole / 10 if alone else 0.01, *spans)
 
 
 def neighbor(times, t, forward):
@@ -683,7 +719,8 @@ class Track:
         self.fields = fields_of(obj)
         support = obj if self.kind == "intervals" else obj.time_support
         self.support = support.values  # one (start, end) row per epoch
-        self.groups = self.lengths = self.visible = None
+        self.groups = self.visible = None
+        self.filters = Filters(self)
         if self.kind == "intervals":
             self.group_intervals(self.usual_labels())  # which also sets self.read
         # All timestamps in order, those of a group merged. A subclass reads them from a file,
@@ -781,6 +818,11 @@ class Track:
         """Whether each row holds shares of one."""
         return self.shares_issue is None
 
+    @property
+    def count(self):
+        """How many columns, units or intervals the fields tell about."""
+        return len(self.source if self.kind == "intervals" else self.labels)
+
     def field(self, name):
         if not isinstance(name, str) or name not in self.fields:
             raise ValueError(f"Unknown metadata field {name!r} for {self.name}")
@@ -870,10 +912,12 @@ class Track:
             self.group_intervals(None)  # they were turned off
         if self.groups and groups and name == self.groups.name:
             self.groups.separate = groups.separate
-            for code in np.flatnonzero(~groups.shown):
-                if (new := self.groups.field.code_of(groups.field, code)) is not None:
-                    self.groups.set_visible(new, False)
-        self.show_lengths(old.lengths)
+        for name, kept in old.filters.chosen.items():
+            new = self.fields.get(name)
+            if new is None or not (new.plain if isinstance(kept, frozenset) else new.numeric):
+                raise ValueError(f"The filter of {self.name} needs the field {name!r}")
+            self.filters.keep(name, carried(old.fields[name], new, kept))
+        self._filter()
 
     def become(self, new):
         """Hold the data of another track, for all views and layers that refer to this one."""
@@ -881,30 +925,29 @@ class Track:
 
     def show_label(self, code, visible):
         """Show or hide the intervals with one label, or all of them with None."""
-        self.groups.set_visible(code, visible)
+        shown = self.groups.shown.copy()
+        shown[slice(None) if code is None else code] = visible
+        kept = None if shown.all() else frozenset(np.flatnonzero(shown).tolist())
+        self.filter(self.groups.name, kept)
+
+    def filter(self, name, kept):
+        """Keep only these intervals in every plot. None lets go of the filter of a field."""
+        self.filters.keep(name, kept)
         self._filter()
 
-    def show_lengths(self, lengths):
-        """Leave out the intervals beyond these two lengths. None brings them back."""
-        self.lengths = lengths
-        self._filter()
+    @property
+    def lengths(self):
+        """The name of the field with the lengths of the intervals."""
+        return next(name for name, field in self.fields.items() if field.lasting)
 
     def _filter(self):
         """Work out once which intervals are left, for drawing, navigation and the table."""
-        groups, starts, masks = self.groups, self.support[:, 0], []
-        if self.lengths is not None:
-            # A difference of two times is not exact to the last digit, and pynapple cuts a
-            # microsecond off an interval that touches the next one.
-            low, high = self.lengths[0] - 1.5e-6, self.lengths[1] + 1.5e-6
-            taken = self.support[:, 1] - starts
-            masks.append((low <= taken) & (taken <= high))
+        groups, filters, starts = self.groups, self.filters, self.support[:, 0]
         if groups is not None:
-            # The only mask so far is that of the lengths. A hidden label counts as well.
-            codes = groups.codes[masks[0]] if masks else groups.codes
+            codes = groups.codes[filters.passing(but=groups.name)]  # also of a hidden label
             groups.counts = np.bincount(codes, minlength=len(groups.names))
-            if not groups.shown.all():
-                masks.append(groups.shown[groups.codes])
-        self.visible = np.logical_and.reduce(masks) if masks else None
+            groups.show(filters.labels(groups.name))
+        self.visible = filters.passing() if filters.chosen else None
         self.starts = starts if self.visible is None else starts[self.visible]
 
     @property
@@ -912,7 +955,7 @@ class Track:
         return self.visible is None or len(self.starts) > 0
 
     def interval_visible(self, row):
-        """Whether the labels and lengths on show leave the interval at a source position."""
+        """Whether the filters leave the interval at a source position."""
         return self.visible is None or self.visible[row]
 
     def _epoch(self, t):

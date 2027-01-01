@@ -160,22 +160,26 @@ Each input has a view with its name at the top left. The strong line through the
 | Scroll | Zoom around the pointer. Scroll sideways to move the window. |
 | Shift + drag | Measure a time. The ruler tells its length, **L** loops it and `viewer.range` holds its start and end. Double-click it to fit the window to it, and drag either end to adjust it, from any time plot. It stays until **Esc** or the next selection. In a zoomed path in 3D this moves what its box holds. |
 | Alt + scroll | Change the amplitude of traces, the range of image colors or the height of ticks. With Shift it is the width of lines or ticks. |
-| Double-click | Fit the window to a measured time, or to an interval in its own row. Elsewhere it resets the view: the range of traces or colors, the height of ticks, or the zoom of a video or a path. A probe brings all contacts back. Limits, a lock and a gain that you set go as well. The time stays, as all plots share it. |
+| Double-click | Fit the window to a measured time, or to an interval in its own row. Elsewhere it fits the view: the range of traces or colors to what is in view, which then [holds](#scale-and-row-order), the height of ticks, or the zoom of a video or a path. A path in 3D also turns back to its usual angle. A probe brings all contacts back. Limits and a gain that you set go as well. The time stays, as all plots share it. |
 | Click a name | Open or close the [inspector](#the-inspector), which has every setting of that view. |
 | Click the name of an axis | Look along it in a [path in 3D](#a-path-in-3d). Click it again to turn back. |
 | Drag a name | [Move the view](#arrange-the-views), or put a trace on top of another view. |
 | Right-click | A name offers **Inspect**, **Fit to the data**, **Fill the window**, **Hide** and [**Copy as Python**](#copy-as-python). An interval offers **Fit interval** and **Copy as Python**. |
+| Drag a dashed line | Move the [threshold](#thresholds), as far as the row of its trace goes. |
 | Drag a border | Resize the views on both sides. |
 | Corner tools | Fill the window with the view under the pointer, or close it with **×**. A narrow view has only the **×**. |
 
 Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the unit under the pointer, or to the start or end of the interval under the pointer. On a [path](#paths) it goes to the time of the nearest sample.
 
+**Samples.** Zoom in until the samples of a trace are 22 pixels apart, and each gets a dot. The line between them steps back, because it only tells their order. It stays as it is for `"steps"` and for a trace colored by its value. The cursor then goes from dot to dot: a click takes it to the nearest sample of the trace under the pointer, and **←**, **→** and a drag on the ruler to those of the view clicked last. After **Esc** the arrows and the ruler move freely again. Playback always does. Zooming in ends at ten samples of the fastest trace, or at 10 ms if that is longer and there are events, intervals or videos.
+
 **Ruler.** Drag it to move the cursor in a window that holds still. Click the yellow time to type an exact one, then press Enter. If the cursor is out of view, its time waits at that edge with an arrow, and a click goes there.
 
-**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, where a click goes to the next view like **Tab**, the [session](#the-session), the playback speed, an arrow for the session rows and [Find](#find).
+**Bar.** From left to right it has play, buttons for **←** and **→** around what they step through, such as `unit 5`, where a click goes to the next view like **Tab**, the [session](#the-session), the length of the window, the playback speed, an arrow for the session rows and [Find](#find).
 
 - **Session.** The box is the window. Drag it to move the window together with the cursor. A click goes to that time, or to the event or interval under the pointer. Cmd or Ctrl with scroll [zooms](#the-session) the session.
-- **Speed.** Each click takes the next one of 0.25×, 0.5×, 1×, 2× and 4×.
+- **Window length.** Drag it, or click and type one, such as `2`, `250 ms` or `5 min`. The cursor keeps its place, as with **−** and **+**, and the [same limit](#pointer) holds. A double-click brings back the length that the figure opened with. A narrow window leaves it out.
+- **Speed.** Drag it, or click and type one. A double-click plays in real time.
 - **Loop.** While a loop is on, its icon turns it off.
 
 ### Keys
@@ -183,7 +187,7 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | Key | Action |
 |---|---|
 | Space | Play or pause |
-| ← → | Previous or next spike, event, interval or frame |
+| ← → | Previous or next spike, event, interval, frame or sample |
 | Shift ← → | Step a whole window |
 | Cmd ← → | Previous or next start or end in the view that Tab or a click chose last: of its intervals, or of the epochs in its `time_support` |
 | Tab, Shift Tab | Go to the next view or the one before. The keys, an open inspector and a view that fills the window follow, and the bar shows its row |
@@ -204,17 +208,18 @@ Within 6 pixels, a click takes the cursor exactly to an event, to a spike of the
 | Delete or Backspace | While you edit, delete the selected interval |
 | Cmd Z, Shift Cmd Z | Take back the last edit, or make it again |
 | Cmd S | [Save](#edit-intervals) the intervals under edit, or those clicked last |
-| R | Reset the window and all views. The cursor stays at its time. The window is the one that the figure opened with, or as long a one around the cursor if that lies elsewhere. The loop ends, and every view does what it does on a double-click, except that the contacts of a probe stay. The timeline shows the whole session again. The same as `viewer.reset()` |
+| R | Reset the window and all views. The cursor stays at its time. The window is the one that the figure opened with, or as long a one around the cursor if that lies elsewhere. The loop ends, traces and images take the range of the whole session again, and videos and paths do what they do on a double-click. The contacts of a probe stay. The timeline shows the whole session again. The same as `viewer.reset()` |
 | Backspace | Go back to the view before the last jump. After **R** this brings back the window and the loop, but not the ranges |
 | Cmd C | [Copy the selection as Python](#copy-as-python) |
-| / or Cmd K | [Find](#find) anything, or see all keys. **?** works too |
+| / or Cmd K | [Find](#find) anything |
+| ? | See all keys and what the pointer does |
 | Esc | Close or let go, one thing at a time: a list or menu, a drag, the selection or the measured time, the edit of intervals, a view that fills the window, the inspector, the view that the arrows step through and the session rows. Letting go of a selection also gives the arrows back to time |
 
 Ctrl works like Cmd. Letters and signs follow what your keyboard types, whatever its layout. Hold an arrow, `+` or `-` to repeat it. In an open menu or list the arrows and Enter move and choose.
 
-**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals or to video frames. For anything else, such as a trace, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in the bar. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright until **Esc**, and its timestamps take the bar. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
+**← and →** step through the view of the selection, else through the one clicked last. Before the first click that is the first time plot. They go to the spikes of a selected unit, to events, to the starts of intervals, to video frames or to the [samples](#pointer) of a trace that is close enough to show them, if the next one is within a quarter window. For anything else, such as a trace from further away, a path, a measured time or a raster without a selected unit, they move the cursor and the window by a quarter window. **Tab** goes around all views as they lie on screen, and then to events and intervals that are hidden but still drawn over other views or in the bar. A group begins with the unit that was selected there last, else with its top one. The name of the view is bright until **Esc**, and its timestamps take the bar. **Esc** gives the arrows back to time, until the next click or Tab. The selection goes along, and so does a loop around a selected interval.
 
-**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Traces then fit that window again and keep their gain. A locked range stays as it is. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval or measured time, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
+**Backspace** pauses and brings back the cursor, the window and the loop from before the last jump, up to 50 times in a row. Ranges and gains stay as they are. Jumps are Home, End, Cmd ← →, a reset, a typed time, a framed interval or measured time, a move in the session, and a time, event or interval chosen in [Find](#find) or the inspector. Steps with the arrows and clicks in a plot are not.
 
 ### Playback
 
@@ -233,7 +238,7 @@ Press **D** or click the arrow in the bar. Each input has a row with its own tim
 ![The session open below the plots, with one row for each of six inputs. The pointer reads an interval.](images/session.png)
 
 - **Highlight.** The bright row is that of the view that the keys act on.
-- **Point** at a row to read the nearest event or interval, the firing rate of a group or the sampling rate of a signal, beside the time below the rows. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. In an open row without one there, it lets go of what is selected in another input. A drag moves the cursor.
+- **Point** at a row to read how much the input holds, such as **12 units**, and the nearest event or interval, the firing rate of a group or the sampling rate of a signal, beside the time below the rows. A click goes there and selects it, so **←** and **→** carry on from it, even without a view. In an open row without one there, it lets go of what is selected in another input. A drag moves the cursor.
 - **Zoom.** Hold Cmd or Ctrl and scroll over the rows or the bar to see a part of the session around the pointer, and scroll sideways to move along. The window of the plots stays as it is. A thin line at the upper edge tells which part of the session is on show. You can zoom in until single timestamps stand apart, also far into the window. When the window leaves that part, the timeline brings it back into the middle. A part shorter than two windows follows the cursor instead. It holds still while you drag or if you look elsewhere during playback. Double-click or press **R** for the whole session.
 - **Eye.** Hide a view or bring it back. A click on the name of a hidden one shows it, too.
 - **Drag a name** to give the view a [place](#arrange-the-views).
@@ -249,9 +254,9 @@ The inspector at the right edge tells what a view is, how it looks and what its 
 
 The ruler icon at the top keeps the [guides](#guides) of the view on screen. Below it every inspector has the same order, with a line between two parts:
 
-1. **What is shown:** the way to draw it, the range of traces, order, labels and filters.
-2. **How it looks:** colors, the range of an image, sizes and names.
-3. **Other views:** what lies on top, the probe and the shades.
+1. **What is shown:** the way to draw it, the range and thresholds of traces, the labels of intervals.
+2. **How it looks:** colors, the range of an image and the **Style** of the marks.
+3. **Other views:** what lies on top, the probe and where else intervals show.
 4. **Rows:** a table of all rows, then the fields of the selected one.
 
 The line below the name counts the rows, such as **3 of 12 units** when some are hidden. Rest the pointer on it for the type of the data and the time that it covers. Every setting starts automatic. Sizes then show no number, and most others show what viz chose. Sizes and the range of traces go on fitting the plot until you change them.
@@ -259,37 +264,47 @@ The line below the name counts the rows, such as **3 of 12 units** when some are
 | Control | Use |
 |---|---|
 | A field with an arrow | Opens a list. Rest the pointer on a color or map to see it in the plots, and click to keep it. Lists of more than 12 entries have a search field. **Auto** below a list goes back to what viz chooses. |
-| A number | Drag it sideways, Cmd-click (Ctrl-click elsewhere) to type it, or double-click for automatic. |
-| Two handles | The ends of a color map under **Range**, or the shortest and longest interval under **Length**. Double-click for automatic. |
+| A number | Drag it sideways, or click to type it and press Enter. For automatic leave it empty or double-click. |
+| Two handles | The ends of a **Range** in a histogram of the values, or of the filter in a column head. Double-click for automatic. |
+| **Style** | Opens the shape, width, height and opacity of what is drawn, the **Names** on intervals or the **Equal axes** of a path. A number beside it, as in **Style 2**, counts what you changed, and resting the pointer on it tells what. **Auto** takes all of that back. |
+| An arrow in the head of a table | Filters the rows by this column and colors them by it. Units can also lie on its scale, and intervals can have its values as [labels](#interval-labels-and-lengths). |
 | A small square | The color of a row, label, layer or body part. Click to change it. The square of an interval changes its whole label. If all rows have the same color, point at a row to see its square. |
 | An eye | Hides a row, label or layer. Alt-click shows only this row or label, and a second Alt-click brings all back. Shift-click on the eye of a channel or unit does the same to all rows since the last eye that you clicked. |
 | The eye in the head of the table | Hides all rows, to pick a few of many channels. It is crossed as long as any row is hidden, and a click then brings all back. |
 
 **On top** lists the [layers](#layers) over a plot, and **Add** offers the other inputs that fit there.
 
-**Rows and fields.** The table has every row with as many metadata fields as there is room for. Rest the pointer on a column head for the range of all rows. Point at a row and it stands out in the plots, while the others step back. Click it to keep that, and to see what the table has no room for below it. Rest the pointer on a value for its whole text or all of its digits.
+**Rows and fields.** The table has a row for each channel, unit, contact or interval and a column for each field. Columns beyond the edge come in view with a sideways scroll, **Shift + scroll** or a drag of the bar below the heads, while the names and the eyes stay in place. Rest the pointer on a column head for the range of all rows. Point at a row and it stands out in the plots, while the others step back. Click it to keep that, and to see below the table what it has no room for. Rest the pointer on a value for its whole text or all of its digits.
 
-- Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the count, such as **6 of 41**, to search and tick others. Fields that hold an array, such as a waveform, are drawn for the selected row.
+- Until you choose, viz shows up to six fields, always with those that sort and color the rows. Click the **+** at the right of the search bar to search and tick others. A new one becomes the last column. Fields that hold an array, such as a waveform, are drawn for the selected row.
 - **now** is the value at the cursor. For stacked areas, **in view** is the mean of all samples in the window. For intervals and events viz adds their times and lengths.
-- Click a column head, or a field of the selected row, to sort by it. A second click turns the order around, and a third brings back the original one. Channels and units in the plot follow.
-- Tables of more than 12 columns, units or body parts have a search field. It finds a row by its name, or by a text in one of the fields on show, such as `CA1` or `layer 5`. The eye beside it hides all other rows in the plot, and a second click brings them back.
+- Click a column head, or a field of the selected row, to sort by it. A second click turns the order around, and a third brings back the original one. Channels and units in the plot follow. A head with a line of colors below its name gives the rows their colors.
+- **Filters.** The arrow beside the name of a column keeps the rows with some labels, such as `CA1`, or with a number between two handles, such as a rate above 1 Hz. Alt-click a label to keep only that one. Several columns count together. A funnel then takes the place of the arrow, and the line below the name of the view tells how many are left, such as **8 of 12 units**. Rows without a value do not pass a range. The eyes still hide single rows, and the eye of one that a filter leaves out brings it back and ends that filter. In a view that follows a probe the filters choose among the rows of the kept contacts.
+- Hidden rows stay at the end of the table in gray. Intervals have no eyes of their own, and a filter hides them in every plot.
+- The search bar above the table finds a row by its name, or by a text in one of the fields on show, such as `CA1` or `layer 5`. The eye beside it hides all other rows in the plot, and a second click brings them back.
 - Click a row to select it. An interval or event also moves the cursor to its start.
+
+![The list behind the arrow of the column rate, in the inspector of 20 head direction units. Its filter keeps the 12 units above 4 Hz, and the others are gray at the end of the table.](images/column-head.png)
 
 ```python
 viewer.inspect("units")  # without a name it closes
 viewer.show_fields("units", "depth", "region", "waveform")
 viewer.set_columns("units", [0, 3, 7])  # only these units, like the eyes in the table
 viewer.set_columns("units", [])  # none of them. Without a list all are back
+viewer.filter_rows("units", "rate", low=1)                      # at least 1 Hz
+viewer.filter_rows("units", "region", labels=["CA1", "CA3"])    # and in one of these
+viewer.filter_rows("units")                                     # no filter any more
+viewer.filter_rows("lfp", "depth", high=400)                    # channels have the same
 ```
 
 ### Find
 
-**/** opens one list over the plots. With nothing typed it has all keys, the actions without a key and what the pointer does. Type to search, then take a line with Enter or a click. **Esc** or a click beside the list closes it.
+**/** opens one list over the plots. With nothing typed it begins with what you can do with the interval and the view clicked last, then has every input. The last line, or **?** in the plots, leads to all keys and what the pointer does. Type to search, then take a line with Enter or a click. **Esc** or a click beside the list closes it.
 
 - **A name** finds a view, also a hidden one, and opens it with its inspector.
 - **A label** finds units, columns, contacts, body parts and intervals, such as `units 12`, `ca1` or `laps left`. Taking one selects it, shows it again if it was left out and goes to the start of an interval. Intervals that a label or a length hides are not searched, so bring those back in the inspector first. The list has 40 rows at most and tells how many more there are.
 - **A number** goes to that time in seconds. It also finds rows by their name, but no label such as `CA1`. After a word it finds a label with both, such as `layer 5`.
-- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, the kept contacts of a probe, and the resets of the layout and of sizes, ranges and colors.
+- **An action** without a key: the [dark](images/viewer-dark.png) and [light](images/viewer-light.png) themes, the kept contacts and the orientation of a probe, and the resets of the layout and of sizes, ranges and colors.
 
 ### Copy as Python
 
@@ -339,10 +354,10 @@ By default, [three cameras lie above licks and trials](images/gallery-ibl-layout
 The view under the pointer shows what its height means. Guides keep that on screen, with the same marks and without changing the size of the plots.
 
 - **Values.** A single trace, areas and rows on a scale have lines across the plot with their values at the right edge. The lines pass behind traces and spikes, and over areas and images. A path has ticks at the left and the lower edge that follow its zoom.
-- **Names.** A stack, a raster and an image have the names of their rows at the left edge. A stack whose rows share a range also has a scale bar.
+- **Names.** A stack, a raster and an image have the names of their rows at the left edge. The scale bar of a stack moves to the row under the pointer.
 - **A path in 3D** needs room for its values. Under the pointer it shows the names of its axes, and with guides also their values, each at a line of a grid on the walls.
 
-**G** switches the guides of the view clicked last and **Shift G** those of all views. The ruler icon in the [inspector](#the-inspector) does it for the view it tells about. Intervals and single events have none. At first only the pointer shows them. One value of each axis has the unit.
+**G** switches the guides of the view clicked last and **Shift G** those of all views. The ruler icon in the [inspector](#the-inspector) does it for the view it tells about. Intervals and single events have none. At first only the pointer shows them, except for the scale: traces always have a scale bar in the corner, which the values of a single trace replace, and images the values at the ends of their colors beside the name. Rows that are fitted one by one have no scale in common, so their bar comes with the pointer. One value of each axis has the unit.
 
 ```python
 viewer = viz.show(session, guides=True)  # in all views
@@ -385,7 +400,7 @@ The two lines keep their own sample times and share one value scale. The gap com
 | `viewer.remove_layer("raw", "filtered")` | Remove this placement. The source stays available. |
 | `viewer.select_interval("raw", "trials")` | Choose the interval set that **L** loops over this view. |
 
-The first interval set also shades the other time plots faintly behind their data, as long as its own view has a place. **Shade others** in the inspector of a set, or `viewer.shade(name, False)`, switches this for any set. A selected interval of any set shades every other time plot in its own color, fainter than its band. Over an image only its two edges show.
+The first interval set also shades the other time plots faintly behind their data, as long as its own view has a place. **Shown on** in the inspector of a set lists where else it is: **All others** is this shade, and each plot below it can have the stronger bands of a [layer](#layers). **Auto** goes back to what viz chooses. In Python, `viewer.shade(name, False)` switches the shade for any set. A selected interval of any set shades every other time plot in its own color, fainter than its band. Over an image only its two edges show.
 
 ## Shared probes
 
@@ -417,15 +432,16 @@ Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `
 - **Drag a box** to keep its contacts in every view that follows. **Esc** cancels the box. An empty one or a double-click brings all contacts back.
 - **Click the number at the tip of a shank** to keep only that shank. Shift-click adds or drops it. A second click brings all back.
 - **Click a contact** to select it and its row in the other views, or the first of several units on it. Selecting a channel or a unit marks its contact in turn. Hovering highlights the contact and all of its rows without a click, and the name line tells them. The selection is dropped once its contact or row is left out.
-- **On its side.** By itself the depth goes along the longer side of the view. Drag the name of the probe to the top or bottom edge of the window, or pass a layout such as `["Probe A", "LFP", "Units"]`, and the probe lies in a [low row](images/probe-on-its-side.png) with its tips at the left. **Orientation** in the inspector, or `viewer.set_orientation("Probe A", "upright")`, keeps it **upright** or **sideways** wherever it is.
+- **The table of contacts.** Click the name of the probe for a list of all contacts with their shank, position and rows. Its heads, eyes and search work as [for channels](#the-inspector), but for every view that follows: filter **y_um** to keep a range of depths, or hide a broken contact with its eye. A box or a shank picked on the probe replaces that choice, and ends a filter that it does not fit.
+- **On its side.** By itself the depth goes along the longer side of the view. Drag the name of the probe to the top or bottom edge of the window, or pass a layout such as `["Probe A", "LFP", "Units"]`, and the probe lies in a [low row](images/probe-on-its-side.png) with its tips at the left. **Stand Probe A upright** and **Lay Probe A on its side** in [Find](#find), or `viewer.set_orientation("Probe A", "upright")`, keep it **upright** or **sideways** wherever it is.
 - **LFP or units.** The probe shows one input at a time, with its name beside that of the probe. A bright contact has a row on show there. A faint one is left out or skipped by **Every**. A dim one has no row in this input, such as a contact without a unit. Click the name of the input to choose another, or use **Shows** in the inspector or `viewer.set_probe("Probe A", shows="Units")`. Until you do, it is the first view that follows, and an image only without any other.
 - **Density of units.** While the probe shows units, bars beside each shank tell how many lie at each depth. Every unit on show is one piece in its own color, so a bar also tells which labels meet there.
 - **Colors.** The rows of the first probe are blue, those of the second one ochre, then teal and purple. Colored by **shank** they have shades of that color, from the first shank to the last. A contact has the color of its row in the input on show, or gray without one. Of several units the first one on show gives the color. **Color** or `viewer.set_color("Probe A", by="y_um")` follows a position instead and changes nothing else. A probe that shows no input has the colors of the depth.
-- **Every** in the inspector shows every nth depth row from the lowest selected row on each shank. The contacts in between turn faint as long as the probe shows a frame. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.
-- **Follow the probe.** The link beside **Probe** in the inspector of a view tells whether its rows follow. Click it to keep the current rows. Hiding a channel by hand breaks the link too, while the units go on following.
+- **Every … depths** in the inspector shows every nth depth row from the lowest selected row on each shank. The contacts in between turn faint as long as the probe shows a frame. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.
+- **Follow the probe.** The switch **Follows** in the inspector of a view tells whether its rows follow the probe named beside it. Turn it off to keep the current rows. Hiding a channel by hand turns it off too, while the units go on following. A [filter](#the-inspector) does not: both count together. Click the name to open the probe.
 - A view without any rows left stays in place and stops its data reads. Paths keep their X and Y columns.
 
-In Python, `viewer.select_contacts("Probe A", ids, step=4)` sets the selection and the step. The probe is its name or the object. Pass `targets=["LFP"]` to leave other views unchanged. `viewer.selected_contacts(probe)` returns the kept contact IDs in probe order, before the step. `viewer.select_contacts(probe)` restores all rows and targets.
+In Python, `viewer.select_contacts("Probe A", ids, step=4)` sets the selection and the step, and `viewer.filter_rows("Probe A", "y_um", low=200, high=400)` keeps the contacts at these depths. The probe is its name or the object. Pass `targets=["LFP"]` to leave other views unchanged. `viewer.selected_contacts(probe)` returns the kept contact IDs in probe order, before the step. `viewer.select_contacts(probe)` restores all rows and targets.
 
 **Open Ephys and Kilosort4.** Use the geometry for the recorded stream. For example, [ProbeInterface's Open Ephys reader](https://probeinterface.readthedocs.io/en/main/neuropixels_readers.html) reads the experiment's `settings.xml`. Its [probe attributes](https://probeinterface.readthedocs.io/en/main/api.html) include `contact_ids`, `contact_positions`, `shank_ids` and `device_channel_indices`. Use the device mapping and your preprocessing column order to match the LFP. For sorted units, follow the [Kilosort channel map](https://kilosort.readthedocs.io/en/latest/export_files.html) back to the sorter input and then to contact IDs. Keep the same coordinate origin for contact and unit positions.
 
@@ -478,18 +494,20 @@ viewer.set_marks("camera", brightness=1.4)
 
 ### Scale and row order
 
-- **Range** fits the traces and expands with them. Drag or type a fixed one, or close the **lock** to keep the present one, so that a larger peak elsewhere does not rescale the plot. Open the lock, double-click the range or the plot to follow the data again.
-- **Shared** compares amplitudes across the channels of a stack. The middle of each row is zero. Channels that lie far from zero for how much they change, such as 1000 ± 1, would be flat lines, so each one has its own middle. They still share one range. **Per row** fits each channel separately and offers a common **Gain**. With a lock, a column you add later fits once and then holds too.
+- **Range** is that of the whole session, so a window looks the same whichever way you got there. It leaves out rare values far beyond the middle 99%, such as artifacts. A bright mark along the upper or the lower edge tells where a line leaves the plot. Of long recordings viz looks at pieces spread over the session. Double-click the plot to fit the range to what is in view. It then holds wherever you go, with bright numbers in the inspector and a bright scale bar, or bright values where guides or the pointer show those. Double-click the range or press **R** for that of the session.
+- **A range of your own.** The inspector has a histogram of the values, of a recording on disk from the same pieces. Its handles are the range. Rare values such as ripples can lie beyond them, so drag a handle out to take them in, or type the number below. The histogram of a stack is about all rows on show, or about the selected one, and its handles move together.
+- **Shared** compares amplitudes across the channels of a stack. The middle of each row is zero. Channels that lie far from zero for how much they change, such as 1000 ± 1, would be flat lines, so each one has its own middle. They still share one range. **Each row** fits each channel separately, and the handles and the number below them are a common gain. The range of a stack follows the channels on show, so type one to keep it while you hide some.
+- **Crowded rasters.** Where the ticks of a unit would run together, each pixel has one tick, and the more events it stands for the stronger it is. The strongest stands for three times the rate of the fastest unit on show, so the same strength means the same rate at every such zoom and anywhere in the session. Zoom in for single ticks at full strength.
 - **Alt + scroll** over the plot changes the amplitude of either kind and of a single trace. At a high gain a peak can extend into a neighboring row.
 - **Sorting.** Click a head of the table in the inspector. A second click turns the order around and a third restores the given one. A click on the first head turns the given order around. To sort by a field without a column, tick it in the list of fields or click it below the table for a selected row. Equal keys keep their source order, and missing entries come last. Each row keeps its color when it moves.
-- **On a scale.** **Rows → On a scale** places each unit of a raster at its value, such as a depth or a preferred direction. It takes the number that sorts the units, or else the first one in the table. Another click on the head of that number turns the scale around. Units without a value stay below the scale. An image with numbers as columns has the same line.
+- **On a scale.** Click the arrow in the head of a number and turn on **Place rows on its scale**. Each unit of a raster then lies at its value, such as a depth or a preferred direction. Another click on that head turns the scale around. Units without a value stay below the scale. An image with numbers as columns has the line **Rows → On a scale** instead.
 
 ```python
 viewer.set_scale("skeleton", "independent")  # each row for itself
-viewer.set_scale("lfp", locked=True)         # keep the shared fit
+viewer.set_scale("lfp", locked=True)         # keep the present range
 viewer.set_scale("lfp", limits=(-500, 500))  # fixed limits in source units
 viewer.set_scale("lfp", gain=2)              # twice as high as the fit
-viewer.refit("lfp")                          # clear the lock and gain
+viewer.refit("lfp")                          # fit what is in view and hold that
 viewer.sort_by("lfp", "group")
 viewer.set_color("lfp", by="group")
 viewer.sort_by("units", "preferred_direction", scale=True)
@@ -500,9 +518,9 @@ For descending order, pass `descending=True`. On a scale the highest value is on
 
 ### Thresholds
 
-A threshold is a dashed line across a trace, or across the row of a column. The inspector of the view shows where the values of the whole recording lie, and how many samples lie above the threshold. Click that histogram to put a threshold on a single trace or on the selected row. Drag its handle or the number below it to move the line, or type a number. Double-click takes it away. A trace on disk has only the number, because a histogram would read all of it.
+A threshold is a dashed line across a trace, or across the row of a column. Click the histogram in the inspector, between the handles of the range or beyond them, to put one on a single trace or on the selected row. Drag the line there or in the plot, or drag or type its number. Double-click it in the inspector to take it away.
 
-The plot is shaded where Pynapple's `Tsd.threshold` finds something, and follows the line while you drag the handle. Under **Finds** choose whether that is above or below the line. The icon beside it copies the Python for a notebook, such as `session["speed"].threshold(5.0, "above").time_support`.
+The plot is shaded where Pynapple's `Tsd.threshold` finds something, and follows the line while you drag it. The button beside the number tells how much of the recording that is, such as **12 % above**. Click it for what lies below the line instead. Of a long recording this is an estimate from the same samples as the histogram. The icon beside it copies the Python for a notebook, such as `session["speed"].threshold(5.0, "above").time_support`.
 
 ```python
 viewer = viz.show({"speed": viz.Traces(speed, threshold=5), "runs": nap.IntervalSet([], [])})
@@ -510,7 +528,7 @@ viewer.set_threshold("speed", 2, "below")
 rests = viewer.threshold_intervals("speed")  # of the whole recording
 ```
 
-To correct what is found, [edit](#edit-intervals) a set of intervals and choose the threshold under **Copy from**. The set can be empty at first, as `runs` is here. It is a copy, so moving the line later never touches your edits. A set with labels does not take these intervals, because they have none, and a trace on disk is not in the list. For that call `viewer.take_intervals("runs", "speed")`, which reads all of it.
+To correct what is found, [edit](#edit-intervals) a set of intervals and choose the threshold under **Replace with**. The set can be empty at first, as `runs` is here. It is a copy, so moving the line later never touches your edits. A set with labels does not take these intervals, because they have none, and a trace on disk is not in the list. For that call `viewer.take_intervals("runs", "speed")`, which reads all of it.
 
 The columns of a `TsdFrame` have their own: `viewer.set_threshold("metrics", {"theta": 0.5})`, then `viewer.threshold_intervals("metrics", "theta")`. `viewer.thresholds` and `viewer.threshold_methods` give all of them.
 
@@ -556,7 +574,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 - **A regular clock** has more than half of its steps in and around the window within half a step of their median. Repeated timestamps do not count.
 - **Missing values.** An empty bin shows the background, and so does a channel without a finite value in it. Zero has a color.
 - **Mean** averages finite samples per channel in each bin. Choose **RMS** or pass `statistic="rms"` for the root mean square when opposite signs would cancel. A single sample then shows its magnitude.
-- **Range.** One range for all rows spans the values in view and expands with later ones. Rare values far beyond all others, such as an artifact, are left out: the range then ends where the outer 0.5% begin. Probabilities always keep their highest value. A change of the map keeps the range. The map that viz chose for the first values stays as well, until the values are fitted again. A double-click, **Fit to the data** in the menu of the name, `viewer.refit(name)` and a reset fit the visible values again. For a fixed range, drag the handles of the histogram, type **From** and **To** in the list of maps, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
+- **Range.** One range for all rows spans the values of the whole session, in cells as long as a pixel of the first window. The values at its ends stand beside the colors. Rare values far beyond the middle 99%, such as an artifact, are left out and get the color of the end. Probabilities keep their highest value. A change of the map keeps the range. A double-click, **Fit to the data** in the menu of the name and `viewer.refit(name)` fit what is in view and hold that, with bright values. A reset returns to the session. For a fixed range, drag the handles of the histogram, type the numbers below it, or pass `limits` to [`viewer.set_color`](#colors). Mean and RMS keep separate ranges.
 
 ### Probabilities
 
@@ -596,7 +614,7 @@ viewer.set_color("Path", by="speed")
 - **Current point** uses the last finite pair at or before the cursor in the same support interval. It can precede the displayed path. If there is no such pair, the dot disappears.
 - **Spikes.** Select a unit in a raster, and its spikes in the window lie on every path, in the color of the unit.
 - **Behind** adds a faint cloud from **All** of the recording, from what is in view now or from an interval set. In Python pass any `IntervalSet` as `reference`. Use a shorter epoch for a large recording. The default skips the cloud.
-- **Equal axes** gives all axes of a path the same scale, which suits positions. Turn it off or pass `equal_aspect=False` for columns in different units.
+- **Equal axes** under **Style** gives all axes of a path the same scale, which suits positions. Turn it off or pass `equal_aspect=False` for columns in different units.
 - **Follow**, or `follow=True`, moves a closer view along with it, in 2D and in 3D. The picture stands still while the point is around its middle and stops at the end of the path. You can still drag it elsewhere, and it comes back when the time goes on.
 - **Zoom.** Otherwise the picture holds its place during playback and seeks. A double-click, **Fit to the data** or `viewer.refit(name)` fits the path and its reference at the current time. Without a reference it fits the path of the whole visible window, however short the trail is.
 
@@ -610,22 +628,28 @@ viewer.set_state_space("Path", "x", "y", "z", trail=3, angle=(-60, 25))
 
 ![A flight in a box, colored by its speed, with a gray shadow on the floor and the spikes of the selected unit on the path. The pointed sample has a line to the floor, and its x, y and z stand beside the name.](images/path-3d.png)
 
-- **Turn** the box with a drag. Click the name of an axis to look along it, and again to turn back. A fit keeps the angle.
+- **Turn** the box with a drag. Click the name of an axis to look along it, and again to turn back. A double-click or **R** brings back the usual angle with the whole path. **Fit to the data** keeps yours.
 - **Zoom and move.** The box is the frame of this path. Scroll for a closer look at the sample closest to the pointer, and Shift + drag to see what lies beside it. The box stays where it is, and its walls cut the rest. Outside, a thin gray line shows where the path goes on, and the current point is a small dot. Seen along an axis, a zoom keeps what lies in front and behind, as on a flat path. **Follow** moves what the box holds along with it. Scroll back to see the whole path again, or double-click.
-- **Angle** in the inspector turns it with two numbers. **Turn** is the azimuth and **Tilt** the elevation of the viewer in degrees, in the order of `angle`. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
+- **Angle.** In Python `angle` is the azimuth and the elevation of the viewer in degrees. From (-90, 90) the path looks like the flat one of x and y, and from (-90, 0) like the one of x and z.
 - **Depth.** The shadow of the path lies on the floor, right below it, and a line joins the current point to it. Where the path crosses itself, the part in front covers the other one. The current point and the spikes are never covered. There is no perspective, so a length along an axis looks the same anywhere in the box. From below there is no shadow.
 - **Box.** It holds what the last fit saw, and makes room for a path that leaves it. A side that a zoom has cut waits with this until you scroll back. Only the edges behind the path are drawn. Point at the view to see the names of its axes. [Guides](#guides) keep them on screen and add values and a grid.
 
 ### Interval labels and lengths
 
-An interval set opens with the labels of its `label` or `category` [metadata](https://pynapple.org/generated/pynapple.IntervalSet.set_info.html), or else of its first text field with 2 to 12 different values. They name and color the bands. In the inspector:
+An interval set opens with the labels of its `label` or `category` [metadata](https://pynapple.org/generated/pynapple.IntervalSet.set_info.html), or else of its first text field with 2 to 12 different values. They name and color the bands.
 
-- **Labels** chooses another field or **None**. A few directions, such as the orientation of each trial, can be labels too. **Rows** shows all intervals together or gives each visible label its own row.
+The arrow in the head of a column has all that its values can do for the intervals:
+
+- **Label by it** writes the values on the intervals and lists them in the inspector. A few directions, such as the orientation of each trial, can be labels too. Turn it off for none.
+- **A row for each** gives each visible label its own row.
+- A list of the labels or a histogram of the numbers filters the intervals. In the column **length** drag the handles to leave out shorter or longer ones.
+
+Above the table:
+
 - **Color** can follow another field than the labels, such as the place of each action, or the length of the intervals.
-- **Names** writes the label where the full text fits, or the number of an interval without one.
-- **Length** shows how long the intervals take. Drag its handles to leave out shorter or longer ones.
+- **Names** under **Style** writes the label where the full text fits, or the number of an interval without one.
 - Point at a label and its intervals stand out in every plot, while the others step back.
-- The eye beside a label hides its intervals. Labels and lengths filter every view, the arrows and loops. The original interval IDs stay. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
+- The eye beside a label hides its intervals. A filter counts for every view, the arrows and loops, also when other labels take over. The original interval IDs stay. **Missing (null)** distinguishes missing values from the text `Missing` when both occur.
 
 To label and filter behavior bouts by action while coloring them by location, use separate fields.
 
@@ -646,6 +670,7 @@ viewer.set_color("Behavior", by="location")
 |---|---|
 | `viewer.group_intervals("Behavior", "action")` | Label the bouts in one row. Pass `separate=True` for one row per action, `named=False` for no text on the intervals, `labels=[...]` for [all that can occur](#edit-intervals) in their order or `None` as the field for no labels. |
 | `viewer.set_category_visible("Behavior", "Rest", False)` | Hide resting bouts. `None` stands for those without a label. Call `viewer.show_categories("Behavior")` to restore all actions. |
+| `viewer.filter_rows("Behavior", "location", labels=["Arena"])` | Show only bouts in the arena, whatever labels them. |
 | `viewer.show_lengths("Behavior", shortest=0.5, longest=10)` | Show only bouts of 0.5 to 10 s. Leave out a bound to have none. |
 | `viewer.replace("Behavior", found)` | Show another `IntervalSet` under this name, such as what a detector finds with a new threshold. Time, layout, labels, colors and filters stay. It has to lie within the session. |
 
@@ -674,13 +699,15 @@ Open the inspector of the video to switch **Points** and **Links** independently
 
 ### Edit intervals
 
-Click a set of intervals and press **E**, or turn on **Edit** in its inspector. Its name then says **editing**, and until **E** or **Esc** the pointer can change it. Without this nothing changes your data.
+Click a set of intervals and press **E**, or turn on **Edit** in its inspector. Its name then says **editing**, and until **E**, **Esc** or **Done** the pointer can change it. Without this nothing changes your data.
 
-- **Paint a label.** Measure a time with Shift + drag in any time plot, then press the number that the inspector shows beside a label. It replaces whatever was there: intervals that go beyond are cut, and a neighbor with the same label joins in. A border within 3 pixels is met exactly, so zoom in to end close to one. Without a measured time the number labels the selected interval, and **0** clears instead.
+Meanwhile a strip above the bar has the labels with their numbers, and a button for each action below. Those that would do nothing now are gray. In a narrow window the buttons are icons, and a click on **+3** opens the inspector for the labels without room.
+
+- **Paint a label.** Measure a time with Shift + drag in any time plot, then click a label in the strip or press its number. It replaces whatever was there: intervals that go beyond are cut, and a neighbor with the same label joins in. A border within 3 pixels is met exactly, so zoom in to end close to one. Without a measured time the number labels the selected interval, and **0** clears instead.
 - **Move an end.** Drag it, in the row of the intervals or in any plot that shows them as a layer or a tint. It stops at its neighbors and snaps to the cursor, such as at a frame of a video. The ends of two intervals that touch move together, unless you hold Alt.
 - **Add** without replacing anything. Measure a time, then press **A**. Neighbors cut off what they cover, so a rough drag fills a gap exactly. The new interval gets the label that you gave last.
 - **Label.** Select an interval and choose its label under **Selected** in the inspector, or type a new one.
-- **Begin again** from other intervals of the session, such as the result of a detector, or from a [threshold](#thresholds), with **Copy from** in the inspector. This replaces all that are there. It is one edit, so Cmd Z brings them back.
+- **Begin again** from other intervals of the session, such as the result of a detector, or from a [threshold](#thresholds), with **Replace with** in the inspector. This replaces all that are there. It is one edit, so Cmd Z brings them back.
 - **Delete** takes out the selected interval.
 - **Undo** with Cmd Z, up to 100 edits in a row.
 - **Save** with Cmd S. This writes an `.npz` file for `pynapple.load_file`, first a new one in the current folder and then the same one again. It never touches the file that the data came from. One call of `viewer.save("Behavior", path)` chooses another file for the key. A window with unsaved edits asks before it closes. `viewer.close()` does not.

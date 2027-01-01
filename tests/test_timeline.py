@@ -730,6 +730,30 @@ def test_pointing_at_a_row_of_the_session_does_not_shorten_its_name(monkeypatch)
         assert names[0] in said and any(words.endswith("25.00 s") for words in said), said
 
 
+@pytest.mark.parametrize("width, told", [(900, "3 units"), (500, "3")])
+def test_a_row_tells_its_count_only_under_the_pointer(monkeypatch, width, told):
+    units = nap.TsGroup({i: nap.Ts(np.arange(i, 100.0, 5)) for i in range(3)})
+    with open_viewer({"units": units, "laps": nap.IntervalSet([10], [20])}) as v:
+        v.figure.canvas.set_logical_size(width, 500)
+        show_rows(v)
+        written, w = [], v.controls.widgets
+        text = w.text
+
+        def record(x, y, words, *args, **options):
+            written.append(words)
+            return text(x, y, words, *args, **options)
+
+        monkeypatch.setattr(w, "text", record)
+        point(v, width / 2, 50)
+        written.clear()
+        draw(v)
+        assert told not in written and "1 interval" not in written
+        point(v, *on_session(v, "units", 50))
+        written.clear()
+        draw(v)
+        assert told in written and "1 interval" not in written
+
+
 def test_a_row_of_samples_is_as_high_as_its_rate_and_has_marks_while_there_is_room():
     def signal(rate):
         t = np.arange(0, 100, 1 / rate)

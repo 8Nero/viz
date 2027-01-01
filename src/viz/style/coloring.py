@@ -180,11 +180,12 @@ def check_paint(paint, rule, limits):
 
 
 class ValueColors:
-    """Values through one map. Limits that nobody chose fit the first finite values.
+    """Values through one map. Limits that nobody chose fit those of the whole session.
 
-    Those of an image grow with later values. Those of a line stay, except that a cyclic map on
-    values without a unit takes a guess, which later ones can prove wrong. The first ones also
-    choose the map, so that it never changes on the way.
+    As long as these are not known they fit the first finite values. Those of an image then grow
+    with later values and those of a line stay, except that a cyclic map on values without a unit
+    takes a guess, which later ones can prove wrong. The first ones also choose the map, so that
+    it never changes on the way.
     """
 
     color = field = swatches = None  # as for a paint that has none of them
@@ -222,6 +223,20 @@ class ValueColors:
             if grow:
                 self.span = self.seen
         self._resolve()
+
+    def hold(self, span):
+        """Fit the lowest and the highest value of the session, whatever a window has shown."""
+        if not self.first == self.span == self.seen == span:
+            self.first = self.span = self.seen = span
+            self._resolve()
+
+    def suited(self, span):
+        """The limits that viz takes for the values of one window."""
+        paint = copy(self)
+        palette, cmap, _, clear = self._choice
+        paint.choose(palette, cmap, None, clear=clear)
+        paint.hold(span)
+        return paint.fitted
 
     def refit(self):
         """Let the next window decide again."""

@@ -245,6 +245,91 @@ def test_columns_can_rejoin_the_current_probe_selection(sources, probe, widgets)
         assert list(frame.labels) == ["b"] and link.targets == {"Units"}
 
 
+def test_a_probe_and_a_filter_count_together_in_either_order(sources, probe, widgets):
+    with linked(sources, probe) as v:
+        frame, link = v.views["LFP"], v._probe_for["LFP"]
+        v.select_contacts(probe, [10, 20, 40])
+        assert list(frame.labels) == ["b", "c", "d"]
+        v.filter_rows("LFP", "contact_id", low=20)
+        assert list(frame.labels) == ["c", "d"] and link.targets == {"LFP", "Units"}
+        contacts = v.probe_views[0]
+        contacts.chosen_input = "LFP"
+        lit = [i for i in range(contacts.count) if contacts.shows(i)]
+        assert [probe.contact_ids[i] for i in lit] == [20, 40]  # as the traces
+        v.select_contacts(probe, [10, 20, 30])
+        assert list(frame.labels) == ["d", "e"] and frame.filters.chosen
+        code = v.code()
+        assert "select_contacts" in code and "filter_rows" in code and "set_columns" not in code
+        v.filter_rows("LFP", "contact_id")
+        assert list(frame.labels) == ["b", "d", "e"]  # those of the contacts again
+        v.filter_rows("LFP", "contact_id", low=20)
+        inspect(v, widgets, "LFP")
+        menu(v, widgets, "follow")
+        v.select_contacts(probe, [40, 50], targets=["Units"])
+        assert list(frame.labels) == ["d", "e"]
+        refresh(v, widgets)
+        menu(v, widgets, "follow")
+        assert list(frame.labels) == ["a", "c"] and link.targets == {"LFP", "Units"}
+
+
+def test_the_contacts_are_filtered_in_their_table_for_every_view(sources, probe, widgets):
+    with linked(sources, probe) as v:
+        (frame, units), contacts = v.panels, v.probe_views[0]
+        inspect(v, widgets, probe.name)
+        menu(v, widgets, "More about shank", "1")  # takes it out
+        strike(v, "Escape")
+        refresh(v, widgets)
+        assert v.selected_contacts(probe) == (10, 20, 30)
+        assert list(frame.labels) == ["b", "d", "e"] and list(units.labels) == [4, 8, 21]
+        v.filter_rows(probe.name, "y_um", low=10)
+        refresh(v, widgets)
+        assert v.selected_contacts(probe) == (20, 30)
+        hover(v, widgets["row1"])
+        menu(v, widgets, "eye1")  # a contact that both filters let through
+        assert v.selected_contacts(probe) == (30,) and len(contacts.filters.chosen) == 2
+        code = v.code()
+        v.filter_rows(probe.name)
+        assert v.selected_contacts(probe) == (10, 30, 40, 50, 60)  # without the hidden one
+        v.select_contacts(probe)
+        exec(code, {"viewer": v})
+        assert v.selected_contacts(probe) == (30,) and v.code() == code
+        refresh(v, widgets)
+        menu(v, widgets, "every")
+        assert len(v.selected_contacts(probe)) == 6 and not contacts.filters.chosen
+        with pytest.raises(ValueError, match="Choose from shank"):
+            v.filter_rows(probe.name, "LFP", labels=["a"])
+
+
+def test_pointing_at_a_contact_in_the_table_lights_its_rows(
+    sources, probe, widgets, monkeypatch
+):
+    with linked(sources, probe) as v:
+        frame, units = v.panels
+        inspect(v, widgets, probe.name)
+        in_frame, in_units = lit(monkeypatch, frame), lit(monkeypatch, units)
+        hover(v, widgets["row1"])
+        draw(v)
+        assert in_frame[-1] == ["d"] and in_units[-1] == [8, 21]
+        inspect(v, widgets, "Units")
+        in_frame.clear()
+        hover(v, widgets["row3"])
+        draw(v)
+        assert in_frame[-1] == ["c"]  # of the unit 35
+
+
+def test_contacts_picked_on_the_probe_replace_what_a_filter_left(sources, probe):
+    with linked(sources, probe) as v:
+        filters = v.probe_views[0].filters
+        v.filter_rows(probe.name, "y_um", low=10)
+        v.select_contacts(probe, [20, 50], step=2)
+        assert filters.chosen and v.selected_contacts(probe) == (20, 50)
+        v.filter_rows(probe.name)
+        assert v.selected_contacts(probe) == (20, 50) and v._probes[probe].step == 2
+        v.filter_rows(probe.name, "y_um", low=10)
+        v.select_contacts(probe, [10, 20])  # the first one is too deep for it
+        assert not filters.chosen and v.selected_contacts(probe) == (10, 20)
+
+
 def test_pending_event_subset_cannot_replace_new_selection(sources, probe):
     with linked(sources, probe) as v:
         draw(v)
@@ -504,7 +589,7 @@ def test_contacts_and_their_rows_find_each_other(sources, probe, widgets, monkey
         assert units.row_name(units.picked) == "21"
         v.set_columns("Units")
         inspect(v, widgets, probe.name)
-        assert "field Units" in widgets and "row0" not in widgets
+        assert "row1" in widgets
         assert contacts.fields["Units"].text(contacts.picked) == "8, 21"
         strike(v, "ArrowDown")
         assert contacts.row_name(contacts.picked) == "10"
@@ -532,41 +617,18 @@ def test_the_inspector_of_a_probe_sets_what_python_does(sources, probe, widgets)
     with linked(sources, probe) as v:
         frame, units = v.panels
         inspect(v, widgets, probe.name)
-        menu(v, widgets, "shank1")
-        assert v.selected_contacts(probe) == (10, 20, 30)
+        v.select_contacts(probe, [10, 20, 30])
         menu(v, widgets, "every1")
         assert list(frame.labels) == ["b", "e"] and list(units.labels) == [4, 8, 21]
         with patch.object(v.controls.widgets, "text") as said:
             draw(v)
         assert "3 of 6 contacts, 2 shanks" in [call.args[2] for call in said.call_args_list]
         v.select_contacts(probe, [10, 20, 30], step=2, targets=["LFP"])
-        menu(v, widgets, "shank1")
-        assert len(v.selected_contacts(probe)) == 6
+        v.select_contacts(probe, step=2, targets=["LFP"])
         assert list(frame.labels) == ["b", "c", "e"] and list(units.labels) == [4, 8, 21]
         inspect(v, widgets, "Units")
         menu(v, widgets, "follow")
         assert len(units.labels) == 4
-
-
-@pytest.mark.parametrize("shanks", [range(4), range(12), range(16), ["medial", "lateral"]])
-def test_the_name_of_every_shank_fits_its_button(widgets, shanks):
-    count = len(shanks)
-    sites = np.column_stack((np.repeat(np.arange(count) * 200, 2), [0, 20] * count))
-    probe = viz.Probe("probe", np.arange(2 * count), sites, np.repeat(shanks, 2))
-    lfp = nap.TsdFrame(
-        t=[0, 1], d=np.zeros((2, 2 * count)), metadata={"contact_id": probe.contact_ids}
-    )
-    with open_viewer({"lfp": lfp}, probes={"lfp": probe}) as v:
-        inspect(v, widgets, "probe")
-        with patch.object(v.controls.widgets, "text") as said:
-            draw(v)
-        assert {str(name) for name in shanks} <= {call.args[2] for call in said.call_args_list}
-        places = [widgets[f"shank{i}"] for i in range(count)]
-        assert max(high.x for _, high in places) <= v.figure.canvas.get_logical_size()[0]
-        for i, (_, high) in enumerate(places):
-            assert all(low.x >= high.x or low.y >= high.y for low, _ in places[i + 1 :])
-        menu(v, widgets, f"shank{count - 1}")
-        assert v.selected_contacts(probe) == probe.contact_ids[:-2]
 
 
 def test_contacts_take_the_colors_of_their_rows(sources, probe, widgets):
@@ -677,7 +739,9 @@ def test_bars_beside_the_shanks_count_the_units_on_show(sources, probe):
             assert a < b <= c < d  # side by side
         lit = view.lit_by()
         v.set_color(probe.name, by="shank")  # the color changes only the color
-        assert view.bars() == bars and (view.lit_by() == lit).all() and view.shown.name == "Units"
+        assert (
+            view.bars() == bars and (view.lit_by() == lit).all() and view.shown.name == "Units"
+        )
         v.set_columns("Units", [8])
         assert len(view.bars()) == 1
         v.set_columns("Units", [])
@@ -877,7 +941,7 @@ def test_a_shank_with_fewer_columns_has_them_in_its_middle():
         assert abs(at.x[8:].mean() - at.shanks[1]) <= 0.5 and len(np.unique(at.x[8:])) == 2
 
 
-def test_shanks_without_contacts_are_on_the_map_and_keep_their_colors(widgets):
+def test_shanks_without_contacts_are_on_the_map_and_keep_their_colors():
     ids, xy = range(4), [[500, 0], [500, 15], [750, 0], [750, 15]]
     probe = viz.Probe("P", ids, xy, [2, 2, 3, 3], range(4))
     assert probe.shanks == (0, 1, 2, 3) and viz.Probe("P", ids, xy, [3, 3, 2, 2]).shanks == (
@@ -902,8 +966,6 @@ def test_shanks_without_contacts_are_on_the_map_and_keep_their_colors(widgets):
         assert len(v.selected_contacts(probe)) == 4
         click(v, (number(v, probe, 3),) * 2)
         assert v.selected_contacts(probe) == (2, 3)
-        inspect(v, widgets, "P")
-        assert {"shank0", "shank1"} <= widgets.keys() and "shank2" not in widgets
 
 
 def test_each_probe_has_a_color_and_its_shanks_have_shades_of_it():
@@ -989,12 +1051,12 @@ def test_a_probe_lies_on_its_side_where_there_is_more_width():
 
 
 @pytest.mark.parametrize("orientation, lies", [("upright", False), ("sideways", True)])
-def test_a_probe_keeps_its_orientation_wherever_it_is(sources, probe, widgets, orientation, lies):
+def test_a_probe_keeps_its_orientation_wherever_it_is(
+    sources, probe, widgets, orientation, lies
+):
     with linked(sources, probe) as v:
         view = v.views[probe.name]
-        inspect(v, widgets, probe.name)
-        menu(v, widgets, "orientation2" if lies else "orientation1")
-        assert view.orientation == orientation
+        v.set_orientation(probe.name, orientation)
         beside, above = (probe.name, ["LFP", "Units"]), [probe.name, "LFP", "Units"]
         for layout in beside, above:
             v.set_layout(layout)

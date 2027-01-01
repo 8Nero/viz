@@ -6,12 +6,13 @@ import sys
 from bisect import bisect_left
 from contextlib import contextmanager
 from functools import lru_cache
+from typing import NamedTuple
 
 import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
-from .scales import within
+from .scales import seconds, within
 from .theme import u32
 
 COMMAND = "Cmd" if sys.platform == "darwin" else "Ctrl"
@@ -21,6 +22,7 @@ ICON = 24, 22  # hit target of a bare glyph
 TOOLS_WIDTH = 2 * ICON[0] + 10  # room beside a view's name for its two buttons
 SHORT_LIST = 12  # longer lists get a search field
 HEIGHT = 24  # of a field, a knob or a choice
+GRIP = 7  # pixels from a handle of a histogram that are meant for it
 FOCUS = 3  # draws until a new text field has to be active
 EYES = icons.ICON_FA_EYE_SLASH, icons.ICON_FA_EYE  # of what is hidden and what is shown
 MINUS = re.compile(r"(?<![\w.)\]-])-(?=\.?[\dπ])")  # not in 2026-12-23, A-1 or 1e-5
@@ -64,13 +66,16 @@ def type_number(label, value, form, focus):
         imgui.set_keyboard_focus_here()
     flags = imgui.InputTextFlags_.enter_returns_true | imgui.InputTextFlags_.auto_select_all
     entered, typed = imgui.input_double(label, value, 0, 0, form, flags)
+    # nan and 1e999 are numbers to ImGui.
+    return _listening(focus, entered), typed if entered and math.isfinite(typed) else None
+
+
+def _listening(focus, entered):
+    """What is left of FOCUS for the last text field, or None once it is done."""
     # ImGui takes a draw or two to pass on the focus, which Find can take away.
     active = imgui.is_item_active()
     focus = 0 if active else max(0, focus - 1)
-    if entered or not (focus or active):
-        focus = None
-    # nan and 1e999 are numbers to ImGui.
-    return focus, typed if entered and math.isfinite(typed) else None
+    return None if entered or not (focus or active) else focus
 
 
 def typeset(text):
@@ -96,10 +101,34 @@ def fit(text, room):
     return text[: max(1, cut)].rstrip() + "…"
 
 
+def fit_name(text, room):
+    """The same with the cut in the middle, because long names often differ only at the end."""
+    text = " ".join(text.splitlines())
+    if text_width(text) <= room:
+        return text
+
+    def kept(n):
+        return f"{text[: (n + 1) // 2].rstrip()}…{text[len(text) - n // 2 :].lstrip()}"
+
+    lengths = range(1, len(text))
+    return kept(max(1, bisect_left(lengths, True, key=lambda n: text_width(kept(n)) > room)))
+
+
 @lru_cache(maxsize=512)
 def map_colors(cmap, count):
     """A few colors of a map, packed for a preview. The same map is always the same object."""
     return [u32(color) for color in cmap.strip(count)]
+
+
+class Held(NamedTuple):
+    """What the pointer holds in a histogram."""
+
+    role: str
+    ends: tuple  # of the axis, which stays in place meanwhile
+    part: str  # "low", "high" or "line"
+    away: float  # pixels from there to the pointer
+    limits: tuple  # at the press
+    twice: bool  # whether this is the second click of two, as long as nothing has moved
 
 
 class Widgets:
@@ -115,11 +144,15 @@ class Widgets:
         self._held = None  # what a knob had at the press
         self._moved = False  # whether the pointer has left the place of the press
         self._typing = None  # the knob whose number is typed
-        self._put = None  # the histogram that got its handle by the last press
+        self._text = ""  # what its field says
+        self._fresh = False  # whether the click that opened it can still become a double-click
+        self._put = (
+            None  # the histogram that got its line by the last press, and the one before
+        )
         self._drawn = False  # whether this draw had it
         self._focus = None  # what is left of FOCUS for its text field
         self._scrolled = {}  # the scroll position of each list
-        self._ends = None  # the histogram of a held handle, its ends, the handle, the limits
+        self._ends = None  # what is `Held` in a histogram
 
     @property
     def typing(self):
@@ -255,17 +288,20 @@ class Widgets:
         ink = self.colors.bright if hot else self.colors.hint
         self.glyph(x, y, icons.ICON_FA_CHEVRON_DOWN, ink, 8)
 
-    def knob(self, name, role, text, value, move, x, y, width, *, own, held=None):
-        """A number to drag or to type. Return whether it changed and the new one.
+    def knob(
+        self, name, role, text, value, move, x, y, width, *, own, held=None, unit="", about=""
+    ):
+        """A number to drag, or to type after a click. Return whether it changed and the new one.
 
-        A new one of None means automatic. Typing the old one again counts as a change.
+        A new one of None means automatic. Typing the old one again counts as a change. With a
+        `unit` of s it is a length of time, which can be typed in other units as well.
         `move` gets what was `held` at the press, or else the value, and the pixels since then.
         An `own` number is one that the user chose. Without a name it stands in the middle.
         """
         key = imgui.get_id(role)
         if self._typing == key:
             self._drawn = True
-            return self._entry(role, text, value, x, y, width)
+            return self._entry(role, value, x, y, width, seconds if unit else float)
         colors = self.colors
         _, hot = self.target(name or text, role, x, y, width)
         if imgui.is_item_activated():
@@ -283,14 +319,12 @@ class Widgets:
         if hot:
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
         if imgui.is_item_hovered():
-            io = imgui.get_io()
-            tip = "Drag to change"
-            imgui.set_item_tooltip(tip if name or cut == text else f"{text}\n{tip}")
+            tip = "Drag, or click to type. Double-click for automatic"
+            about = about or ("" if name or cut == text else text)  # what it is, or all of it
+            imgui.set_item_tooltip(f"{about}\n{tip}".strip())
             if imgui.is_mouse_double_clicked(0):
                 self._held = None
                 return True, None
-            if imgui.is_mouse_clicked(0) and (io.key_ctrl or io.key_super):
-                self._typing, self._focus, self._held, self._drawn = key, FOCUS, None, True
         if self._held is not None and (imgui.is_item_active() or imgui.is_item_deactivated()):
             # A knob follows at once, without the 6 px that make a drag over a plot.
             pixels = imgui.get_mouse_drag_delta(0, 0).x
@@ -298,6 +332,11 @@ class Widgets:
             new = move(self._held, pixels) if self._moved else value
             if imgui.is_item_deactivated():
                 self._held = None
+                # Esc lets go of the knob as well, without a release.
+                if not self._moved and self.once and imgui.is_mouse_released(0):
+                    self._typing, self._focus, self._drawn = key, FOCUS, True
+                    digits = max(6, sum(map(str.isdecimal, text)))  # at least those on show
+                    self._text, self._fresh = f"{value:.{digits}g} {unit}".strip(), True
             return new != value, new
         return False, value
 
@@ -329,16 +368,34 @@ class Widgets:
                     changed, new = True, asked
         return changed, new
 
-    def _entry(self, role, text, value, x, y, width):
-        """The same number as text. Enter takes it and anything else leaves it."""
+    def _entry(self, role, value, x, y, width, read):
+        """The same number as text. Enter takes it, or automatic if there is none."""
         imgui.set_cursor_screen_pos((x, y - imgui.get_frame_height() / 2))
         imgui.set_next_item_width(width)
-        digits = max(6, sum(map(str.isdecimal, text)))  # at least those that were on show
-        form = f"%.{digits}g"
-        self._focus, typed = type_number(f"##type {role}", value, form, self._focus)
+        if self._focus == FOCUS:
+            imgui.set_keyboard_focus_here()
+        flags = imgui.InputTextFlags_.enter_returns_true | imgui.InputTextFlags_.auto_select_all
+        entered, typed = imgui.input_text_with_hint(f"##type {role}", "auto", self._text, flags)
+        self._focus = _listening(self._focus, entered)
+        if self._fresh and imgui.is_mouse_clicked(0):  # the first press since it opened
+            self._fresh = False
+            if imgui.is_item_hovered() and imgui.is_mouse_double_clicked(0):
+                self._typing = None
+                imgui.internal.clear_active_id()  # its field would keep the keyboard
+                return True, None
         if self._focus is None:
             self._typing = None
-        return typed is not None, typed
+        if not entered:
+            return False, value
+        if typed == self._text:  # which can have fewer digits
+            return True, value
+        if not typed.strip():
+            return True, None
+        try:
+            new = read(typed.replace("\u2212", "-"))
+        except ValueError:
+            return False, value
+        return (True, new) if math.isfinite(new) else (False, value)
 
     def entry(self, label, hint, text, x, y, width, flags=0):
         """A text field without a frame of its own."""
@@ -353,7 +410,7 @@ class Widgets:
 
     def held_ends(self, role):
         """The ends of a histogram during a drag, so that it does not move under the pointer."""
-        return self._ends[1] if self._ends and self._ends[0] == role else None
+        return self._ends.ends if self._ends and self._ends.role == role else None
 
     @staticmethod
     def between(limits, ends, x, width):
@@ -363,85 +420,98 @@ class Widgets:
         )
         return x + low * width, max(2, (high - low) * width)
 
-    def histogram(self, text, role, counts, ends, limits, x, y, width, *, handles=True):
-        """A histogram with a handle at each limit. Return the limits, or None for automatic.
+    def histogram(
+        self,
+        text,
+        role,
+        counts,
+        ends,
+        limits,
+        x,
+        y,
+        width,
+        *,
+        handles=True,
+        middle=None,
+        lined=False,
+        line=None,
+        below=False,
+    ):
+        """A histogram with a handle at each limit. Return the limits and the value of the line.
 
-        `y` is the middle of the bars. The handles never meet and never leave the ends. The
-        turn of an angle has none.
+        Limits of None are automatic. `y` is the middle of the bars. The handles never meet and
+        never leave the ends. The turn of an angle has none. Around a `middle` both move.
+        If it is `lined`, a press beside the handles puts a dashed line there, and a double-click
+        on the line takes it away. The bars that the line finds are lit: those above, or `below`.
         """
         base = y + 8
         imgui.set_cursor_screen_pos((x - 8, base - 24))
         imgui.invisible_button(widget_label(text, role), (width + 16, 36))
-        active, hovered = imgui.is_item_active(), imgui.is_item_hovered()
-        start, stop = ends
-        left, room = self.between(limits, ends, x, width)
-        mouse = imgui.get_io().mouse_pos.x
-        new = limits
-        if handles and (active or hovered):
-            imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
-        drag, whole = "Drag an end", "An angle spans its whole turn"
-        imgui.set_item_tooltip(drag if handles else whole)
-        if handles and imgui.is_item_activated():
-            upper = abs(mouse - left) > abs(mouse - left - room)  # which handle is closer
-            self._ends = role, ends, upper, limits
-        if hovered and imgui.is_mouse_double_clicked(0):
-            self._ends = new = None
-        elif active and self.held_ends(role):
-            _, _, upper, new = self._ends  # as they were, until the pointer moves
-            if imgui.get_mouse_drag_delta(0, 0).x:
-                value = float(np.interp(mouse, (x, x + width), ends))
-                (low, high), gap = new, 0.02 * (stop - start)
-                if upper:
-                    new = low, min(stop, max(value, low + gap))
-                else:
-                    new = max(start, min(value, high - gap)), high
-        if not active and self.held_ends(role):
-            self._ends = None
-        half = width / len(counts) / 2
-        self._bars(counts, x, base, width, lambda at: left - half < at < left + room + half)
-        for at in (left, left + room) if handles else ():
-            self._handle(at, base)
-        return new
-
-    def level(self, text, role, counts, ends, value, x, y, width, *, below=False):
-        """A histogram with one handle. Return its value, or None for no handle.
-
-        The bars above the handle are lit, or those `below`.
-        A press beside the handle brings it there. The next one can come soon after the one that
-        put it, to move it, and is no double-click then.
-        """
-        base = y + 8
-        imgui.set_cursor_screen_pos((x - 8, base - 24))
-        imgui.invisible_button(widget_label(text, role), (width + 16, 36))
-        active, hovered = imgui.is_item_active(), imgui.is_item_hovered()
-        mouse, new = imgui.get_io().mouse_pos.x, value
+        active, mouse = imgui.is_item_active(), imgui.get_io().mouse_pos.x
+        new, value = limits, line
 
         def place(number):
             return x + width * min(1, max(0, (number - ends[0]) / (ends[1] - ends[0])))
 
-        if active or hovered:
+        if handles and (active or imgui.is_item_hovered()):
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
-        put = "Click or drag to put a threshold"
-        imgui.set_item_tooltip(put if value is None else "Drag, double-click for none")
-        if imgui.is_item_activated():
-            away = 0 if value is None else mouse - place(value)
-            self._ends = role, ends, away if abs(away) <= 6 else 0
-            if value is None or abs(away) > 6:
-                new = float(np.interp(mouse, (x, x + width), ends))
-        twice = imgui.is_mouse_double_clicked(0)
-        if imgui.is_item_activated() and not (twice and self._put == role):
-            self._put = role if value is None else None
-        if hovered and value is not None and twice and self._put != role:
-            self._ends = new = None
-        elif active and self.held_ends(role) and imgui.get_mouse_drag_delta(0, 0).x:
-            new = float(np.interp(mouse - self._ends[2], (x, x + width), ends))
-        if not active and self.held_ends(role):
+        tip = "Drag an end" if handles else "An angle spans its whole turn"
+        if lined:
+            tip += " or the line" if line is not None else ", or click for a threshold"
+        imgui.set_item_tooltip(tip + "\nDouble-click for automatic" * handles)
+        if handles and imgui.is_item_activated():
+            parts = {"low": place(limits[0]), "high": place(limits[1])}
+            if line is not None:
+                parts = {"line": place(line), **parts}
+            part = min(parts, key=lambda name: abs(mouse - parts[name]))
+            away, twice = mouse - parts[part], imgui.is_mouse_double_clicked(0)
+            if lined and abs(away) > GRIP:
+                part, away = "line", 0
+                value = float(np.interp(mouse, (x, x + width), ends))
+                self._put = role, line  # a second click takes this back
+            elif not (twice and self._put and self._put[0] == role):
+                self._put = None
+            away = away if abs(away) <= GRIP else 0
+            self._ends = Held(role, ends, part, away, limits, twice)
+        held = self._ends if self.held_ends(role) else None
+        if active and held and imgui.get_mouse_drag_delta(0, 0).x:
+            self._ends = held._replace(twice=False)
+            at = float(np.interp(mouse - held.away, (x, x + width), ends))
+            (low, high), gap = held.limits, 0.02 * (ends[1] - ends[0])
+            if held.part == "line":
+                value = at
+            elif middle is not None:
+                half = max(abs(at - middle), gap / 2)
+                new = middle - half, middle + half
+            elif held.part == "high":
+                new = low, min(ends[1], max(at, low + gap))
+            else:
+                new = max(ends[0], min(at, high - gap)), high
+        elif held and held.part != "line" and active:
+            new = held.limits  # as they were, until the pointer moves
+        if not active and held:
+            if held.twice and imgui.is_mouse_released(0):
+                if held.part == "line" and not self._put:
+                    value = None
+                else:
+                    new = None
+                    value = self._put[1] if self._put else line
             self._ends = None
-        at = None if new is None else place(new)
-        self._bars(counts, x, base, width, lambda middle: at is None or (middle > at) != below)
+        half = width / len(counts) / 2
+        left, right = map(place, limits if new is None else new)
+        at = None if value is None else place(value)
+
+        def lit(middle):
+            found = at is None or (middle > at) != below
+            return found and left - half < middle < right + half
+
+        self._bars(counts, x, base, width, lit)
+        for edge in (left, right) if handles else ():
+            self._handle(edge, base)
         if at is not None:
-            self._handle(at, base)
-        return new
+            for k in range(5):  # dashed, as in the plot
+                self.rect(at - 1, base - 24 + 6 * k, 2, 4, self.colors.bright, 0)
+        return new, value
 
     def _bars(self, counts, x, base, width, lit):
         step, most = width / len(counts), max(1, counts.max())
@@ -480,11 +550,12 @@ class Widgets:
         ink = self.colors.text if shown else self.colors.muted
         return self.icon(EYES[bool(shown)], tip, role, x, y, ink=ink, size=11, width=22)
 
-    def button(self, text, role, x, y, width, *, on=False):
-        """A word to click."""
+    def button(self, text, role, x, y, width, *, on=False, idle=False):
+        """A word to click. An `idle` one stands back, as it would do nothing now."""
         clicked, hot = self.target(text, role, x, y, width)
         self.face(x, y, width, hot or on)
         ink = self.colors.bright if hot or on else self.colors.text
+        ink = self.colors.muted if idle else ink
         self.middle(x, y, width, fit(text, width - 8), ink, bold=on)
         return clicked
 

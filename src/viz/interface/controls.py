@@ -24,12 +24,14 @@ from ..style.theme import u32
 from ..style.widgets import COMMAND, FONT_SIZE, ICON, Widgets, drag_total, dragged, fit
 from .editing import Editing
 from .find import Find
-from .inspector import SIZES, Inspector
+from .inspector import Inspector
 from .legends import Legends
 from .menus import Menus
 from .moving import Moving
 from .pickers import Pickers
+from .ranges import Ranges
 from .rulers import Rulers
+from .sizes import DRAGGED
 from .steps import Steps
 from .thresholds import Thresholds
 from .timeline import BAR, SPEEDS, Timeline
@@ -39,9 +41,10 @@ from .unsaved import Unsaved, ask_before_closing
 class Shortcut(NamedTuple):
     label: str
     action: str  # the name of its command
-    description: str | tuple  # what it does, or what each of two keys does
+    description: str
     events: list[str]  # two give the command -1 and 1, more of them their number from 1
     available: Callable = lambda viewer: True
+    both: tuple = ()  # what each of two keys does
 
     @property
     def tip(self):
@@ -49,11 +52,11 @@ class Shortcut(NamedTuple):
 
     def each(self, command):
         """What every key does, as a text, the label of the key and a function."""
-        if isinstance(self.description, str):
+        if not self.both:
             return [(self.description, self.label, partial(command, None))]
         *held, first, second = self.label.split()
         keys = "  ".join([*held, first]), "  ".join([*held, second])
-        return zip(self.description, keys, (partial(command, -1), partial(command, 1)))
+        return zip(self.both, keys, (partial(command, -1), partial(command, 1)))
 
 
 def _has_intervals(viewer):
@@ -83,53 +86,64 @@ KEYS = [
     Shortcut(
         "←  →",
         "step",
-        ("Previous spike, event, interval or frame", "Next spike, event, interval or frame"),
+        "Previous or next spike, event, interval, frame or sample",
         ["ArrowLeft", "ArrowRight"],
+        both=(
+            "Previous spike, event, interval, frame or sample",
+            "Next spike, event, interval, frame or sample",
+        ),
     ),
     Shortcut(
         "Shift  ←  →",
         "page",
-        ("Step back by a whole window", "Step on by a whole window"),
+        "Step a whole window",
         ["Shift+ArrowLeft", "Shift+ArrowRight"],
+        both=("Step back by a whole window", "Step on by a whole window"),
     ),
     Shortcut(
         f"{COMMAND}  ←  →",
         "bound",
-        ("Go back to a start or end in the view", "Go on to a start or end in the view"),
+        "Start or end before or after, in the view clicked last",
         ["Control+ArrowLeft", "Control+ArrowRight"],
         lambda viewer: getattr(viewer.focused, "name", None) in viewer.controls.timeline.stamps,
+        ("Go back to a start or end in the view", "Go on to a start or end in the view"),
     ),
     Shortcut(
         "Shift+Tab  Tab",
         "cycle",
-        ("Go to the view before", "Go to the next view"),
+        "Previous or next view, which the keys act on",
         ["Shift+Tab", "Tab"],
         lambda viewer: bool(viewer.controls.steps.stops),
+        ("Go to the view before", "Go to the next view"),
     ),
     Shortcut(
         "↑  ↓",
         "choose",
-        ("Select the row above", "Select the row below"),
+        "Select another row of the view clicked last",
         ["ArrowUp", "ArrowDown"],
         lambda viewer: any(view.has_rows for view in (*viewer.time_panels, *viewer.tiles)),
+        ("Select the row above", "Select the row below"),
     ),
     Shortcut(
         "−  +",
         "zoom",
-        ("Zoom time out", "Zoom time in"),
+        "Zoom time out or in",
         ["-", "+"],
+        both=("Zoom time out", "Zoom time in"),
     ),
     Shortcut(
         "[  ]",
         "rate",
-        ("Play slower", "Play faster"),
+        "Slower or faster playback",
         ["[", "]"],
+        both=("Play slower", "Play faster"),
     ),
     Shortcut(
         "Home  End",
         "edge",
-        ("Go to the start of the data", "Go to the end of the data"),
+        "Start or end of the data",
         ["Home", "End"],
+        both=("Go to the start of the data", "Go to the end of the data"),
     ),
     Shortcut("L", "loop", "Loop the selection, the interval here or the window", ["l"]),
     Shortcut("I", "inspect", "Open or close the inspector", ["i"]),
@@ -184,7 +198,8 @@ KEYS = [
     Shortcut("R", "reset", "Reset the window and all views", ["r"]),
     Shortcut("Backspace", "back", "Go back to the view before the last jump", ["Backspace"]),
     Shortcut(f"{COMMAND} C", "copy", "Copy the selection as Python", ["Control+c"]),
-    Shortcut(f"/  or  {COMMAND} K", "find", "Find anything, or see all keys", ["?"]),
+    Shortcut(f"/  or  {COMMAND} K", "find", "Find anything", ["/"]),
+    Shortcut("?", "keys", "All keys and what the pointer does", ["?"]),
     Shortcut("Esc", "leave", "Close or let go, one thing at a time", ["Escape"]),
 ]
 SHORTCUTS = {key.action: key for key in KEYS}
@@ -194,8 +209,8 @@ BINDINGS = {
     for key in KEYS
     for i, event in enumerate(key.events)
 }
-# Other ways to type a shortcut. Backends differ on Shift: GLFW sends ? as Shift with /.
-SAME = {"/": "?", "=": "+", "Control+k": "?"}
+# Other ways to type a shortcut.
+SAME = {"=": "+", "Control+k": "/"}
 HELD = "+", "=", "-"  # they go on while the system repeats their character
 ARROWS = {
     "ArrowLeft": imgui.Key.left_arrow,
@@ -293,6 +308,7 @@ class Controls(ImguiWindow):
         self.legends = Legends(self)
         self.moving = Moving(self)
         self.editing = Editing(self)
+        self.ranges = Ranges(self)
         self.thresholds = Thresholds(self)
         self.unsaved = Unsaved(self)
         self.rulers = Rulers(self)
@@ -315,6 +331,7 @@ class Controls(ImguiWindow):
         figure.canvas.add_event_handler(
             self._modifiers, "pointer_down", "wheel", "key_down", order=-100
         )
+        figure.canvas.add_event_handler(self.inspector.swipe, "wheel", order=-100)
         if shown:
             figure.canvas.add_event_handler(self._key, "key_down")
             # Before ImGui, which keeps the characters of a text field to itself.
@@ -401,8 +418,13 @@ class Controls(ImguiWindow):
             "back": lambda _: viewer.back() if editing.picked is None else editing.remove(),
             "copy": lambda _: self.copy(partial(code.selection, viewer)),
             "find": lambda _: self.find.open(),
+            "keys": lambda _: self.find.open(keys=True),
             "leave": self._leave,
         }
+
+    def run(self, action, given=None):
+        """Do what a shortcut does, as its key or a click on its button."""
+        self.commands[action](given)
 
     def _rate(self, sign):
         # The nearest listed speed on that side of any speed set from Python.
@@ -440,7 +462,7 @@ class Controls(ImguiWindow):
 
         Return whether there was a drag over the plots.
         """
-        if self.editing.cancel():
+        if self.editing.cancel() or self.thresholds.cancel():
             return True
         grab, box, picture = self._grab, self._box, self._pressed_view
         self._grab = self._box = self._pressed_view = None
@@ -476,6 +498,8 @@ class Controls(ImguiWindow):
             self.steps.release()
         elif self.timeline.open:
             self.timeline.toggle()
+        elif self.steps.line is not None:
+            self.steps.release()
 
     # Actions without a key.
 
@@ -488,17 +512,17 @@ class Controls(ImguiWindow):
 
     def keep_shank(self, probe, shank, more=False):
         """Show one shank, or all if it was alone. With `more` it only joins or leaves."""
-        self._keep(probe, probe.link.keep(shank, more))
+        self._keep(probe, probe.link.keep(shank, more), amend=more)
 
     def keep_all(self, probe):
         """Bring all contacts of a probe view back."""
         self._keep(probe, np.ones_like(probe.link.selected))
 
-    def _keep(self, probe, kept):
+    def _keep(self, probe, kept, amend=False):
         """Show these contacts wherever the rows follow the probe. None of them means all."""
         link = probe.link
         kept = kept if kept.any() else ~kept
-        self.viewer._select_probe(link, kept, link.step, link.targets)
+        self.viewer._select_probe(link, kept, link.step, link.targets, amend)
 
     def copy_look(self):
         """Copy whatever differs from what viz.show(session) does by itself."""
@@ -606,6 +630,8 @@ class Controls(ImguiWindow):
                 self._imgui.io.add_key_event(imgui.Key.keypad_enter, down)
         elif not self._typing:
             self._turn = "late"  # a character that still comes must not act again
+            if key == "/" and self._shifted:
+                key = "?"  # GLFW names the key by its place
             self._act(key)
 
     def _repeat(self):
@@ -636,7 +662,7 @@ class Controls(ImguiWindow):
             return False
         shortcut, given = binding
         if shortcut.available(self.viewer):
-            self.commands[shortcut.action](given)
+            self.run(shortcut.action, given)
         return True
 
     def _pointer(self, event):
@@ -739,17 +765,23 @@ class Controls(ImguiWindow):
         imgui.pop_font()
 
     def _link_rows(self):
-        """Light the contact of the row under the pointer, and the other rows on it."""
-        if self._item is None:
+        """Light the contact of the row under the pointer, and the other rows on it.
+
+        The pointer can rest on it in a plot or in the table of the inspector.
+        """
+        view, row = self.hovered, self._item
+        if row is None:
+            view, row, _ = self.viewer._pointed
+        if row is None:
             return
         for probe in self.viewer.probe_views:
-            site = probe.link.site(self.hovered.name, self._item)
+            site = probe.link.site(view.name, row)
             if site is None or not probe.visible:
                 continue
             probe.ring(site)
             for panel in self.viewer.time_panels:
                 sites = probe.link.contacts.get(panel.name)
-                if sites is not None and panel is not self.hovered and panel.primary.enabled:
+                if sites is not None and panel is not view and panel.primary.enabled:
                     # The selected one stands out already.
                     others = panel.order != panel.picked
                     panel.highlight_rows(others & (sites[panel.order] == site))
@@ -791,7 +823,7 @@ class Controls(ImguiWindow):
         if imgui.is_mouse_clicked(0):
             self._pressed_view = hovered
         grabbed = (self._grab or self._box) is not None and imgui.is_mouse_dragging(0)
-        grabbed |= self.editing.busy and imgui.is_mouse_dragging(0)
+        grabbed |= (self.editing.busy or self.thresholds.busy) and imgui.is_mouse_dragging(0)
         hover = None if hovered is None or grabbed else self._aim(hovered)
         self.pointer = self.rulers.pointed if hover is None else hover.time
         for view in viewer.tiles:
@@ -879,7 +911,9 @@ class Controls(ImguiWindow):
                 if io.key_shift:
                     self._grab = Grab(hovered, hover.time)
                 elif not (self._edits_end(hovered) and self.editing.press(hovered)):
-                    self._grab = self._end_at(hovered) or Grab(hovered)
+                    self._grab = self._end_at(hovered)
+                    if self._grab is None and not self.thresholds.press(hovered):
+                        self._grab = Grab(hovered)
             self._panned = 0.0, 0.0
             if over_name:
                 self._pressed_view = None
@@ -888,6 +922,7 @@ class Controls(ImguiWindow):
             if hovered in viewer.probe_views and self._pressed_view is hovered:
                 self._box = hovered, tuple(io.mouse_pos), hovered.subplot.viewport.rect
         self.editing.drag()
+        self.thresholds.drag()
         total = drag_total()
         if self._box is not None:
             self._drag_box(*self._box)
@@ -907,6 +942,10 @@ class Controls(ImguiWindow):
             on_end = timed and not over_name and self._end_at(hovered) is not None
         if on_end:
             imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ew)
+        elif self.thresholds.busy or (
+            timed and not over_name and self.thresholds.near(hovered)
+        ):
+            imgui.set_mouse_cursor(imgui.MouseCursor_.resize_ns)
         if hover is None:
             return
         if timed:
@@ -1096,7 +1135,7 @@ class Controls(ImguiWindow):
             if name not in panel.sizes:
                 return
             now = getattr(panel.marks, name)
-            size = bounded(now * factor, now, *SIZES)
+            size = bounded(now * factor, now, *DRAGGED)
             viewer._set_marks(panel, **{name: size})
             text = f"{name.capitalize()} {size:.2g}×"
         self._note = panel, text, perf_counter() + 1.4

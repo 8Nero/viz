@@ -213,6 +213,14 @@ def visible_time(span):
     return f"{span / 1e-6:g} µs"
 
 
+def seconds(text):
+    """What a typed length of time means, such as 12, 250 ms or 5 min."""
+    text = text.strip().replace("μ", "µ").replace("us", "µs")
+    units = {"ms": 1e-3, "µs": 1e-6, "min": 60, "h": 3600, "s": 1}
+    unit = next((unit for unit in units if text.endswith(unit)), "s")
+    return float(text.removesuffix(unit)) * units[unit]
+
+
 def bounded(value, held, low, high):
     """Keep a dragged number between two ends, or where it was if that is beyond them."""
     low, high = min(held, low), max(held, high)
@@ -258,7 +266,7 @@ class TraceScale:
     locked: bool = False
     axis: Axis | None = None  # of the image below a line, whose rows it crosses
     known: bool = False  # whether a value or the user has given the range
-    given: bool = False  # whether it holds, also against a fit that waits for its samples
+    fitted: bool = False  # whether it was fitted to one window, and holds since then
     centered: bool | None = None  # whether rows with one range have a middle of their own
     _rows: list = field(default_factory=list)  # one scale per loaded column if they differ
 
@@ -267,7 +275,7 @@ class TraceScale:
         return (self.span or 1.0) / self.gain
 
     def include(self, low, high, stacked):
-        """Grow only when needed. Stacks share a zero baseline and one gain."""
+        """Take in these values. Stacks share a zero baseline and one gain."""
         if low > high or (self.locked and self.known):  # inf and -inf without any value
             return
         self.known = True
@@ -300,7 +308,7 @@ class TraceScale:
 
     @classmethod
     def fixed(cls, low, high):
-        return cls((low + high) / 2, high - low, locked=True, known=True, given=True)
+        return cls((low + high) / 2, high - low, locked=True, known=True)
 
     def select(self, before, after):
         """A new scale for other columns. A locked stack keeps the rows that stay."""
@@ -312,7 +320,7 @@ class TraceScale:
             independent=self.independent,
             locked=self.locked,
             known=held and self.known,
-            given=self.given,
+            fitted=self.fitted,
             centered=held or None,
             _rows=[rows.get(i) or TraceScale() for i in sorted(after)] if rows else [],
         )

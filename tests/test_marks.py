@@ -205,7 +205,7 @@ def test_ticks_of_very_low_rows_are_as_high_after_a_resize_as_before():
 
 
 def test_sizes_hold_wherever_an_input_is_drawn():
-    t = np.arange(50) / 10
+    t = np.arange(500) / 100
     objects = {"raw": nap.Tsd(t=t, d=np.sin(t)), "speed": nap.Tsd(t=t, d=np.cos(t))}
     objects |= {"laps": nap.IntervalSet([0, 2], [1, 3]), "trials": nap.IntervalSet(1, 4)}
     with open_viewer(objects, center=2.5, span=5) as v:
@@ -278,6 +278,7 @@ def test_zooming_in_brings_out_the_samples_and_dots_stay_while_all_of_them_fit()
             v.seek(150, span)
             draw(v)
             assert line.visible and dots.visible is apart
+            assert (line.alpha < dots.alpha) is apart  # it only joins the dots
         v.set_marks("signal", shape="dots")
         for span in 2, 20, 290:  # 2900 samples are drawn by the extremes of 1280 pixels
             v.seek(150, span)
@@ -427,6 +428,7 @@ def test_steps_stay_in_view_between_two_samples():
         panel = v.panels[0]
         v.set_marks("signal", shape="steps")
         for center, held in (5, 10), (15, 100):  # the last one goes on until the missing one
+            v.set_scale("signal")
             v.seek(center)
             draw(v)
             for _ in range(2):
@@ -445,6 +447,7 @@ def test_steps_too_dense_to_see_are_fitted_like_the_line_that_is_drawn():
         draw(v)
         layer = v.panels[0].primary
         assert layer.data.reduced and layer.data.held[0][1] == 100  # just before the window
+        v.refit("signal")
         assert value_range(v.panels[0])[1] < 20
 
 

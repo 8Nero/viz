@@ -15,24 +15,20 @@ from ..data.adapters import in_memory
 from ..layout import LOOKS
 from ..style.coloring import ONE, VALUE, full_turn
 from ..style.colormaps import color_name
-from ..style.scales import between, bounded, counted, grouped, number, visible_time, within
+from ..style.scales import between, counted, grouped, number, visible_time
 from ..style.theme import u32
-from ..style.widgets import EYES, HEIGHT, NAME, fit, text_width
+from ..style.widgets import EYES, HEIGHT, NAME, fit, fit_name, text_width
 from .facts import Facts
 from .pickers import Item, search, used_colors
+from .sizes import Style, factor
 
 TITLE = 17.6  # font size of the name on top
 WIDTH = 288  # until the user drags the border
 NARROW, WIDE = 256, 620
 LABEL = 78  # room for the word in front of a control
-SIZES = 0.25, 4.0  # how far a drag changes the size of a mark
 LINE = 31  # from one control to the next
 BARS = 56  # of the histogram of an image
-LENGTH_BARS = 28  # and of the one of interval lengths
 LISTED = 8  # labels that show without opening a list
-# What stands for the shapes of a trace and for the orientations of a probe, in their order.
-SHAPE_SIGNS = icons.ICON_FA_CHART_LINE, icons.ICON_FA_STAIRS, icons.ICON_FA_ELLIPSIS
-TURN_SIGNS = None, icons.ICON_FA_ARROWS_UP_DOWN, icons.ICON_FA_ARROWS_LEFT_RIGHT
 STEPS = 1, 2, 4, 8, 16  # rows of contacts from one shown channel to the next
 
 
@@ -66,20 +62,6 @@ def _extent(start, stop, epochs=1, place=""):
     return ", ".join([*parts, place] if place else parts)
 
 
-def _length_bars(lengths):
-    """Counts of lengths, the ends of their axis and whether it is logarithmic.
-
-    None if there is nothing to tell apart. A few very long ones share the last bar.
-    """
-    if len(lengths) < 2 or lengths.max() <= lengths.min() * 1.001:
-        return None
-    low, high = lengths.min(), max(np.quantile(lengths, 0.97), lengths.min() * 1.001)
-    log = high > 8 * low
-    values, ends = (np.log10(q) if log else q for q in (lengths, np.array([low, high])))
-    ends = tuple(ends.tolist())
-    return np.histogram(np.clip(values, *ends), LENGTH_BARS, ends)[0], ends, log
-
-
 class Inspector(ImguiWindow):
     """One view at a time, at the right edge. Closed it takes no room at all."""
 
@@ -94,12 +76,10 @@ class Inspector(ImguiWindow):
         self._wide = WIDTH
         self._edge = None  # its width when the border was pressed, and the one to go back to
         self._bars = None, None, None  # the last histogram: its data, its axis and the counts
-        self._lengths = {}  # the histogram of the lengths of each interval set
 
     def forget(self, view, fields):
         """Drop what is known about the intervals and fields that a view had until now."""
         self._about.pop(view.name, None)
-        self._lengths.pop(view.name, None)
         self._facts.forget(view, fields)
 
     def draw(self):
@@ -136,6 +116,10 @@ class Inspector(ImguiWindow):
         if size != self.size:  # laying out the figure takes a while
             self.size = size
             self.viewer._arrange()
+
+    def swipe(self, event):
+        """Let the columns of the table have what the wheel turns sideways."""
+        self._facts.swipe(event)
 
     def show(self):
         """Draw the open inspector within the bar's pass."""
@@ -287,7 +271,8 @@ class Inspector(ImguiWindow):
         """Write the word of a line. Return the place and width of its control."""
         y = self.at
         with self.w.font(size=NAME):
-            self.w.text(self.left, y, label, self.ui.colors.hint)
+            # It can be the name of a column.
+            self.w.text(self.left, y, fit_name(label, LABEL - 4), self.ui.colors.hint)
         self.at += gap
         return self.left + LABEL, y, self.right - self.left - LABEL
 
@@ -337,21 +322,18 @@ class Inspector(ImguiWindow):
             self._looks(view)  # first, because a click changes what there is to set
         shown, looks, links = [], [self._color], []
         if view.state is not None:
-            self._groups(view, [self._path], [*looks, self._sizes], begun=begun)
+            self._groups(view, [self._path], looks, begun=begun)
             return
         if view.heatmap:
             shown.append(self._values)
             looks.append(self._map_range)
         elif view.track.kind == "trace" and not view.areas and own:
-            shown += self._range, partial(self.ui.thresholds.inspect, self)
+            shown += (partial(q.inspect, self) for q in (self.ui.ranges, self.ui.thresholds))
         elif view.track.kind == "intervals":
             shown.append(partial(self.ui.editing.inspect, self))
-            shown += self._labels, self._length, self._label_list
+            shown.append(self._label_list)
             links.append(self._elsewhere)
         shown.append(self._order)
-        looks.append(self._sizes)
-        if view.track.kind == "intervals":
-            looks.append(self._names)
         links.append(self._probe)
         if own:
             links.append(self._overlays)
@@ -372,15 +354,18 @@ class Inspector(ImguiWindow):
         sources = pickers.sources(view)
         if not sources:
             return
+        x, y, width = self._row("Color")
+        styled = self._style(view, x + width, y)
         # A list shows its choices in the plots at once. The words here wait for a click.
         rule, paint = view.chosen, view.paint
         by = view.follows(view.look, rule)
-        x, y, width = self._row("Color")
+        whole, width = width, width - styled
         button = width
         # The contacts of a probe have their colors from the view of the input that they show.
         host = view.host if view in self.viewer.probe_views else None
         if len(sources) > 1:
             button = 57 if host is None or host.look == "rows" else -5
+            button -= 17 * (styled > 0)
             opened = pickers.opened("sources", view.name)
             # The labels are named on a line of their own.
             labels = view in self.viewer.panels and view.track.groups and rule.by is None
@@ -388,6 +373,8 @@ class Inspector(ImguiWindow):
             room = width - button - 5
             if w.field(text, "source", x, y, room, opened=opened):
                 pickers.open_sources(view, (x, y - HEIGHT / 2, room, HEIGHT))
+            if fit(text, room - 28) != text:
+                w.tip(text)
             x += room + 5
         if button < 0:
             return  # an image has other colors than its rows
@@ -411,79 +398,29 @@ class Inspector(ImguiWindow):
         w.strip(used_colors(paint), x + 8, y, strip)
         imgui.set_item_tooltip("Pick a color" if single else "Pick a color map")
         if clicked:
-            rect = self.left + LABEL, y - HEIGHT / 2, width, HEIGHT
+            rect = self.left + LABEL, y - HEIGHT / 2, whole, HEIGHT
             pickers.color(view, rect) if single else pickers.open_map(view, rect)
 
-    def _range(self, view):
-        """The ends of a trace or the range that rows share, else the gain of their own fits."""
-        w, viewer, scale = self.w, self.viewer, view.scale
-        several = len(view.track.labels) > 1
-        apart = several and scale.independent
-        x, y, width = self._row("Gain" if apart else "Range")
-        width -= 31
-        half = scale.spacing / 2
-        ends = scale.center - half, scale.center + half
-        own = scale.locked or scale.gain != 1
-        known = scale.known  # before a value has loaded, a range can only be typed
-        if apart:
-            text = f"{scale.gain:.3g}×"
-            changed, gain = w.knob(
-                "",
-                "gain",
-                text,
-                scale.gain,
-                lambda held, pixels: held * math.exp(pixels / 80),
-                x,
-                y,
-                width,
-                own=scale.gain != 1,
-            )
-            if changed and gain is None:
-                view.free_range()
-            elif changed and gain > 0:
-                view.set_gain(gain)
-        elif several:
-            middle = "" if abs(scale.center) < 1e-3 * half else f"{within(scale.center, half)} "
-            text = f"{middle}±{within(half, 2 * half)} {view.value_unit}".rstrip()
-            changed, new = w.knob(
-                "",
-                "range",
-                text if known else "auto",
-                half,
-                lambda held, pixels: held * math.exp(-pixels / 90) if known else held,
-                x,
-                y,
-                width,
-                own=own,
-            )
-            if changed and new is None:
-                view.free_range()
-            elif changed and new > 0 and scale.centered:
-                # No two limits suit all rows. A gain on the range they have now does the same.
-                viewer.set_scale(view.name, locked=True, gain=scale.span / 2 / new)
-            elif changed and new > 0:
-                viewer.set_scale(view.name, limits=(scale.center - new, scale.center + new))
-        else:
-            changed, new = w.knobs("range", ends, x, y, width, own=own, known=known)
-            if changed and new is None:
-                view.free_range()
-            elif changed:
-                viewer.set_scale(view.name, limits=new)
-        glyph = icons.ICON_FA_LOCK if scale.locked else icons.ICON_FA_LOCK_OPEN
-        tip = "Follow the data again" if scale.locked else "Keep this range"
-        ink = self.ui.colors.bright if scale.locked else None
-        if w.icon(glyph, tip, "lock", x + width + 19, y, ink=ink):
-            if scale.locked:
-                view.free_range()
-            else:
-                viewer.set_scale(view.name, "independent" if apart else "shared", locked=True)
-        if several:
-            x, y, width = self._row("Scale")
-            chosen = w.choice(
-                "scale", ("Shared", "Per row"), int(scale.independent), x, y, width
-            )
-            if chosen is not None:
-                viewer.set_scale(view.name, ("shared", "independent")[chosen])
+    def _style(self, view, right, y):
+        """The button for the looks that few change. Return the room that it takes."""
+        if view not in self.viewer.panels:
+            return 0
+        named = view.track.kind == "intervals" and self.in_rows(view)
+        names, own = Style.told(self.viewer, view, named)
+        if not names:
+            return 0
+        w, text = self.w, f"Style {len(own)}" if own else "Style"
+        width = text_width(text) + 16
+        x = right - width
+        clicked, hot = w.target("Style", "style", x, y, width)
+        w.face(x, y, width, hot or self.ui.pickers.opened("style", view.name))
+        imgui.set_item_tooltip("\n".join(own or [", ".join(names).capitalize()]))
+        colors = self.ui.colors
+        w.middle(x, y, width, text, colors.bright if hot or own else colors.text)
+        if clicked:
+            rect = self.left + LABEL, y - HEIGHT / 2, right - self.left - LABEL, HEIGHT
+            self.ui.pickers.ask(Style(self.ui, view, rect, named))
+        return width + 5
 
     def _values(self, view):
         """What a cell of an image shows."""
@@ -498,7 +435,7 @@ class Inspector(ImguiWindow):
     def _map_range(self, view):
         """Where the values of an image lie and which of them the map covers."""
         self.at += 6
-        x, y, width = self._row("Range", 50)
+        x, y, width = self._row("Range", LINE + 28)
         if view.primary.data is not None and view.paint.limits is not None:
             self._spread(view, x, y, width)
         else:  # no value has loaded so far
@@ -518,13 +455,18 @@ class Inspector(ImguiWindow):
         middles = (np.arange(48) + 0.5) / 48  # of the steps of the strip
         colors = paint.at(limits[0] + (limits[1] - limits[0]) * middles)
         w.strip([u32(color) for color in colors], left, y + 11, room, 4)
-        new = w.histogram(
+        new, _ = w.histogram(
             "Range", "spread", counts, ends, limits, x, y, width, handles=not turns
         )
+        if turns:
+            words = f"{between(limits)} {view.value_unit}".rstrip()
+            w.middle(x, y + 27, width, words, self.ui.colors.text)
+        else:
+            own = VALUE in rule.limits
+            changed, typed = w.knobs("range", limits, x, y + 30, width, own=own)
+            new = typed if changed else new
         if new != limits:
             self.viewer._set_rule(view, rule.with_limits(VALUE, new))
-        ink = self.ui.colors.bright if VALUE in rule.limits else self.ui.colors.text
-        w.middle(x, y + 27, width, f"{between(limits)} {view.value_unit}".rstrip(), ink)
 
     def _counts(self, data, ends, dense, turns):
         """Counts of the loaded values between two ends, from a part if there are many."""
@@ -541,7 +483,7 @@ class Inspector(ImguiWindow):
         return counts
 
     def _path(self, view):
-        """The columns, the angle in 3D, how much of the path to draw and how to look at it."""
+        """The columns, how much of the path to draw and how to look at it."""
         w, viewer, reader = self.w, self.viewer, view.state.reader
         apply = partial(viewer.set_state_space, view.name, **view.state.options)
         names, columns = view.track.row_names, view.track.state_columns
@@ -561,12 +503,24 @@ class Inspector(ImguiWindow):
                 labels = dict(zip("xyz", (view.track.labels[k] for k in new)))
                 yield Item(names[i], partial(apply, **labels, **angle), i == held)
 
-        for axis, word in enumerate("XYZ"[: len(columns)]):
+        axes = "XYZ"[: len(columns)]
+        room = (self.right - self.left + 8) / len(axes)
+        # One line, unless any name that can be chosen would be cut there.
+        widest = max(text_width(text) for text in ("None", *(names[i] for i in columns)))
+        beside = widest <= room - 8 - 16 - 28
+        for axis, word in enumerate(axes):
             text = names[reader.indices[axis]] if axis < len(reader.indices) else "None"
-            items = partial(choices, axis)
-            self._drop(view, text, word, items, *self._row(word), hint="Search columns")
-        if len(reader.indices) == 3:
-            self._angle(view, apply)
+            if beside:
+                x, y, width = self.left + axis * room + 16, self.at, room - 8 - 16
+                with w.font(size=NAME):
+                    w.text(x - 16, y, word, self.ui.colors.hint)
+            else:
+                x, y, width = self._row(word)
+            text = fit_name(text, width - 28)  # as much as the field has room for
+            self._drop(
+                view, text, word, partial(choices, axis), x, y, width, hint="Search columns"
+            )
+        self.at += LINE * beside
         x, y, width = self._row("Trail")
         trail = reader.trail
         shown = viewer.span if trail is None else trail
@@ -612,203 +566,34 @@ class Inspector(ImguiWindow):
             known[id(reference)] = _extent(*ends, len(reference)) if ends else "No intervals"
         text = known[id(reference)]
         self._drop(view, text, "behind", behind, *self._row("Behind"))
-        equal = view.state.options["equal_aspect"]
-        if self._switch("Equal axes", "equal", equal):
-            apply(equal_aspect=not equal)
         follows = view.state.options["follow"]
         if self._switch("Follow", "follow", follows):
             apply(follow=not follows)
         imgui.set_item_tooltip("Keep the current point in view")
 
-    def _angle(self, view, apply):
-        """From where the box of a path in 3D is seen. A drag over the plot does the same."""
-        x, y, width = self._row("Angle")
-        now, half = view.state.angle, (width - 5) / 2
-        own = view.state.options["angle"] is not None
-        for k, name in enumerate(("Turn", "Tilt")):
-            changed, new = self.w.knob(
-                name,
-                name.lower(),
-                f"{round(now[k])}°",
-                now[k],
-                lambda held, pixels: held + pixels / 2,
-                x + k * (half + 5),
-                y,
-                half,
-                own=own,
-            )
-            if changed and new is None:
-                apply(angle=None)
-            elif changed:
-                turned = [*now[:k], new, *now[k + 1 :]]
-                apply(angle=(turned[0], _clip(turned[1], -90, 90)))
-
-    def _labels(self, view):
-        """Which field names the intervals, and whether each name has its own row."""
-        viewer, groups = self.viewer, view.track.groups
-        now = groups.name if groups else None
-        names = [name for name, field in view.fields.items() if field.labeling]
-        if now is not None and now not in names:
-            names.append(now)
-        if not names:
-            return
-        apart = bool(groups) and groups.separate
-
-        def items():
-            group = partial(viewer.group_intervals, view.name, named=view.named)
-            yield Item("None", partial(group, None), now is None)
-            for name in names:
-                hint = counted(len(view.fields[name].groups[1]), "label")
-                yield Item(name, partial(group, name, separate=apart), name == now, hint)
-
-        self._drop(view, now or "None", "labels", items, *self._row("Labels"))
-        if groups and self._in_rows(view):
-            x, y, width = self._row("Rows")
-            chosen = self.w.choice("rows", ("One", f"By {now}"), int(apart), x, y, width)
-            if chosen is not None:
-                viewer.group_intervals(view.name, now, separate=bool(chosen), named=view.named)
-
-    def _in_rows(self, view):
+    def in_rows(self, view):
         """Whether these intervals have rows and names anywhere, and do not just shade data."""
         panels = self.viewer.time_panels
         return any(p.track.kind == "intervals" and view.name in p.layers for p in panels)
 
-    def _length(self, view):
-        """How long the intervals take. The handles leave out shorter and longer ones."""
-        viewer, track, w = self.viewer, view.track, self.w
-        if view.name not in self._lengths:
-            self._lengths[view.name] = _length_bars(track.support[:, 1] - track.support[:, 0])
-        bars = self._lengths[view.name]
-        if bars is None:
-            return
-        counts, ends, log = bars
-        everything = 0.0, math.inf
-        now = track.lengths or everything
-        limits = tuple(
-            _clip(math.log10(max(value, 1e-9)) if log else value, *ends) for value in now
-        )
-
-        def rounded(length):
-            """With as many digits as the pointer can tell apart."""
-            return float(f"{length:.3g}" if log else within(length, ends[1] - ends[0]))
-
-        self.at += 6
-        x, y, width = self._row("Length", 50)
-        w.rect(x, y + 9, width, 4, self.ui.colors.surface, 0)
-        new = w.histogram("Length", "lengths", counts, ends, limits, x, y, width)
-        if new is None:
-            viewer.show_lengths(view.name)
-        elif new != limits:
-            chosen = list(now)
-            for k, value in enumerate(new):
-                if value == limits[k]:
-                    continue  # what was not dragged stays exactly as it is
-                if value == ends[k]:
-                    # It stands for everything beyond it, such as a few very long ones.
-                    chosen[k] = everything[k]
-                else:
-                    chosen[k] = rounded(10**value if log else value)
-            viewer.show_lengths(view.name, *chosen)
-        if track.lengths is None:
-            text, ink = "any length", self.ui.colors.text
-        else:
-            shortest, longest = track.lengths  # a drag may just have changed them
-            low, high = (grouped(float(f"{length:.6g}")) for length in track.lengths)
-            if not shortest:
-                text = f"up to {high} s"
-            elif longest == math.inf:
-                text = f"from {low} s"
-            else:
-                text = f"{low} to {high} s"
-            ink = self.ui.colors.bright
-        w.middle(x, y + 27, width, text, ink)
-
     def _order(self, view):
-        """Whether distances say how far apart the rows are. The heads of the table sort them."""
-        if view.heatmap and view.scale_option is not None:
-            chosen = self._placed(view.graded)
-            if chosen is not None:
-                self.viewer.set_heatmap(view.name, statistic=view.statistic, scale=chosen)
-        elif view.track.is_group and view.count > 1:
-            # The numbers that the table shows come first. The line is there before one of them
-            # sorts, or a click on its head would move the table.
-            fields = {name: field for name, field in view.fields.items() if field.plain}
-            numbers = [name for name in (*view.shown_fields, *fields) if name in fields]
-            numbers = [name for name in numbers if fields[name].measured]
-            chosen = self._placed(view.axis is not None) if numbers else None
-            if chosen is not None:
-                by = view.sort_field
-                if chosen and view.scale_option is None:
-                    by = numbers[0]
-                view.sort_by(by, view.descending, chosen)
-
-    def _placed(self, scaled):
-        """The line for rows in order or on a scale. Return a new choice, or None."""
-        chosen = self.w.choice(
-            "placed", ("In order", "On a scale"), int(scaled), *self._row("Rows")
-        )
-        return None if chosen is None else bool(chosen)
+        """Whether the distances in an image say how far apart its columns are."""
+        if not view.heatmap or view.scale_option is None:
+            return
+        texts, now = ("In order", "On a scale"), int(view.graded)
+        chosen = self.w.choice("placed", texts, now, *self._row("Rows"))
+        if chosen is not None:
+            self.viewer.set_heatmap(view.name, statistic=view.statistic, scale=bool(chosen))
 
     def _sizes(self, view):
-        """Factors on the automatic sizes, so that these go on following the plot."""
-        marks = view.marks
-        names = [name for name in view.sizes if name != "shape"]
-        if not names:
-            return
-
-        def change(name, value):
-            self.viewer._set_marks(view, **{name: value})
-
-        x = self.left
-
-        if "shape" in view.sizes:
-            texts = [shape.capitalize() for shape in marks.shapes]
-            now = marks.shapes.index(marks.shape)
-            place = x, self.at, 84
-            chosen = self.w.choice("shape", texts, now, *place, signs=SHAPE_SIGNS)
-            if chosen is not None:
-                change("shape", marks.shapes[chosen])
-            x += 89
-        needs = {
-            name: text_width(name.capitalize()) + text_width("1.2×") + 17 for name in names
-        }
-        # A narrow inspector needs a second line for them.
-        lines, room = [[]], self.right - x
-        for name in names:
-            if lines[-1] and room < needs[name]:
-                lines.append([])
-                room = self.right - self.left
-            lines[-1].append(name)
-            room -= needs[name] + 5
-        for line in lines:
-            spare = self.right - x - 5 * (len(line) - 1) - sum(needs[name] for name in line)
-            for name in line:
-                width = needs[name] + spare / len(line)
-                self._factor(name, marks, change, x, width)
-                x += width + 5
-            x = self.left
-            self.at += LINE
-
-    def _factor(self, name, marks, change, x, width):
-        """One factor, which is 1 as long as it is automatic. An opacity goes up to 1."""
-        value, share = getattr(marks, name), name == "opacity"
-        text = "" if value == 1 else f"{value:.2g}{'×' * (not share)}"
-
-        def move(held, pixels):
-            if share:
-                new = bounded(held + pixels / 140, held, 0.1, 1.0)
-            else:
-                new = bounded(held * math.exp(pixels / 80), held, *SIZES)
-            return 1.0 if abs(new - 1) < 0.04 else new
-
-        own = value != 1
-        changed, new = self.w.knob(
-            name.capitalize(), name, text, value, move, x, self.at, width, own=own
-        )
-        if changed and new is None:
-            change(name, 1.0)
-        elif changed and 0 < new <= (1 if share else math.inf):
-            change(name, new)
+        """Factors on the brightness and the contrast of a video."""
+        room = (self.right - self.left + 5) / len(view.sizes)
+        for k, name in enumerate(view.sizes):
+            x = self.left + k * room
+            new = factor(self.w, name, view.marks, x, self.at, room - 5)
+            if new is not None:
+                self.viewer._set_marks(view, **{name: new})
+        self.at += LINE
 
     def _label_list(self, view):
         """Every label with its color and count. A click hides or shows its intervals."""
@@ -857,18 +642,43 @@ class Inspector(ImguiWindow):
             valid=lambda: view.track.groups is groups,
         )
 
-    def _names(self, view):
-        """Whether the labels are written on the intervals."""
-        if self._in_rows(view) and self._switch("Names", "names", view.named):
-            view.named = not view.named
-
     def _elsewhere(self, view):
-        """Where else in the window these intervals are."""
-        viewer = self.viewer
-        others = [p for p in viewer.time_panels if p is not view]
-        can = others and viewer._shown(view)
-        if can and self._switch("Shade others", "shade", view.shades):
-            viewer.shade(view.name, not view.shades)
+        """The other plots with these intervals: faint behind all, or as bands on some."""
+        viewer, name = self.viewer, view.name
+        others = [p for p in viewer.panels if p is not view]
+
+        def banded():
+            return [p for p in others if name in p.layers]
+
+        bands = banded()
+        fits = [p for p in others if p in bands or viewer._can_overlay(p, view)]
+        # Without a place in the window they shade nothing.
+        faint = viewer._shown(view) and any(p in viewer.time_panels for p in others)
+        if not fits and not faint:
+            return
+
+        def items():
+            if faint:
+                shade = partial(viewer.shade, name, not view.shades)
+                yield Item("All others", shade, view.shades, "faint")
+            for panel in fits:
+                on = name in panel.layers
+                change = viewer.remove_layer if on else viewer.add_layer
+                yield Item(panel.name, partial(change, panel.name, source=name), on)
+
+        def foot(x, y, width):
+            now = banded()  # the list stays open while they change
+            usual = not now and view.shades == viewer._shades_first(view)
+            if self.w.button("Auto", "auto", x + 8, y + 18, 52, on=usual) and not usual:
+                viewer.shade(name, None)
+                for panel in now:
+                    viewer.remove_layer(panel.name, name)
+
+        told = ["Faint"] if faint and view.shades else []
+        if bands:
+            told.append(bands[0].name if len(bands) == 1 else f"{len(bands)} plots")
+        text = " + ".join(told) or "Nothing else"
+        self._drop(view, text, "shade", items, *self._row("Shown on"), several=True, foot=foot)
 
     def point(self, view, row=None, label=None):
         """Let this row or label stand out in the plots."""
@@ -916,27 +726,29 @@ class Inspector(ImguiWindow):
             show(k, True)
 
     def _probe(self, view):
-        """The view of the contacts behind these rows, and whether they follow it."""
+        """Whether these rows follow the contacts of a probe, and the way to its view."""
         viewer = self.viewer
         link = viewer._probe_for.get(view.name)
         if link is None:
             return
         probe = viewer.views[link.probe.name]
-        x, y, width = self._row("Probe")
-        follows = view.name in link.targets
-        sign = icons.ICON_FA_LINK if follows else icons.ICON_FA_LINK_SLASH
-        tip = "Keep these rows" if follows else "Follow the probe"
-        ink = self.ui.colors.bright if follows else None
-        if self.w.icon(sign, tip, "follow", x + width - 12, y, ink=ink):
+        x, y, width = self._row("Follows")
+        button = min(text_width(probe.name) + 20, width - 40)
+        opened = self.w.button(probe.name, "probe", x, y, button)
+        imgui.set_item_tooltip("Open its inspector")
+        x += button + 11
+        turned = self.w.switch("", "follow", view.name in link.targets, x, y, self.right - x)
+        imgui.set_item_tooltip("Show only the rows on the contacts picked on the probe")
+        if turned:
             viewer._select_probe(link, link.selected, link.step, link.targets ^ {view.name})
-        if self.w.button(probe.name, "probe", x, y, width - 31):
+        if opened:
             if not probe.visible:
                 viewer.maximize()
                 viewer.show(probe.name)
             self.open(probe)
 
     def _contacts(self, view):
-        self._groups(view, [self._input, self._kept], [self._color, self._turned])
+        self._groups(view, [self._input, self._kept], [self._color])
 
     def _input(self, view):
         """The input whose rows a probe shows."""
@@ -949,36 +761,18 @@ class Inspector(ImguiWindow):
             self.ui.pickers.open_inputs(view, (x, y - HEIGHT / 2, width, HEIGHT))
 
     def _kept(self, view):
-        """Which contacts of a probe are kept."""
-        w, viewer, link = self.w, self.viewer, view.link
-        if len(link.shanks) > 1:
-            x, y, width = self._row("Shanks")
-            # Each is as wide as the longest name. Those that do not fit go to further lines.
-            longest = max(w.width(str(key), bold=True) for key in link.shanks)
-            step = min(width, max(longest + 11, min(34, width / len(link.shanks))))
-            across = int(width / step + 1e-6)
-            for k, (key, sites) in enumerate(link.shanks.items()):
-                down, right = divmod(k, across)
-                place = x + right * step, y + down * 28
-                on = bool(link.selected[sites].any())
-                if w.button(str(key), f"shank{k}", *place, step - 3, on=on):
-                    self.ui.keep_shank(view, key, more=True)
-            self.at += (len(link.shanks) - 1) // across * 28
-        if link.frames:
-            x, y, width = self._row("Every")
-            now = STEPS.index(link.step) if link.step in STEPS else -1
-            chosen = w.choice("every", tuple(map(str, STEPS)), now, x, y, width)
-            if chosen is not None:
-                viewer._select_probe(link, link.selected, STEPS[chosen], link.targets)
-
-    def _turned(self, view):
-        """Whether a probe stands or lies, or does what suits its place."""
-        x, y, width = self._row("Orientation")
-        now = view.orientations.index(view.orientation)
-        names = [name.capitalize() for name in view.orientations]
-        chosen = self.w.choice("orientation", names, now, x, y, width, signs=TURN_SIGNS)
+        """How many depths apart the kept contacts are."""
+        link = view.link
+        if not link.frames:
+            return
+        x, y, width = self._row("Every")
+        now = STEPS.index(link.step) if link.step in STEPS else -1
+        unit = "depths"
+        room = width - text_width(unit) - 10
+        chosen = self.w.choice("every", tuple(map(str, STEPS)), now, x, y, room)
+        self.w.text(x + width, y, unit, self.ui.colors.hint, right=True)
         if chosen is not None:
-            self.viewer.set_orientation(view.link.probe, view.orientations[chosen])
+            self.viewer._select_probe(link, link.selected, STEPS[chosen], link.targets)
 
     def _overlays(self, view):
         """What lies on this plot besides its own data, and what else could."""

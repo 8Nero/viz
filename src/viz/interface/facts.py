@@ -1,19 +1,26 @@
 """What the inspector tells about the rows of a view: a table, then what it has no room for."""
 
+import math
+from contextlib import contextmanager
 from functools import partial
+from time import perf_counter
 
 import numpy as np
 from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
 from ..style.coloring import ONE
-from ..style.widgets import NAME, SHORT_LIST, fit, text_width
+from ..style.widgets import NAME, fit, fit_name, text_width
+from .heads import Head, told
 from .pickers import Item, search, used_colors, with_numbers
 
 LINE = 21  # height of a field
 TITLE = 43  # and of the name of the row above its fields
 HEAD = 27  # and of the names of the columns above the table
 ROW = 23  # and of a row of the table
+ARROW = 14  # room for the arrow in the head of a column
+SHORT = 86  # room that a long text keeps
+PAUSE = 0.2  # seconds without the wheel after which a swipe can take another direction
 FEWEST = 6  # rows that the table shows even if the inspector has to scroll for them
 
 
@@ -28,16 +35,22 @@ class Facts:
         # Before a click on an eye, until the pointer leaves: what the order of the table
         # belongs to, that order and the rows in the plot.
         self._kept = None
+        self._shifts = {}  # how far the columns of each table are scrolled sideways
+        self._area = None  # the upper and lower edge of a table that scrolls sideways
+        self._swiped, self._sideways = 0.0, False  # when the wheel last turned, and its way
+        self._grabbed = 0  # where the columns were when the bar was taken
+        self._revealed = {}  # the fields in use that they have already scrolled to
         self._widths = {}  # room that the values of a field need
         self._typed = {}  # what was searched for in a table
         self._words = {}  # what a search looks through, and the fields that it comes from
+        self._matches = None  # the last text, where it was looked for and what was found
         self._seen = {}  # the selection that a table has already scrolled to
         self._last = None  # the view and the row of the last eye that was clicked
         self._listed = ()  # source positions of the rows in the table, as they lie there
 
     def forget(self, view, fields):
         """Drop what was worked out from the rows and fields that a view had until now."""
-        for known in (self._orders, self._words, self._seen):
+        for known in (self._orders, self._words, self._seen, self._shifts, self._revealed):
             known.pop(view.name, None)
         for field in fields:
             self._widths.pop(field, None)
@@ -45,10 +58,11 @@ class Facts:
 
     def draw(self, view, x, y, width, bottom):
         """Fill the rest of the inspector and return where the content ends."""
-        if view in self.viewer.probe_views:
-            rows = view.picked is not None
-        elif view in self.viewer.panels:
+        self._area = None
+        if view in self.viewer.panels:
             rows = view.state is None and (view.has_rows or view.track.kind != "trace")
+        elif view in self.viewer.probe_views:
+            rows = True
         else:
             rows = view.points is not None
         if not rows:
@@ -60,13 +74,7 @@ class Facts:
             for name in view.live_fields
             if name not in view.fields
         }
-        if not view.tabled:
-            y = self._title(y - 8, view.picked, chooser=True) + 9
-            return self._fields(y, view.shown_fields)
-        if len(self._known()) > 2:
-            y = self._title(y - 8, None, chooser=True)
-        else:
-            self.ui.widgets.line(x + 1, y - 8, width - 1)
+        self.ui.widgets.line(x + 1, y - 8, width - 1)
         # What is missing of a picked row comes below the table, so that the row stays under the
         # pointer.
         columns = self._columns()
@@ -83,6 +91,8 @@ class Facts:
         i, rooms = self.view.picked, {name: room for name, _, room in columns}
         if i is None:
             return []
+        if self._over:  # all of them in one place, whatever is scrolled into view
+            return self.view.shown_fields
         return [
             name
             for name in self.view.shown_fields
@@ -128,50 +138,36 @@ class Facts:
         """Whether each row has a color of its own in the plot."""
         return self.view.has_rows and not self.view.heatmap
 
-    def _title(self, y, i, chooser=False):
-        """The name of a row or of all, and the way to choose the fields.
-
-        The head of a table names its rows already.
-        """
+    def _title(self, y, i):
+        """The name of a row above the fields that the table has no room for."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
-        known, shown = self._known(), view.shown_fields
         w.line(self.x + 1, y, self.width - 1)
         y += 20
         indent = 0
-        if i is not None and self._tinted():
+        if self._tinted():
             indent = 18
             self._swatch(i, y, self._place(i))
-        if i is None:
-            title = "" if view.tabled else f"All {view.noun}s"
-        else:
-            title = view.row_name(i)
-            if title.lstrip("-").replace(".", "", 1).isdigit():  # a number needs its word
-                title = f"{view.noun.capitalize()} {title}"
-        right = self.right
-        if chooser and len(known) > 2:
-            label = f"{len(known)} fields"
-            if len(shown) < len(known):
-                label = f"{len(shown)} of {len(known)}"
-            right = self._chooser(label, y)
-        ink = colors.hint if i is None else colors.bright
+        title = view.row_name(i)
+        if title.lstrip("-").replace(".", "", 1).isdigit():  # a number needs its word
+            title = f"{view.noun.capitalize()} {title}"
         with w.font(bold=True, size=NAME):
-            title = fit(title, right - self.left - indent - 8)
+            title = fit_name(title, self.right - self.left - indent - 8)
             if title:
-                w.text(self.left + indent, y, title, ink)
+                w.text(self.left + indent, y, title, colors.bright)
         return y + 14
 
-    def _eye(self, y):
-        """Hide or show all rows, above their own eyes. Crossed as long as any is hidden."""
-        w, view, x = self.ui.widgets, self.view, self.right - 7
-        if view.shown_count < view.count:
-            if w.eye(False, "Show all", "every", x, y):
-                self._show_all()
-        elif view.count > 1 and self._hides() and w.eye(True, "Hide all", "none", x, y):
-            self._keep([])
+    def _chooses(self):
+        """Whether there are fields to choose from."""
+        return len(self._known()) > 2
+
+    def _tooled(self):
+        """Whether there is anything to do with the table as a whole."""
+        view = self.view
+        return view.count > 1 or self._chooses() or view.kept_count < view.count
 
     def _hides(self):
         """Whether the rows of this view can be hidden one by one."""
-        return self.view.has_rows and self.view in self.viewer.panels
+        return self.view.has_rows and self.view.filters is not None
 
     def _fields(self, y, names):
         """These values of the selected row, one below the other."""
@@ -180,40 +176,30 @@ class Facts:
             y += LINE
         return y + 2
 
-    def _chooser(self, label, y):
-        """The number of fields on show. A click lists all of them."""
-        w, colors, view = self.ui.widgets, self.ui.colors, self.view
-        width = text_width(label) + 28
-        left = self.right - width + 6
-        clicked, hot = w.target(label, "fields", left, y, width, 22)
-        hot = hot or self.ui.pickers.opened("fields", view.name)
-        imgui.set_item_tooltip("Choose what to show")
-        if hot:
-            w.rect(left, y - 11, width, 22, colors.hover)
-        w.text(self.right - 15, y, label, colors.bright if hot else colors.hint, right=True)
-        w.arrow(self.right - 5, y, hot)
-        if clicked:
-            inner = self.width - 30
-            self.ui.pickers.list(
-                ("fields", view.name),
-                view,
-                (self.left - 6, y - 12, inner + 12, 24),
-                partial(self._items, view),
-                hint="Search fields",
-                several=True,
-                foot=partial(self._foot, view),
-            )
-        return left
+    def _choose(self, y):
+        """List all fields below this line."""
+        view = self.view
+        self.ui.pickers.list(
+            ("fields", view.name),
+            view,
+            (self.left - 6, y - 12, self.width - 18, 24),
+            partial(self._items, view),
+            hint="Search fields",
+            several=True,
+            foot=partial(self._foot, view),
+        )
 
     def _items(self, view, text):
         """All fields with their values, ticked if they are shown."""
         shown, i = view.shown_fields, view.picked
 
         def tick(name):
-            # A new one goes first, so that it is in sight at once.
+            # A new one goes last, beside the sign that adds it, and comes in sight at once.
             on = name in view.shown_fields
             rest = tuple(k for k in view.shown_fields if k != name)
-            view.chosen_fields = rest if on else (name, *rest)
+            view.chosen_fields = rest if on else (*rest, name)
+            if not on:
+                self._shifts[view.name] = math.inf
 
         items = []
         for name in self._known():
@@ -235,7 +221,7 @@ class Facts:
         left, right = self.left, self.right
         field = None if name in self.live else view.fields[name]
         array = None if field is None else field.array(i)
-        sorts = view.tabled and field is not None and field.plain and view.count > 1
+        sorts = field is not None and field.plain and view.count > 1
         width = right - left + 12
         clicked, hot = w.target(name, f"field {name}", left - 6, y, width, LINE)
         if clicked and sorts:
@@ -253,7 +239,7 @@ class Facts:
         needed = 72 if array is not None else text_width(value)
         named = min(text_width(name), max(0.45 * room, room - needed))
         ink = colors.bright if by == name else colors.text if hot and sorts else colors.hint
-        w.text(left, y, fit(name, named + 1), ink)
+        w.text(left, y, fit_name(name, named + 1), ink)
         at = left + named
         if keyed:
             w.strip(used_colors(view.paint, 15), at + 7, y, 15, 8)
@@ -308,7 +294,7 @@ class Facts:
         return self.view.name, *self._sorting(), self.view.columns
 
     def _order(self):
-        """Source positions from top to bottom, hidden rows last and without hidden intervals."""
+        """Source positions from top to bottom, hidden ones last."""
         view = self.view
         if self._shared():
             hidden = tuple(i for i in range(view.count) if not view.shows(i))
@@ -317,8 +303,8 @@ class Facts:
             return np.concatenate((view.order, hidden)).astype(np.intp)
         by, down = self._sorting()
         shown = None  # the columns in the plot or a mask of its intervals. None for all
-        if view in self.viewer.panels:
-            shown = view.columns if view.has_rows else view.track.visible
+        if view.filters is not None:
+            shown = view.track.visible if view.bands else view.columns
         key = by, down
         last_key, last_shown, order = self._orders.get(view.name, (None, None, None))
         if last_key != key or last_shown is not shown:
@@ -326,11 +312,9 @@ class Facts:
                 order = np.arange(view.count)[:: -1 if down else 1]
             else:
                 order = view.fields[by].order(down)
-            if shown is not None and view.has_rows:
-                here = np.isin(order, shown)
+            if shown is not None:
+                here = np.isin(order, shown) if view.has_rows else shown[order]
                 order = np.concatenate((order[here], order[~here]))
-            elif shown is not None:
-                order = order[shown[order]]
             self._orders[view.name] = key, shown, order
         return order
 
@@ -346,16 +330,16 @@ class Facts:
             self._kept = None
         order = self._kept[1] if self._kept else self._order()
         reveal = None
-        if view.has_rows and view.count > SHORT_LIST:
+        if self._tooled():
             typed = self._typed.get(view.name, "")
-            order = self._search(order, y + 14)
+            order = self._tools(order, y + 14)
             if self._typed[view.name] != typed:
                 reveal = 0
             y, height = y + 28, max(height - 28, HEAD + FEWEST * ROW)
         self._listed = order
-        self._header(columns, y + 12)
-        self._eye(y + 12)
         w.line(self.x + 1, y + 26, self.width - 1)
+        self._across(y, height)
+        self._header(columns, y + 12)
         # Follow a selection that was made elsewhere, once.
         if view.picked != self._seen.get(view.name):
             self._seen[view.name] = view.picked
@@ -381,32 +365,59 @@ class Facts:
             self._row(int(order[k]), middle, columns, squares, alike)
         return top + room
 
-    def _search(self, order, y):
-        """Look for rows by their label or their texts, and show only these on request."""
-        w, view = self.ui.widgets, self.view
-        text = self._typed.get(view.name, "")
+    def _tools(self, order, y):
+        """What concerns the whole table, in one line above it. Return the rows that are listed.
+
+        A text looks for rows by their label or their texts. Beside it are the sign that adds a
+        column and the eye of all rows that are listed. It is crossed as long as one is hidden.
+        """
+        w, view, x = self.ui.widgets, self.view, self.right - 7
         w.rect(self.left - 6, y - 12, self.width - 18, 24, self.ui.colors.surface)
         w.glyph(self.left + 5, y, icons.ICON_FA_MAGNIFYING_GLASS, self.ui.colors.hint, 10)
-        hint = f"Search {view.noun}s"
+        hidden = view.kept_count < view.count
+        eye = hidden or (self._hides() and view.count > 1)
+        plus = x - 22 * eye
+        if self._chooses():
+            tip = f"Choose columns\n{len(view.shown_fields)} of {len(self._known())} on show"
+            on = self.ui.pickers.opened("fields", view.name)
+            ink = self.ui.colors.bright if on else None
+            if w.icon(icons.ICON_FA_PLUS, tip, "fields", plus, y, ink=ink, size=14, width=20):
+                self._choose(y)
+        text, start = self._typed.get(view.name, ""), self.left + 13
+        room = plus - 12 - start
         clears = imgui.InputTextFlags_.escape_clears_all
-        text = w.entry("##rows", hint, text, self.left + 13, y, self.width - 66, clears)
+        text = w.entry("##rows", f"Search {view.noun}s", text, start, y, room, clears)
         self._typed[view.name] = text
-        if not (words := text.lower().split()):
-            return order
-        rows, names = self._searched(), view.row_name
-        words = with_numbers(words, lambda text: any(text in row for row in rows))
+        if text.strip():
+            order = self._found(text, order)
+            if len(order) and self._hides():
+                only = frozenset(order.tolist()) == view.column_set
+                tip = "Show all" if only else "Show only these"
+                if w.eye(not only, tip, "found", x, y):
+                    self._keep(range(view.count) if only else order.tolist())
+                return order
+        if hidden:
+            if w.eye(False, "Show all", "every", x, y):
+                self._show_all()
+        elif eye and w.eye(True, "Hide all", "none", x, y):
+            self._keep([])
+        return order
+
+    def _found(self, text, order):
+        """Those of these rows in which every word occurs."""
+        rows, names = self._searched(), self.view.row_name
+        last = self._matches
+        if last and last[0] == text and last[1] is rows and np.array_equal(last[2], order):
+            return last[3]
+        words = with_numbers(text.lower().split(), lambda word: any(word in r for r in rows))
         # Other digits mean a label such as 12 and not a text with them, such as the region CA1.
         found = [
             all(word in (names(i) if word.isdigit() else rows[i]) for word in words)
             for i in order
         ]
-        order = order[np.array(found, dtype=bool)]
-        if len(order) and view in self.viewer.panels:
-            only = frozenset(order.tolist()) == view.column_set
-            tip = "Show all" if only else "Show only these"
-            if w.eye(not only, tip, "found", self.right - 7, y):
-                self._keep(range(view.count) if only else order.tolist())
-        return order
+        found = order[np.array(found, dtype=bool)]
+        self._matches = text, rows, order, found
+        return found
 
     def _searched(self):
         """The label and the texts of every row, in lower case."""
@@ -421,7 +432,7 @@ class Facts:
         return self._words[view.name][1]
 
     def _need(self, name):
-        """Room for the values of a field and its name, and for a part of the name.
+        """Room for the values of a field and its name.
 
         Only long texts are cut.
         """
@@ -436,53 +447,135 @@ class Facts:
         self._widths[key] = width
         if field is not None and not field.numeric:
             width = min(110, width)
-        title = min(110, self.ui.widgets.width(name, True))
-        return max(width, title) + 16, max(width, min(48, title)) + 16
+        # The arrow of the order has its room at all times, so that no column moves for it.
+        title = min(110, self.ui.widgets.width(name, True)) + 12 + self._arrows(name)
+        return max(width, title) + 16
 
     def _columns(self):
-        """The name, left edge and width of each column, the label of the row first."""
-        view, inner = self.view, self.width - 30 - 16
+        """The name, left edge and width of each column, the label of the row first.
+
+        The others scroll sideways below it if they are wider than the inspector.
+        """
+        view = self.view
         # Those of the last rows, because numbers grow longer.
         names = [view.row_name(i) for i in range(max(0, view.count - 60), view.count)]
         square = 18 if self._squares() is not None else 0
         with self.ui.widgets.font(bold=True):
             widest = max(map(text_width, names), default=0)
-            first = max(text_width(view.noun) + 12, widest + square + 10)
-        first = min(max(40, first), 0.55 * inner)
-        columns, room = self._fitting(inner - first)
-        edges, left = [(None, self.left, first)], self.left + first
-        for name, need in columns:
-            width = need + room / len(columns)
-            edges.append((name, left, width))
-            left += width
-        return edges
-
-    def _fitting(self, room):
-        """The first fields that fit side by side, with the room of each, and what is left.
-
-        Those that sort and color the rows always do, without moving the ones before them.
-        """
-        view, used = self.view, {self._sorting()[0]}
-        if self._squares() is not None:
-            used.add(view.follows(view.look))
+            names = widest + square + 10 + 20 * self._hides()
+            first = max(text_width(view.noun) + 18, names)
+        end = self.right + 6  # where the search bar ends
+        first = min(max(40, first), (0.6 if self._hides() else 0.55) * (end - self.left))
+        start = self.left + first
+        self._span = start, end
         names = view.shown_fields
         names = [k for k in names if k in self.live or view.fields[k].kind != "array"]
         needs = {name: self._need(name) for name in names}
-        chosen = {name: needs[name][0] for name in used & needs.keys()}
-        room -= sum(chosen.values())
-        for name in [k for k in names if k not in chosen]:
-            whole, least = needs[name]
-            if chosen and least > room:
-                break
-            # The name of the last one can be cut, so that no room is left over.
-            chosen[name] = whole if not chosen else min(whole, room)
-            room -= chosen[name]
-        return [(name, chosen[name]) for name in names if name in chosen], room
+        room, whole = end - start, sum(needs.values())
+        # Long texts give way if that saves the others from scrolling.
+        slack = {name: max(0, needs[name] - SHORT) for name in names if self._leans_left(name)}
+        if 0 < whole - room <= (most := sum(slack.values())):
+            share = (whole - room) / most
+            needs |= {name: needs[name] - share * slack[name] for name in slack}
+            whole = room
+        spare = max(0, room - whole) / max(1, len(names))
+        edges, at = {}, 0
+        for name, need in needs.items():
+            edges[name] = at, need + spare
+            at += need + spare
+        self._over = max(0, whole - room)
+        shift = self._shift(edges, room)
+        columns = [(name, start + at - shift, width) for name, (at, width) in edges.items()]
+        return [(None, self.left, first), *columns]
+
+    def _shift(self, edges, room):
+        """How far the columns are scrolled. One that just got something to do comes in view."""
+        view, shift = self.view, self._shifts.get(self.view.name, 0)
+        if not self.ui.pickers.open:  # a list only tries out what the pointer is on
+            used = self._used()
+            for name in used:
+                if name in edges and name not in self._revealed.get(view.name, ()):
+                    at, width = edges[name]
+                    shift = min(at, max(shift, at + width - room))
+                    break
+            self._revealed[view.name] = used
+        self._shifts[view.name] = shift = min(self._over, max(0, shift))
+        return shift
+
+    def _used(self):
+        """The fields that sort, filter or color the rows."""
+        view = self.view
+        keyed = [view.follows(view.look)] if self._squares() is not None else []
+        return [self._sorting()[0], *self._filters(), *keyed]
+
+    def _across(self, y, height):
+        """Scroll the columns sideways by the bar below the heads."""
+        if not self._over:
+            return
+        w, name = self.ui.widgets, self.view.name
+        (start, end), shift = self._span, self._shifts[self.view.name]
+        room = end - start
+        share = room / (room + self._over)
+        x, width = start + shift * share, room * share
+        w.target("Scroll sideways", "across", x, y + 23, width, 8)
+        held = imgui.is_item_active()
+        if imgui.is_item_activated():
+            self._grabbed = shift
+        if held:
+            shift = self._grabbed + imgui.get_mouse_drag_delta(0, 0).x / share
+        ink = self.ui.colors.text if held or imgui.is_item_hovered() else self.ui.colors.muted
+        w.rect(x, y + 24, width, 3, ink, 1.5)
+        if shift > 0:  # a column goes on behind the names
+            w.rect(start, y, 1, height, self.ui.colors.hover, 0)
+        self._shifts[name] = min(self._over, max(0, shift))
+        self._area = y, y + height
+
+    def swipe(self, event):
+        """Scroll the columns by a wheel event over the table, before ImGui moves the rows.
+
+        A finger never moves quite straight, so a swipe keeps the direction that it began with.
+        """
+        if self._area is None or self.ui.inspector.view is not self.view:
+            return
+        (top, bottom), now = self._area, perf_counter()
+        if event["x"] <= self.x or not top <= event["y"] < bottom or self.ui.pickers.open:
+            return
+        dx, dy, shift = event["dx"], event["dy"], "Shift" in event["modifiers"]
+        if now - self._swiped > PAUSE:
+            self._sideways = abs(dx) > abs(dy)
+        self._swiped = now
+        if not (self._sideways or shift):
+            return
+        if shift and not dx:
+            dx = dy
+        elif "glfw" in type(self.viewer.figure.canvas).__module__:
+            dx = -dx  # it counts to the left and a browser to the right
+        name = self.view.name
+        self._shifts[name] = min(self._over, max(0, self._shifts[name] + 0.6 * dx))
+        event["dx"] = event["dy"] = 0
+
+    def _in_sight(self, columns):
+        """The columns of fields of which a part is in view, with their numbers."""
+        start, end = self._span
+        for k, (name, left, width) in enumerate(columns):
+            if k and left + width > start and left < end:
+                yield k, name, left, width
+
+    @contextmanager
+    def _clipped(self):
+        """Draw and listen only where the columns scroll."""
+        draw, (start, end) = imgui.get_window_draw_list(), self._span
+        low, high = draw.get_clip_rect_min(), draw.get_clip_rect_max()
+        imgui.push_clip_rect((start, low.y), (end, high.y), True)
+        try:
+            yield
+        finally:
+            imgui.pop_clip_rect()
 
     def _squares(self):
         """The color of every row, or None if they say nothing."""
         view = self.view
-        if self._tinted() or (view.track.kind == "intervals" and view.paint.by != ONE):
+        if self._tinted() or (view.bands and view.paint.by != ONE):
             return view.paint.table
         return None
 
@@ -490,28 +583,65 @@ class Facts:
         """Texts begin at the left and numbers end at the right."""
         return name in self.view.fields and not self.view.fields[name].numeric
 
+    def _filters(self):
+        return self.view.filters.chosen if self.view.filters else {}
+
+    def _arrows(self, name):
+        """The room for the arrow in the head of a column, if that has more to offer."""
+        listed = self.view.filters is not None and Head.offered(self.view, name)
+        return ARROW * listed
+
+    def _offer(self, name, k, x, y):
+        """The arrow beside the name of a column, or the sign of its filter."""
+        w, colors, view = self.ui.widgets, self.ui.colors, self.view
+        head, kept = Head(self.ui, view, name), view.filters.chosen.get(name)
+        clicked, hot = w.target(f"More about {name}", f"head{k}", x - 9, y, 18)
+        if kept is None:
+            w.tip(f"Filter by {name}, and more")
+        else:
+            w.tip(f"Only {told(head.field, kept)}")
+        hot = hot or self.ui.pickers.opened(*head.key)
+        if kept is None:
+            w.arrow(x, y, hot)
+        else:
+            w.glyph(x, y, icons.ICON_FA_FILTER, colors.bright, 9)
+        if clicked:
+            head.open((x - 9, y - 12, 18, 24))
+
     def _header(self, columns, y):
-        w, colors, (by, down) = self.ui.widgets, self.ui.colors, self._sorting()
-        fields = self.view.fields
-        for k, (name, left, width) in enumerate(columns):
-            sorts = self.view in self.viewer.panels
-            sorts &= name is None or (name in fields and fields[name].plain)
-            clicked, hot = w.target(name or self.view.noun, f"column{k}", left, y, width)
-            if clicked and sorts:
-                self._sort(name)
-            sorted_by = sorts and by == name and (name is not None or down)
-            ink = colors.bright if sorted_by or (hot and sorts) else colors.hint
-            with w.font(bold=True):
-                text = fit(name or self.view.noun, width - 10)
-                extent = text_width(text)
-            if name and hot:  # what all rows span
-                w.tip(f"{name}\n{self._told(name, None)}".strip())
-            right = name is not None and not self._leans_left(name)
-            x = left + width - 6 - extent if right else left + 10 * (name is not None)
-            w.text(x, y, text, ink, bold=True)
-            if sorted_by:
-                at = x - 9 if right else x + extent + 10
-                w.glyph(at, y, self.arrow(down), colors.bright, 9)
+        _, left, width = columns[0]
+        self._head(0, None, left, width, y)
+        with self._clipped():
+            for column in self._in_sight(columns):
+                self._head(*column, y)
+
+    def _head(self, k, name, left, width, y):
+        """The name of a column, what it does to the rows and the arrow for more."""
+        w, colors, view = self.ui.widgets, self.ui.colors, self.view
+        (by, down), arrow = self._sorting(), self._arrows(name)
+        sorts = view.filters is not None
+        sorts &= name is None or (name in view.fields and view.fields[name].plain)
+        sorted_by = sorts and by == name and (name is not None or down)
+        right = name is not None and not self._leans_left(name)
+        with w.font(bold=True):
+            text = fit_name(name or view.noun, width - 10 - arrow)
+            extent = text_width(text)
+        if arrow:  # before the head, so that it gets the click
+            self._offer(name, k, left + width - 9, y)
+        clicked, hot = w.target(name or view.noun, f"column{k}", left, y, width)
+        if clicked and sorts:
+            self._sort(name)
+            self._revealed[view.name] = self._used()  # it stays in place for the next click
+        ink = colors.bright if sorted_by or (hot and sorts) else colors.hint
+        if name and hot:  # what all rows span
+            w.tip(f"{name}\n{self._told(name, None)}".strip())
+        x = left + width - 6 - arrow - extent if right else left + 10 * (name is not None)
+        w.text(x, y, text, ink, bold=True)
+        if name is not None and view.look != "image" and name == view.follows(view.look):
+            w.strip(used_colors(view.paint), x, y + 10, extent, 2)
+        if sorted_by:
+            at = x - 9 if right else x + extent + 10
+            w.glyph(at, y, self.arrow(down), colors.bright, 9)
 
     def _cut(self, name, i, room):
         """The text of a cell. A live value takes the room that it needs."""
@@ -524,7 +654,7 @@ class Facts:
         """One row. A click selects it, and goes to the time of an interval or event."""
         w, colors, view = self.ui.widgets, self.ui.colors, self.view
         x, width = self.x + 6, self.width - 6
-        shown, picked = view.shows(i), view.picked == i
+        shown, picked = view.keeps(i), view.picked == i
         left, right = columns[0][1], self.right
         over = w.points_at(y, ROW)
         if over:
@@ -542,7 +672,7 @@ class Facts:
         # The parts of a row that do something else come first, so that they get the click.
         if self._hides() and (over or not shown):
             verb = "Hide" if shown else "Show"
-            if w.eye(shown, f"{verb} {view.row_name(i)}", f"eye{i}", right - 7, y):
+            if w.eye(shown, f"{verb} {view.row_name(i)}", f"eye{i}", self._span[0] - 14, y):
                 self._toggle(i)
         place = None if squares is None else self._place(i)
         if place is not None:
@@ -550,31 +680,38 @@ class Facts:
                 self._swatch(i, y, place, 1.0 if shown else 0.35)
         elif squares is not None and not alike:
             w.square(left, y, squares[i])
-        clicked, hot = w.target(view.row_name(i), f"row{i}", x, y, right - 20 - x, ROW)
-        pointer = imgui.get_io().mouse_pos.x
-        for k, (name, start, room) in enumerate(columns):
-            ink = colors.bright if picked or not k else colors.text
-            if not shown:
-                ink = colors.muted
-            if k == 0:
-                indent = 18 if squares is not None else 0
-                with w.font(bold=True):
-                    w.text(start + indent, y, fit(view.row_name(i), room - indent - 6), ink)
-                continue
-            text = self._cut(name, i, room)
-            if self._leans_left(name):
-                w.text(start + 10, y, text, ink)
-            else:
-                if name in self.live:  # small values can need more room than the highest one
-                    key = view.name, name
-                    self._widths[key] = max(self._widths[key], text_width(text))
-                w.text(start + room - 6, y, text, ink, right=True)
-            if hot and name not in self.live and start <= pointer < start + room:
-                whole = view.fields[name].full(i)
-                if whole != text:
-                    w.tip(f"{whole} {self._unit(name)}".rstrip())
+        clicked, hot = w.target(view.row_name(i), f"row{i}", x, y, right - x, ROW)
+        ink = colors.bright if shown else colors.muted
+        indent = 18 if squares is not None else 0
+        with w.font(bold=True):
+            name = fit_name(view.row_name(i), columns[0][2] - indent - 6 - 20 * self._hides())
+            w.text(left + indent, y, name, ink)
+        ink = ink if picked or not shown else colors.text
+        with self._clipped():
+            for _, name, start, room in self._in_sight(columns):
+                self._cell(i, name, start, room, y, ink, hot)
         if clicked:
             self._pick(i)
+
+    def _cell(self, i, name, start, room, y, ink, hot):
+        """The value of one field. The pointer tells what had to be cut."""
+        w, text = self.ui.widgets, self._cut(name, i, room)
+        if self._leans_left(name):
+            w.text(start + 10, y, text, ink)
+        else:
+            if name in self.live:  # small values can need more room than the highest one
+                key = self.view.name, name
+                self._widths[key] = max(self._widths[key], text_width(text))
+            w.text(start + room - 6, y, text, ink, right=True)
+        pointer, (low, high) = imgui.get_io().mouse_pos.x, self._span
+        if (
+            hot
+            and name not in self.live
+            and max(start, low) <= pointer < min(start + room, high)
+        ):
+            whole = self.view.fields[name].full(i)
+            if whole != text:
+                w.tip(f"{whole} {self._unit(name)}".rstrip())
 
     def _place(self, i):
         """What a click on the color of a row changes: the row, its label or nothing."""
@@ -599,19 +736,17 @@ class Facts:
         else:
             viewer._select(view, i)
             source = view.track.source
-            times = source.start if view.track.kind == "intervals" else source.t
+            times = source.start if view.bands else source.t
             viewer.jump(float(times[i]))
         # Fields that appear with the first selection can cover its row, so let the table scroll.
         self._seen[view.name] = None if first else view.picked
 
     def _show_all(self):
-        viewer, view, track = self.viewer, self.view, self.view.track
-        if track.kind != "intervals":
+        viewer, view = self.viewer, self.view
+        if view.bands:
+            viewer._filter(view, None, None)
+        else:
             viewer._select_columns(view, tuple(range(view.count)))
-            return
-        viewer.show_lengths(view.name)
-        if track.groups:
-            viewer.show_categories(view.name)
 
     def _toggle(self, i):
         """Hide or show a column or unit. With Alt keep only this one, or bring all back.
@@ -629,7 +764,7 @@ class Facts:
             self._keep([k for k in now if k not in some])
         else:
             rows = dict.fromkeys([*self._kept[2], *now, *some])
-            self._keep([k for k in rows if k in some or view.shows(k)])
+            self._keep([k for k in rows if k in some or view.keeps(k)])
 
     def _up_to(self, i):
         """This row, and with Shift also those in the table since the last eye clicked."""

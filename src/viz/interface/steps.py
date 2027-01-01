@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from ..data.adapters import neighbor
 from ..style.scales import grouped, visible_time
 
 
@@ -34,9 +35,35 @@ class Steps:
         return view if events and (not view.has_rows or view.picked_row is not None) else None
 
     @property
+    def line(self):
+        """The trace of the focused view while each of its samples has a dot, or None."""
+        viewer = self.viewer
+        view = viewer.focused
+        if self.free or view not in viewer.time_panels or view.track.kind != "trace":
+            return None
+        layer = view.primary
+        return None if view.primary.fills or not (layer.drawn and layer.spaced) else layer
+
+    def _beside(self, forward):
+        """The next or previous sample of that trace, or None beyond a quarter of the window."""
+        viewer, layer = self.viewer, self.line
+        if layer is None or viewer.range is not None:
+            return None
+        t = neighbor(layer.track.source.t, viewer.time, forward)
+        return t if t is not None and abs(t - viewer.time) <= viewer.span / 4 else None
+
+    def nearest(self, t):
+        """The time of the closest sample in the focused view while each has a dot, else t."""
+        layer = self.line
+        sample = layer and layer.track.nearest_sample(layer.data, t)
+        return float(sample[0]) if sample and layer.data.window.holds(sample[0]) else t
+
+    @property
     def label(self):
         """The same in a few words, such as "unit 5", "trials 4", "frame 528" or "2.5 s"."""
         viewer, view = self.viewer, self.target
+        if view is None and any(self._beside(on) is not None for on in (True, False)):
+            return "sample"
         if view is None:
             return visible_time(viewer.span / 4)
         if view not in viewer.panels:
@@ -93,7 +120,11 @@ class Steps:
         """Go to the next or the previous one. The selection and a loop around it go along."""
         viewer, view = self.viewer, self.target
         if view is None:
-            self.slide(0.25 if forward else -0.25)
+            t = self._beside(forward)
+            if t is None:
+                self.slide(0.25 if forward else -0.25)
+            else:
+                self._glide(t)
         elif view not in viewer.panels:
             t = view.video.step(viewer.time, forward)
             if t is not None:
@@ -132,9 +163,13 @@ class Steps:
 
     def slide(self, share):
         """Move the cursor and the window on by a share of the window, wherever the cursor is."""
-        viewer, step = self.viewer, share * self.viewer.span
+        self._glide(self.viewer.time + share * self.viewer.span)
+
+    def _glide(self, t):
+        """Move the cursor to a time, and the window by no more than that."""
+        viewer, step = self.viewer, t - self.viewer.time
         seen, center = viewer._window.in_view, viewer.center
-        viewer.seek(viewer.time + step, viewer.span)
+        viewer.seek(t, viewer.span)
         # The window waits until the cursor gets to its place, as in playback. It never goes
         # further than the step, which would skip data, and never back. A window that the user
         # has moved away from the cursor goes on from there.

@@ -13,13 +13,16 @@ from viz.data.reductions import Window
 from ._offscreen import (
     click,
     double_click,
+    drag,
     draw,
     inspect,
+    menu,
     middle,
     open_viewer,
     overlaid,
-    place,
+    refresh,
     send,
+    strike,
 )
 
 pytestmark = pytest.mark.usefixtures("offscreen")
@@ -55,8 +58,8 @@ def line(v, name, column=0):
 
 def drag_handle(v, widgets, *shares):
     """Drag the handle of a trace to shares of its histogram, one after the other."""
-    (x0, _), (x1, _) = widgets["threshold0"]
-    left, width, y = x0 + 8, x1 - x0 - 16, middle(widgets["threshold0"])[1]
+    (x0, _), (x1, _) = widgets["spread"]
+    left, width, y = x0 + 8, x1 - x0 - 16, middle(widgets["spread"])[1]
     places = [left + width * share for share in shares]
     fields = {"y": y, "modifiers": ()}
     send(v, "pointer_move", x=places[0], button=0, buttons=(), **fields)
@@ -106,19 +109,37 @@ def test_a_line_ends_with_the_row_that_it_belongs_to(viewer):
     assert line(viewer, "rows", 1) is not None
 
 
-def test_a_drag_on_the_line_moves_the_window_and_not_the_threshold(viewer):
+def test_a_drag_on_the_line_moves_the_threshold_within_its_row(viewer, widgets):
+    def pull(y, *stops):
+        fields = {"x": 300, "modifiers": ()}
+        send(viewer, "pointer_move", y=y, button=0, buttons=(), **fields)
+        send(viewer, "pointer_down", y=y, button=1, buttons=(1,), **fields)
+        for stop in stops:
+            send(viewer, "pointer_move", y=stop, button=0, buttons=(1,), **fields)
+
+    def let_go(y):
+        send(viewer, "pointer_up", x=300, y=y, button=1, buttons=(), modifiers=())
+        draw(viewer)
+
     viewer.set_threshold("speed", 5)
-    viewer.span = 4
+    viewer.set_threshold("rows", {"slow": 0.5})
     draw(viewer)
-    x, y = place(viewer, "speed", 5)[0], line(viewer, "speed")
-    fields = {"modifiers": ()}
-    send(viewer, "pointer_move", x=x, y=y, button=0, buttons=(), **fields)
-    send(viewer, "pointer_down", x=x, y=y, button=1, buttons=(1,), **fields)
-    send(viewer, "pointer_move", x=x + 60, y=y - 40, button=0, buttons=(1,), **fields)
-    send(viewer, "pointer_up", x=x + 60, y=y - 40, button=1, buttons=(), **fields)
-    draw(viewer)
-    assert viewer.thresholds["speed"] == 5
-    assert viewer.center < 5
+    window, view = viewer._window, viewer.views["speed"]
+    y, goal = line(viewer, "speed"), view.threshold_y(0, 7)
+    pull(y, goal)
+    let_go(goal)
+    assert viewer.thresholds["speed"] == pytest.approx(7, abs=0.05)
+    assert viewer._window == window and viewer.range is None
+    row = viewer.views["rows"].threshold_row(0)
+    pull(line(viewer, "rows"), row.bottom + 60)  # far into the next row
+    low = row.scale.center - row.scale.spacing / 2
+    assert viewer.thresholds["rows"]["slow"] == pytest.approx(low, abs=0.01)
+    strike(viewer, "Escape")
+    let_go(row.bottom + 60)
+    assert viewer.thresholds["rows"]["slow"] == 0.5
+    pull(line(viewer, "speed") + 30, line(viewer, "speed") + 60)  # beside the line
+    let_go(line(viewer, "speed") + 60)
+    assert viewer.thresholds["speed"] == pytest.approx(7, abs=0.05)
 
 
 @pytest.mark.parametrize("look", ["image", "path", "hidden column"])
@@ -151,18 +172,18 @@ def test_the_line_is_drawn_dashed(viewer):
 
 def test_the_inspector_puts_moves_and_takes_away_a_threshold(viewer, widgets):
     inspect(viewer, widgets, "speed")
-    x0, x1 = (corner[0] for corner in widgets["threshold0"])
-    click(viewer, widgets["threshold0"])
+    x0, x1 = (corner[0] for corner in widgets["spread"])
+    click(viewer, widgets["spread"])
     assert viewer.thresholds["speed"] == pytest.approx(5, abs=0.2)
-    y = middle(widgets["threshold0"])[1]
+    y = middle(widgets["spread"])[1]
     at = (x0 + x1) / 2
     fields = {"y": y, "modifiers": ()}
     send(viewer, "pointer_down", x=at, button=1, buttons=(1,), **fields)
     send(viewer, "pointer_move", x=at + (x1 - x0 - 16) / 4, button=0, buttons=(1,), **fields)
     send(viewer, "pointer_up", x=at + (x1 - x0 - 16) / 4, button=1, buttons=(), **fields)
     draw(viewer)
-    assert viewer.thresholds["speed"] == pytest.approx(7.5, abs=0.2)
-    double_click(viewer, widgets["threshold0number"])
+    assert viewer.thresholds["speed"] == pytest.approx(7.75, abs=0.2)
+    double_click(viewer, widgets["threshold0"])
     assert viewer.thresholds == {}
 
 
@@ -177,23 +198,78 @@ def test_the_inspector_lists_the_columns_with_a_threshold_and_the_selected_one(v
     assert "threshold0" in widgets
 
 
-def test_a_histogram_counts_the_whole_column_and_leaves_files_alone(viewer, widgets, tmp_path):
-    found = viewer.controls.thresholds
+def bars(v, name):
+    """How many values each bar of the histogram stands for, and the ends of its axis."""
+    view = v.views[name]
+    column = v.controls.ranges.column(view)
+    spread = v.controls.ranges._spread(view, column, view.thresholds.get(column))
+    return spread.counts, spread.ends
+
+
+def test_a_histogram_shows_the_whole_recording_also_of_a_file(viewer, widgets, tmp_path):
     viewer.span = 1
-    assert len(found._samples(viewer.views["speed"], 0)) == len(T)
+    draw(viewer)
+    assert bars(viewer, "speed")[0].sum() == len(T) + 2  # and both extremes again
     np.save(tmp_path / "big.npy", T)
     mapped = nap.Tsd(t=T, d=np.load(tmp_path / "big.npy", mmap_mode="r"), load_array=False)
-    with open_viewer({"mapped": mapped}) as v:
+    with open_viewer({"mapped": mapped}, center=5, span=1) as v:
         inspect(v, widgets, "mapped")
-        assert not len(v.controls.thresholds._samples(v.views["mapped"], 0))
+        counts, ends = bars(v, "mapped")
+        assert np.count_nonzero(counts) > 45 and ends == pytest.approx((-0.5, 10.5))
+        click(v, widgets["spread"])
+        assert v.thresholds["mapped"] == pytest.approx(5, abs=0.2)
+
+
+def test_the_histogram_shows_rare_values_that_the_automatic_range_leaves_out(widgets):
+    trace = np.sin(40 * np.linspace(0, 10, 10_001))
+    trace[5000:5010] = 2.5
+    with open_viewer({"lfp": nap.Tsd(np.linspace(0, 10, 10_001), trace)}) as v:
+        inspect(v, widgets, "lfp")
+        scale = v.views["lfp"].scale
+        high = scale.center + scale.spacing / 2
+        counts, ends = bars(v, "lfp")
+        assert high < 2.4 < ends[1] and counts[-1] >= 10
+        (x0, _), (x1, _) = widgets["spread"]
+        left, width = x0 + 8, x1 - x0 - 16
+        at = left + width * (high - ends[0]) / (ends[1] - ends[0])
+        drag(v, middle(widgets["spread"])[1], at, at + 8, left + width)
+        scale = v.views["lfp"].scale
+        assert scale.center + scale.spacing / 2 == pytest.approx(2.5, abs=0.05)
+        assert scale.locked and not v.thresholds
+
+
+def test_a_double_click_beside_the_line_frees_the_range_and_keeps_the_line(viewer, widgets):
+    viewer.set_threshold("speed", 2)
+    viewer.set_scale("speed", limits=(-5, 15))
+    inspect(viewer, widgets, "speed")
+    double_click(viewer, widgets["spread"])
+    assert viewer.thresholds == {"speed": 2} and not viewer.views["speed"].scale.locked
+
+
+def test_handles_of_a_stack_move_together_and_need_no_selected_row(viewer, widgets):
+    rows = frame(a=np.sin(T), b=3 * np.sin(T))
+    with open_viewer({"rows": rows}, center=5, span=10) as v:
+        inspect(v, widgets, "rows")
+        scale = v.views["rows"].scale
+        before = scale.spacing
+        (x0, _), (x1, _) = widgets["spread"]
+        drag(v, middle(widgets["spread"])[1], x1 - 8, x1 - 30, (x0 + 3 * x1) / 4)
+        scale = v.views["rows"].scale
+        assert scale.center == 0 and scale.spacing == pytest.approx(before / 2, rel=0.1)
+        assert not v.thresholds
+        refresh(v, widgets)
+        menu(v, widgets, "Each row")
+        (x0, _), (x1, _) = widgets["spread"]
+        drag(v, middle(widgets["spread"])[1], x1 - 8, x1 - 30, (x0 + 3 * x1) / 4)
+        assert v.views["rows"].scale.gain == pytest.approx(2, rel=0.1)
 
 
 def test_a_reload_counts_the_values_again(viewer):
-    found, view = viewer.controls.thresholds, viewer.views["speed"]
-    assert found._samples(view, 0)[-1] == 10
-    view.track.source.values[-1] = 30
+    assert bars(viewer, "speed")[1][1] < 11
+    viewer.views["speed"].track.source.values[-20:] = 30
     viewer.reload()
-    assert found._samples(view, 0)[-1] == 30
+    draw(viewer)
+    assert bars(viewer, "speed")[1][1] > 29
 
 
 def test_an_input_brings_its_threshold_and_the_code_tells_what_changed(viewer):
@@ -228,7 +304,7 @@ def test_intervals_can_follow_the_handle_while_it_moves(widgets):
         drag_handle(v, widgets, 0.5, 0.6, 0.7, 0.8)
         notify()
         assert len(told) >= 3 and told == sorted(told)  # new intervals do not end the drag
-        assert v.thresholds["speed"] == pytest.approx(8, abs=0.2)
+        assert v.thresholds["speed"] == pytest.approx(8.3, abs=0.2)
         assert v.data("runs").start[0] == pytest.approx(v.thresholds["speed"], abs=0.02)
         assert found(v, "speed")[0, 0] == pytest.approx(v.thresholds["speed"], abs=0.02)
 
@@ -366,7 +442,7 @@ def test_the_inspector_chooses_the_side_and_copies_python_that_runs(viewer, widg
     copied = []
     viewer.set_threshold("rows", {"fast": 50})
     inspect(viewer, widgets, "rows")
-    click(viewer, widgets["method11"])
+    click(viewer, widgets["method1"])
     assert viewer.threshold_methods == {"rows": {"fast": "below"}}
     viewer.controls.copy = lambda write: copied.append(write())
     draw(viewer)

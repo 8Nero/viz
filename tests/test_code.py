@@ -90,6 +90,7 @@ def arranged(v, given):
     """The default arrangement stays, with other looks, a view less and one on top."""
     v.set_state_space("position", "x", "y", equal_aspect=False, follow=True)
     v.set_heatmap(ODD, scale=True)
+    v.filter_rows(ODD, "y_um", low=40)
     v.sort_by("units", "region", descending=True)
     v.add_layer("speed", source=3)
     v.add_layer("units", source="sleep")
@@ -97,6 +98,9 @@ def arranged(v, given):
     v.group_intervals("laps")
     v.shade("laps", False)
     v.set_color("laps", by="length", cmap="viridis_r")
+    v.set_columns("units", [0, 3, 6, 12])
+    v.filter_rows("units", "region", labels=["CA1"])
+    v.filter_rows("units", "rate", low=2, high=3.5)
     v.set_color("units", cmap="tab10")
     v.set_scale("speed", locked=True)
     v.set_marks("speed", shape="steps", width=2)
@@ -148,6 +152,10 @@ def test_the_code_of_a_look_brings_the_same_picture_back(change):
             twin = other.views[name]
             assert view.marks == twin.marks
             if view in one.panels:
+                assert (
+                    view.filters.chosen == twin.filters.chosen
+                    and view.unfiltered == twin.unfiltered
+                )
                 assert view.columns == twin.columns and np.array_equal(view.order, twin.order)
         draw(one)
         pictures = (np.asarray(v.figure.canvas.draw()).astype(int) for v in (one, other))
@@ -239,12 +247,20 @@ def test_a_comment_tells_what_no_call_can_say():
         draw(v)
         v._select_columns(v.views["twins"], (0, 2))
         v.set_color("speed", by="value", cmap={0: "navy", 0.2: "white", 1: "gold"})
-        v.set_scale(ODD, "independent", locked=True)
+        v.set_scale(ODD, "independent")
+        v.refit(ODD)
         text = v.code()
         assert '# Several columns of twins are called "a"' in text
         assert '# The color map of "speed" is your own' in text
         assert text.count("#") == 3
+        rows = v.views[ODD].scale
+        before = [(q.center, q.span) for q in map(rows.row, range(len(v.views[ODD].labels)))]
+        v.reset()
         run(text, v, {})
+        draw(v)
+        rows = v.views[ODD].scale
+        after = [(q.center, q.span) for q in map(rows.row, range(len(v.views[ODD].labels)))]
+        assert after == before and rows.locked
 
 
 def test_single_colors_become_a_list_only_where_it_means_the_same():

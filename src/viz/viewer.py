@@ -18,7 +18,8 @@ from pandas.api.types import is_scalar
 from . import code
 from .clock import Clock
 from .data import edits
-from .data.adapters import StateReader, Track, neighbor
+from .data.adapters import StateReader, Track, closest, neighbor
+from .data.filters import wanted
 from .data.loader import WindowLoader, describe_error
 from .data.reductions import Window
 from .data.session import Session
@@ -102,9 +103,9 @@ class Viewer:
             span = min(10.0, self.stop - self.start) or 1.0
         if center is None:
             center = self.start + min(span, self.stop - self.start) / 2
-        self._clock = Clock(self.start, self.stop, center, span)
-        # Panels to fit once the window has loaded: True for all of it, False for the range.
-        self._fits = {}
+        shortest = closest(self.tracks, self.stop - self.start, videos=bool(session.videos))
+        self._clock = Clock(self.start, self.stop, center, span, shortest)
+        self._fits = set()  # panels to fit once the window has loaded
         self._fault = None  # an unexpected error while drawing
         self._reported = set()  # unexpected errors that are already in the log
         self._closed = False
@@ -137,6 +138,8 @@ class Viewer:
         self.cameras, self.panels, self.probe_views = viewport.make_views(
             self.figure, session, self.palette
         )
+        for panel in self.panels:
+            panel.cell = span / 1000  # about a pixel of the first window
         views = *self.cameras.values(), *self.panels, *self.probe_views
         self.views = {view.name: view for view in views}
         self.guides = guides
@@ -338,12 +341,17 @@ class Viewer:
     def shade(self, name, visible=True):
         """Tint the other time views wherever the intervals of `name` are.
 
-        With visible=False the tint is gone, and also while their own view is hidden. At first
-        only the first IntervalSet has one.
+        With visible=False the tint is gone, and also while their own view is hidden. At first,
+        and again with None, only the first IntervalSet has one.
         """
-        self._panel(name, "intervals").shades = bool(visible)
+        panel = self._panel(name, "intervals")
+        panel.shades = self._shades_first(panel) if visible is None else bool(visible)
         self._tint()
         self._present()
+
+    def _shades_first(self, panel):
+        """Whether these intervals tint the other views unless the user decides."""
+        return bool(self.intervals) and panel.track is self.intervals[0]
 
     def _tint(self):
         """Give each time view the tints of the interval sets that shade it."""
@@ -662,6 +670,7 @@ class Viewer:
             view.pointed, view.pointed_label = row, label
         for changed in {before, view} - {None}:
             self._recolor(changed)
+        self._wake()  # the contact of a row is drawn before the table knows the pointer
 
     @property
     def focused(self):
@@ -841,15 +850,13 @@ class Viewer:
 
         Leave out a bound to have none. Without any, all intervals are back.
         """
-        track = self._panel(name, "intervals").track
+        panel = self._panel(name, "intervals")
         low = 0.0 if shortest is None else float(shortest)
         high = math.inf if longest is None else float(longest)
         if not 0 <= low <= high:
             raise ValueError("The shortest length must not be above the longest or below zero")
-        lengths = (low, high) if low > 0 or high < math.inf else None
-        if track.lengths != lengths:
-            track.show_lengths(lengths)
-            self._relayout()
+        kept = (low or -math.inf, high) if low > 0 or high < math.inf else None
+        self._filter(panel, panel.track.lengths, kept)
 
     def show_pose(self, name, *, points=True, links=True):
         """Show or hide the body parts of a video and the links between them."""
@@ -916,10 +923,54 @@ class Viewer:
 
     def _select_columns(self, panel, indices):
         """Take source positions, which tell duplicate labels apart."""
+        if panel in self.probe_views:
+            link, mask = panel.link, np.isin(np.arange(panel.count), list(indices))
+            self._select_probe(link, mask, link.step, link.targets, amend=True)
+            return
         changed = panel.set_rows(indices)
         if changed:
             self._detach_probe(panel)
         self._present(refresh=changed)  # a line also comes back with the scale of its image
+
+    def filter_rows(self, name, field=None, *, low=None, high=None, labels=None):
+        """Show only the columns, units or intervals with these values of a field.
+
+        `low` and `high` are the ends of a range of numbers, and one of them is enough. `labels`
+        are the values to keep of any other field. Several fields count together. A field
+        without values lets go of its filter, and without a field all filters are gone. Rows
+        that were hidden in another way stay hidden, such as those that a probe leaves out. To
+        show one that a filter leaves out ends that filter.
+
+        Intervals are hidden in every plot, and steps and loops skip them. With the name of a
+        probe its contacts are kept by their shank or their position, as by `select_contacts`.
+        """
+        owner = view = self._view(name)
+        if view not in self.probe_views:
+            owner = self._panel(name, "trace", "events", "intervals").track
+            if not view.has_rows and not view.bands:
+                raise ValueError(f"{view.name} has no columns, units or intervals to filter")
+        if field is not None:
+            kept = wanted(owner.field(field), low, high, labels)
+        elif any(value is not None for value in (low, high, labels)):
+            raise ValueError("Name the field of these values")
+        else:
+            kept = None
+        self._filter(view, field, kept)
+
+    def _filter(self, view, field, kept):
+        """Set the filter of one field, or let go of it or of all."""
+        if view in self.probe_views:
+            link, mask = view.link, np.zeros(view.count, bool)
+            mask[list(view.filters.choose(field, kept, sorted(view.column_set)))] = True
+            self._follow_probe(link, mask, link.step, link.targets)
+            return
+        if not view.bands:
+            self._present(refresh=view.filter_rows(field, kept))
+            return
+        before = view.filters.chosen
+        view.track.filter(field, kept)
+        if view.filters.chosen != before:
+            self._relayout()
 
     def _detach_probe(self, panel):
         """A manual channel selection stops following the probe until rechecked."""
@@ -945,7 +996,8 @@ class Viewer:
         while a TsGroup keeps the units of all these contacts.
 
         `targets` are the views that follow, by default all that are linked to the probe. Others
-        keep the rows that they have.
+        keep the rows that they have. A filter of a view goes on to count for the rows that
+        follow.
         """
         link = self._linked(probe)
         selected = np.ones(len(link.selected), dtype=bool)
@@ -986,10 +1038,25 @@ class Viewer:
         self.views[self._linked(probe).probe.name].orientation = orientation
         self._relayout()
 
-    def _select_probe(self, link, selected, step, targets):
+    def _select_probe(self, link, selected, step, targets, amend=False):
+        """Keep these contacts. A filter of the probe that one of them fails is over.
+
+        When the other filters go, they bring back what they hid if this only changes some
+        contacts, to `amend` the choice. Otherwise these are all that there were.
+        """
+        filters, before = self.views[link.probe.name].filters, link.selected
+        if not np.array_equal(selected, before):
+            new = tuple(np.flatnonzero(selected).tolist())
+            filters.settle(new, tuple(np.flatnonzero(before).tolist()))
+            if not amend:
+                filters.among(new)
+        self._follow_probe(link, selected, step, targets)
+
+    def _follow_probe(self, link, selected, step, targets):
         link.select(selected, step, targets)
         for name in targets:
-            self.views[name].set_rows(link.source_rows(name))
+            view = self.views[name]
+            view.follow_rows(link.source_rows(name))  # which its filters can narrow down
         view = self.selected
         linked = view is not None and view.name in targets | {link.probe.name}
         if linked and not view.shows(view.picked):
@@ -1046,8 +1113,9 @@ class Viewer:
 
         The `mode` is "shared" for one range, or "independent" to fit each row for itself.
         `limits` are a fixed (low, high) range for all rows. With locked=True the present range
-        holds. Without either one the range follows the data again. A `gain` of 2 draws the
-        traces twice as high as the range does. It stays between 1/32 and 32.
+        holds. Without either one it is that of the whole session, without rare values far
+        beyond all others. A `gain` of 2 draws the traces twice as high as the range does. It
+        stays between 1/32 and 32.
         """
         dest = self._panel(name, "trace")
         if dest.primary.fills:
@@ -1131,7 +1199,9 @@ class Viewer:
     def refit(self, name):
         """Fit a video or path, the traces or the colors of an image to what is visible.
 
-        This drops limits, a lock and a gain that were set before.
+        Traces and images then hold this range wherever the window goes. `reset`, or `set_scale`
+        and `set_color` without limits, return to the range of the whole session. This drops
+        limits, a lock and a gain that were set before.
         """
         view = self._view(name)
         if not view.fits:
@@ -1144,7 +1214,7 @@ class Viewer:
         self._repaint(view)
         loader = self.loader
         if loader.busy or loader.outdated or loader.loaded != self._window:
-            self._fits[view] = True  # again when the last samples have arrived
+            self._fits.add(view)  # again when the last samples have arrived
 
     def sort_by(self, name, field, *, descending=None, scale=False):
         """Order the rows by metadata, or restore source order with field=None.
@@ -1482,11 +1552,6 @@ class Viewer:
         """Pause and return to the time, window and loop before the last jump or reset."""
         if self._clock.back():
             self._after_seek()
-            for panel in self.panels:
-                if panel.fits and panel not in self._fits:
-                    self._fits[panel] = False  # only the range
-                    # One that is locked by now holds. A later lock takes the new range.
-                    panel.scale.given = panel.scale.locked
 
     def _step_unit(self, view, forward):
         """Go to another spike of the selected unit. Beyond the loaded ones the worker looks."""
@@ -1537,8 +1602,10 @@ class Viewer:
         self._notice()
 
     def reset(self):
-        """Pause, clear the loop, restore the window and refit all views. The cursor stays.
+        """Pause, clear the loop and restore the window and all views. The cursor stays.
 
+        Traces and images take the range of the whole session, and videos and paths are fitted.
+        A path in 3D turns back to its usual angle.
         The timeline shows the whole session again.
 
         The window is the one that the figure opened with, or as long a one around a cursor
@@ -1549,17 +1616,16 @@ class Viewer:
         self._after_seek()
         self.controls.timeline.show_all()
         for view in (*self.panels, *self.cameras.values()):
-            self._reset_view(view)
+            self._reset_view(view, session=True)
 
     def reload(self):
         """Read the visible data again, after the values of an array changed in place.
 
         The viewer cannot notice such a change. Until a reload or a zoom, an image keeps the
-        pixels that it has while the window moves. Scales and colors keep their range, which
-        `refit` fits to the new values.
+        pixels that it has while the window moves. Ranges of the whole session follow the new
+        values. One that was fitted or set stays.
         """
         self.loader.reload()
-        self.controls.thresholds.forget()
         self._after_seek()
 
     def replace(self, name, source):
@@ -1640,6 +1706,7 @@ class Viewer:
         view = None if name is None else self._panel(name, "intervals")
         self.controls.editing.cancel()
         self._editing = view
+        self.controls.timeline.fit_size()  # the strip with the labels needs room
         self._wake()
         self._notice()
 
@@ -1821,11 +1888,22 @@ class Viewer:
         check_paint(paint, rule, None)
         return rule
 
-    def _reset_view(self, view):
-        """Take back what scrolling and dragging changed in one view. Time belongs to all."""
+    def _reset_view(self, view, *, session=False):
+        """Take back what scrolling and dragging changed in one view. Time belongs to all.
+
+        Its range then fits what is in view, or with `session` all that there is.
+        """
         if view.marks.height != 1:
             self._set_marks(view, height=1.0)
-        if view.fits:
+        if not view.fits:
+            return
+        if view in self.spatial_panels:
+            view.state.look_as_usual()
+        if session and view in self.panels and view.state is None:
+            self._fits.discard(view)
+            view.free()
+            self._repaint(view)
+        else:
             self.refit(view.name)
 
     def _poll(self):
@@ -1892,16 +1970,12 @@ class Viewer:
         loader = self.loader
         self._finish_step()
         self._poll()
-        # A read of another window that still runs would widen the ranges again.
         settled = not (loader.busy or loader.outdated) and loader.loaded == self._window
         if self._fits and settled:
-            fits, self._fits = self._fits, {}
-            for panel, everything in fits.items():
-                if everything:  # but limits that were set in the meantime hold
-                    panel.fit()
-                    self._repaint(panel)
-                else:
-                    panel.refit_range()
+            fits, self._fits = self._fits, set()
+            for panel in fits:  # but limits that were set in the meantime hold
+                panel.fit()
+                self._repaint(panel)
         view = self.selected
         unit = view in self.time_panels and view.track.is_group and view.picked_row is not None
         for panel in self.spatial_panels:

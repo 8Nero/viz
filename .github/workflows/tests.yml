@@ -28,7 +28,7 @@ jobs:
           uv run --locked pytest -q -rs
           tests/test_adapters.py tests/test_areas.py tests/test_clock.py
           tests/test_colormaps.py tests/test_docs.py tests/test_fields.py
-          tests/test_layout.py tests/test_loader.py tests/test_row_order.py
+          tests/test_layout.py tests/test_loader.py tests/test_ranges.py tests/test_row_order.py
           tests/test_scales.py tests/test_structure.py tests/test_timestamps.py
           tests/test_video.py
 

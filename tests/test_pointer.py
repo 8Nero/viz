@@ -262,10 +262,12 @@ def test_a_double_click_frames_an_interval_or_fits_a_trace_or_a_picture(maze):
         draw(v)
 
     speed = v.views["speed"]
-    fitted = speed.scale.span
+    usual = speed.scale.span
     speed.set_gain(3)
     twice("speed", 3)
-    assert speed.scale.gain == 1 and speed.scale.span == fitted and v.span == 10
+    low, high = (float(ends[0]) for ends in speed.primary.data.extent)
+    fitted = pytest.approx(1.1 * (high - low))
+    assert speed.scale.gain == 1 and speed.scale.span == fitted != usual and v.span == 10
     twice("licks", 3)
     assert v.span == 10
     twice("laps", 7)

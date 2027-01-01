@@ -72,7 +72,9 @@ class View:
 
     areas = heatmap = None
     fits = False  # whether a range, colors or a camera can follow the data
-    tabled = True  # whether the inspector lists the rows
+    track = None  # the data of a plot over time
+    filters = None  # what the values of the fields leave, if they can choose the rows
+    bands = False  # whether the rows are intervals
     line_end = 0  # where the plate of the name line ended in the last draw
     has_guides = False  # whether there are values or rows to name beside the data
     guides = False  # whether these stay on screen when nothing points at the view
@@ -102,6 +104,14 @@ class View:
     def look_issue(self, look):
         """Why the layout cannot choose this look, or None if the view supports it."""
         return f"{self.name} has only one look. Leave out {look!r}"
+
+    def keeps(self, i):
+        """Whether a row was left in by hand and by the filters, for the table."""
+        return self.shows(i)
+
+    @property
+    def kept_count(self):
+        return self.shown_count
 
     @property
     def told(self):

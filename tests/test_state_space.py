@@ -274,7 +274,9 @@ def test_axes_and_spatial_gestures_leave_the_clock_alone(features, widgets):
         menu(v, widgets, "X", "third")
         assert state.current == (4, -4, 16)
         camera = panel.subplot.camera
-        menu(v, widgets, "equal")
+        menu(v, widgets, "style", "equal")
+        strike(v, "Escape")
+        draw(v)
         assert not camera.maintain_aspect
         x, width = camera.local.x, camera.width
         drag(v, 150, 300, 370)

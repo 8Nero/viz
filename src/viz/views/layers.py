@@ -5,6 +5,8 @@ from dataclasses import replace
 
 import numpy as np
 
+from ..data.adapters import runs
+from ..data.ranges import RangeReader
 from ..data.reductions import stack
 from ..style.coloring import VALUE, ValueColors
 from ..style.overlays import draw_rule
@@ -15,6 +17,9 @@ from .buffers import capacity_for, draw_quads, shade, tint, upload
 
 COVER = -1, 2  # beyond the rows on both sides, over the whole height of any view
 TICK = 0.74  # height of an event tick, as a fraction of its row
+FAINT = 0.25  # brightness of a tick for the smallest part of the most events per pixel
+APART = 22  # pixels from one sample of a trace to the next from which each gets a dot
+BETWEEN = 0.35  # opacity of the line between those dots, which only tells their order
 EDGE = 3  # pixels that the edge of a tick marker adds to its height
 
 
@@ -27,6 +32,25 @@ def _boxes(bounds, rows, edges):
     corners[:, :2, 1] = 0.5 - rows * np.reshape(bottom, (-1, 1))
     corners[:, 2:, 1] = 0.5 - rows * np.reshape(top, (-1, 1))
     return corners
+
+
+def _span(extent):
+    """The lowest and the highest value of all rows, or None if they have none."""
+    low, high = (float(f(ends)) for f, ends in zip((np.min, np.max), extent))
+    return (low, high) if low <= high else None
+
+
+def _outside(x, out, window):
+    """The pixels in which these vertices of a line are outside of the plot, as session times."""
+    if not out.any():
+        return np.empty((0, 2))
+    # Between two of them in one row the line stays outside. Rows are parted by a NaN.
+    first = np.flatnonzero(out)
+    last = np.where(out[np.minimum(first + 1, len(out) - 1)], first + 1, first)
+    half, last = window.span / 2, last.clip(max=len(out) - 1)
+    spans = np.column_stack((x[first], x[last]))
+    spans = spans[(spans[:, 1] >= -half) & (spans[:, 0] <= half)]
+    return window.center - half + runs(spans, -half, half, window.pixels) * window.pixel
 
 
 class Layer:
@@ -126,9 +150,12 @@ class TraceLayer(Layer):
         axis = None if self.alone else panel.axis
         self.turn = owner.turn or (axis and TURNS.get(axis.unit))
         self.reader = track.frame_reader(None, turn=self.turn)
+        self.spaced = False  # whether the samples are so far apart that each has a dot
         self._colored = None  # how many vertices were there when the colors were written last
         self.own = TraceScale()  # for a line over rows that have no values
+        self.usual = None  # the `RowEnds` of the session
         self._line = None  # the vertices behind the graphic, before they went into their rows
+        self._beyond = None  # the heights of the plot, and where the line left it at these
         initial = np.zeros((2, 2), dtype=np.float32)
         self.graphic = panel.subplot.add_line(initial)
         self.samples = panel.subplot.add_scatter(initial, mode="simple")
@@ -202,16 +229,47 @@ class TraceLayer(Layer):
     @property
     def span(self):
         """The lowest and the highest value of all rows, or None if there is nothing to draw."""
-        if self.data is None:
+        return None if self.data is None else _span(self.extent)
+
+    @property
+    def range_reader(self):
+        """What reads the range of the whole session, of all columns."""
+        return RangeReader(self.track.source, turn=self.turn)
+
+    def readers(self):
+        reader = self.range_reader
+        return super().readers() | {reader.read_key: reader.read}
+
+    @property
+    def session_extent(self):
+        """The same as `extent` for the whole session, or None as long as no value is known.
+
+        A row that had no value where a long recording was sampled brings those in view.
+        """
+        if self.usual is None:
             return None
-        low, high = self.extent
-        low, high = float(low.min()), float(high.max())
-        return (low, high) if low <= high else None
+        indices = getattr(self.reader, "indices", None)  # a track reads them all
+        ends = self.usual.low, self.usual.high
+        low, high = ends if indices is None else (end[list(indices)] for end in ends)
+        if _span((low, high)) is None:
+            return None
+        if self.data is None:
+            return low, high
+        (first, last), unknown = self.extent, low > high
+        return np.where(unknown, first, low), np.where(unknown, last, high)
 
     def resize(self):
         marks = self.owner.marks
         self.samples.sizes = (6 if self.single else 5) * marks.width
-        self.graphic.alpha = self.samples.alpha = marks.opacity
+        self.samples.alpha = marks.opacity
+        self._fade()
+
+    def _fade(self):
+        """Let the line step back between dots, unless it holds values or has their colors."""
+        between = self.spaced and not (self.stepped or self.by_value)
+        alpha = self.owner.marks.opacity * (BETWEEN if between else 1)
+        if alpha != self.graphic.alpha:
+            self.graphic.alpha = alpha
 
     def fit(self):
         # In a stack that is squeezed, lines of full width would leave no gap between the rows.
@@ -222,7 +280,19 @@ class TraceLayer(Layer):
 
     def clear(self):
         super().clear()
-        self._colored = None
+        self._colored, self.spaced = None, False
+
+    def beyond(self):
+        """The (start, end) session times at which the line is above and below the plot."""
+        graphic = self.graphic if self.graphic.visible else self.samples
+        ends = tuple(self.panel.subplot.y_range)
+        if self._beyond is None or self._beyond[0] != ends:
+            count = graphic.data.buffer.draw_range[1]
+            x, y = graphic.data.value[:count, 0], graphic.data.value[:count, 1]
+            window = self.data.window
+            found = [_outside(x, out, window) for out in (y > max(ends), y < min(ends))]
+            self._beyond = ends, found
+        return self._beyond[1]
 
     def values_at(self, t):
         """The loaded sample of all rows from top to bottom next to a time, or None in a gap."""
@@ -238,9 +308,13 @@ class TraceLayer(Layer):
         return tuple(g.data.buffer.draw_range[1] if g.visible else 0 for g in self.graphics)
 
     def recolor(self):
+        self._fade()
         self._colored = self._counts if self.data is not None else None
         if self.by_value and (span := self.span) is not None:
-            self.paint.fit(span)
+            if (usual := self.session_extent) is not None:
+                self.paint.hold(_span(usual))
+            else:
+                self.paint.fit(span)
         plain = self.color is not None and self.owner.lit is None
         for graphic in self.graphics:
             if not graphic.visible:
@@ -260,9 +334,10 @@ class TraceLayer(Layer):
                 tint(graphic, np.repeat(rows, count // len(rows), axis=0))
 
     def plot(self, *, reordered=False):
-        data = self.data
+        data, self._beyond = self.data, None
         if self.span is None:
             self.graphic.visible = self.samples.visible = False
+            self.spaced = False
             self._colored = None  # the rows can change places before the next samples
             return
         scale = self.scale
@@ -275,8 +350,9 @@ class TraceLayer(Layer):
             # One NaN separator per row lets a single line draw the whole stack.
             upload(self.graphic, scale.project(self._line, rows).reshape(-1, 2))
         # Dots mark samples, so the vertices of a reduced line get none by themselves.
-        apart = len(data.times) <= max(1, self.panel.subplot.viewport.rect[2] / 22)
-        if apart or shape == "dots":
+        self.spaced = len(data.times) <= max(1, self.panel.subplot.viewport.rect[2] / APART)
+        self._fade()
+        if self.spaced or shape == "dots":
             dots = scale.project(data.placed(scale.axis)[:, data.dots], rows)[:, :-1]
             upload(self.samples, dots.reshape(-1, 2))
         else:
@@ -343,6 +419,29 @@ class CellLayer(Layer):
 class HeatmapLayer(CellLayer):
     """One reusable, nearest-sampled image on the panel's ordinary time camera."""
 
+    usual = None  # the ends of the map for the whole session
+
+    @property
+    def range_reader(self):
+        """What reads the range of the whole session, with cells as in the first window."""
+        reader, shares = self.reader, self.track.shares
+        cell = self.panel.cell
+        return RangeReader(
+            reader.frame, reader.indices, reader.statistic, reader.turn, cell, shares
+        )
+
+    def readers(self):
+        reader = self.range_reader
+        return super().readers() | {reader.read_key: reader.read}
+
+    @property
+    def span(self):
+        """The lowest and the highest value in view that the colors tell apart, or None."""
+        if self.data is None or self.data.limits is None:
+            return None
+        # The narrow peak of a decoder is as rare as an artifact, but it is what matters.
+        return (self.data.low, self.data.high) if self.track.shares else self.data.limits
+
     def _new_paint(self):
         kind, turn = self.panel.value_kind
         paint = ValueColors(kind, turn)
@@ -354,7 +453,7 @@ class HeatmapLayer(CellLayer):
         paint.choose(self.panel.colors, rule.maps.get(VALUE), rule.limits.get(VALUE))
 
     def repaint(self):
-        # Limits that fit what was in view so far stay while only the map changes.
+        # The limits that fit the session stay while only the map changes.
         self._choose(self.paint)
         self.recolor()
 
@@ -363,13 +462,14 @@ class HeatmapLayer(CellLayer):
 
     def plot(self):
         data = self.data
-        if data.limits is None:
+        if (span := self.span) is None:
             if self.graphic is not None:
                 self.graphic.visible = False
             return
-        # The narrow peak of a decoder is as rare as an artifact, but it is what matters.
-        limits = (data.low, data.high) if self.track.shares else data.limits
-        self.paint.fit(limits, grow=True)
+        if self.usual is not None:
+            self.paint.hold(self.usual)
+        else:
+            self.paint.fit(span, grow=True)
         image = self.paint.image(data, self.panel.rows.loaded)
         if self.graphic is None:
             from fastplotlib.graphics import ImageGraphic
@@ -451,7 +551,11 @@ class AreaLayer(CellLayer):
 
 
 class EventLayer(Layer):
-    """One tick per event, or per crowd of them. Color by row even after the buffer grows."""
+    """One tick per event. Color by row even after the buffer grows.
+
+    Where the ticks of a unit would run together there is one per pixel, and the more events it
+    stands for the brighter it is.
+    """
 
     fades = True
     faded = 0.42
@@ -507,11 +611,14 @@ class EventLayer(Layer):
             self._color_rows(self._source_rows())
 
     def _color_rows(self, rows):
-        buffer, opacity = self.graphic.edge_colors.buffer, self.owner.marks.opacity
+        buffer, data = self.graphic.edge_colors.buffer, self.data
         colors = self.row_colors()[rows]
-        # A tick is as opaque as all that it stands for would be on top of each other. This
-        # goes above one because the shader multiplies it by the opacity of the graphic.
-        colors[:, 3] *= (1 - (1 - opacity) ** self.data.crowd) / opacity
+        if data.crowd is not None:
+            # The root tells slow units apart as well as fast ones.
+            share = np.sqrt(np.minimum(1, data.crowd / data.full))
+            # Mixed with the background and not seen through, because a tick is wider than its
+            # pixel and would add to the light of its neighbors.
+            colors = blend(colors, self.panel.colors, (FAINT + (1 - FAINT) * share)[:, None])
         buffer.data[: len(rows)] = colors
         buffer.update_range(0, len(rows))
 
@@ -524,6 +631,8 @@ class EventLayer(Layer):
         if not count:
             return
         rows = self._source_rows()
+        if self.data.pixels is not None:
+            self.graphic.data[: len(rows), 0] = self.data.pixels.astype(np.float32)
         if self.panel.rows.places is not None:
             self.graphic.data[: len(rows), 1] = -self.panel.rows.places[rows]
         self._color_rows(rows)

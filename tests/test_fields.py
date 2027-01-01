@@ -341,7 +341,7 @@ def test_each_source_has_its_metadata_and_what_viz_knows_itself():
 
     # Metadata of the same name wins and stays in its place.
     laps = fields_of(epochs(2, {"length": ["short", "long"], "day": [1, 1]}))
-    assert list(laps) == ["length", "day", "start", "end"]
+    assert list(laps) == ["length", "day", "start", "end", "duration"]
     assert (texts(laps["length"]), laps["end"].unit) == (["short", "long"], "s")
 
     assert list(fields_of(nap.Ts([0, 1]))) == ["time", "since last"]

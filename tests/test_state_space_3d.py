@@ -14,16 +14,17 @@ from tests._offscreen import (
     double_click,
     drag,
     draw,
-    enter,
     hover,
     inspect,
     menu,
     open_viewer,
     place,
     point,
+    refresh,
     release,
     rgb,
     send,
+    strike,
     sweep,
 )
 from viz.style import overlays
@@ -282,12 +283,23 @@ def test_a_drag_turns_shift_moves_and_the_wheel_zooms_at_the_pointer(flight):
         # All the time the box itself stays where it is.
         np.testing.assert_allclose(state.on_screen(corners(state)), box, atol=1e-6)
         assert (v.center, v.span) == (50, 30)
-        double_click(v, [(x, y + 200)] * 2)  # where no sample is
+        v.refit("path")
         np.testing.assert_allclose((state.low, state.high), whole)
         assert state.angle == pytest.approx((-100, 25))
+        for reset in (
+            lambda: double_click(v, [(x, y + 200)] * 2),  # where no sample is
+            lambda: strike(v, "r", "r"),
+        ):
+            v.set_state_space("path", "x", "y", "z", angle=(-100, 25))
+            state.zoom(0.5)
+            reset()
+            np.testing.assert_allclose((state.low, state.high), whole)
+            assert state.angle == (-60, 25) and state.options["angle"] is None
+        drag(v, y, x, x + 80)
+        angle = state.angle
         left, top, *_ = view.subplot.viewport.rect
         drag(v, top + 14, left + 14, left + 18)  # the name moves the view instead
-        assert state.angle == pytest.approx((-100, 25))
+        assert state.angle == angle
 
 
 @pytest.mark.parametrize("axis, straight", [("x", (0, 0)), ("y", FRONT), ("z", ABOVE)])
@@ -1001,16 +1013,17 @@ def test_the_inspector_adds_a_third_axis_swaps_it_and_takes_it_away(flight, widg
         inspect(v, widgets, "path")
         menu(v, widgets, "Path")
         view = v.panels[0]
-        assert view.state.reader.columns == ("x", "y") and "turn" not in widgets
+        assert view.state.reader.columns == ("x", "y")
+        assert widgets["X"][0].y == widgets["Y"][0].y == widgets["Z"][0].y
         menu(v, widgets, "Z")
-        # The list has no x or y, for which there is nothing to swap. Only the rows above do.
-        assert max(widgets["x"][1].y, widgets["y"][1].y) < widgets["Z"][0].y < widgets["z"][0].y
+        # The list has no x or y, for which there is nothing to swap. Only the fields do.
+        assert max(widgets["x"][1].y, widgets["y"][1].y) < widgets["z"][0].y
         menu(v, widgets, "z")
         assert view.state.reader.columns == ("x", "y", "z")
         menu(v, widgets, "Z", "x")
         assert view.state.reader.columns == ("z", "y", "x")
-        enter(v, widgets, "turn", "30")
-        enter(v, widgets, "tilt", "200")
+        v.set_state_space("path", "z", "y", "x", angle=(30, 90))
+        refresh(v, widgets)
         assert view.state.angle == (30, 90)
         menu(v, widgets, "Traces")
         assert view.state is None and view.subplot.controller.solid is None
@@ -1023,7 +1036,8 @@ def test_the_inspector_adds_a_third_axis_swaps_it_and_takes_it_away(flight, widg
         assert view.state.reader.columns == ("z", "y")
         menu(v, widgets, "Z", "x")
         assert view.state.reader.columns == ("z", "y", "x") and view.state.angle == (30, 90)
-        double_click(v, widgets["tilt"])
+        v.reset()
+        refresh(v, widgets)
         assert view.state.angle == (-60, 25) and view.state.options["angle"] is None
         menu(v, widgets, "Z", "None")
         assert view.state.reader.columns == ("z", "y") and view.subplot.controller.solid is None

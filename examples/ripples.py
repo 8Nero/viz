@@ -44,6 +44,8 @@ def demo():
     layout = ["LFP", "ripple band + envelope", 2, "units", "ripples", "sleep"]
     viewer = viz.show(session(), center=17918.95, span=1, layout=layout)
     viewer.set_marks("units", width=3)  # single spikes of 137 units are small
+    for name in ("LFP", "ripple band"):
+        viewer.refit(name)  # ripples are rare and the waves of sleep are large
     return viewer
 
 

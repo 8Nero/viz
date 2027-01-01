@@ -10,7 +10,7 @@ from imgui_bundle import imgui
 
 from ..data.loader import describe_error
 from ..data.timestamps import Timestamps
-from ..style.scales import decimals, grouped, lasting, tick_step
+from ..style.scales import bounded, counted, decimals, grouped, lasting, tick_step, visible_time
 from ..style.theme import mix, u32
 from ..style.widgets import FONT_SIZE, NAME, dragged, fit, text_width, typeset
 
@@ -117,7 +117,7 @@ class Timeline:
 
     def fit_size(self):
         """Take room for the rows, at most half of the window. The rest scrolls."""
-        size = BAR if self.ui.shown else 0
+        size = BAR + self.ui.editing.room if self.ui.shown else 0
         if self.open:
             half = int(self.viewer.figure.canvas.get_logical_size()[1]) // 2
             size += min(half, len(self.viewer.views) * ROW + 8)
@@ -226,18 +226,20 @@ class Timeline:
         self._read()
         ui, colors, size = self.ui, self.ui.colors, imgui.get_io().display_size
         flags = imgui.WindowFlags_
-        self.right, self.bottom, self.top = size.x, size.y, size.y - ui.size
+        height = ui.size - ui.editing.room
+        self.right, self.bottom, self.top = size.x, size.y, size.y - height
         imgui.set_next_window_pos((0, self.top))
-        imgui.set_next_window_size((size.x, ui.size))
+        imgui.set_next_window_size((size.x, height))
         imgui.push_style_var(imgui.StyleVar_.window_padding, (0, 0))
         rest = flags.no_move | flags.no_scrollbar | flags.no_scroll_with_mouse | flags.no_nav
         imgui.begin("##timeline", None, ui.window_flags | rest)
         imgui.pop_style_var()  # tooltips keep theirs
-        counts = {name: q.count for name, q in self.stamps.items() if q.count is not None}
-        self.counts = {name: grouped(count) for name, count in counts.items()}
-        widest = max(map(text_width, self.counts.values()), default=0)
+        # The bar has the speed and, with room, the window length below where a row counts.
+        self._lengthy = size.x >= 560
+        counts = [grouped(q.count) for q in self.stamps.values() if q.count is not None]
+        widest = max(map(text_width, counts), default=0)
         self.left = 132 if size.x < 760 else 196
-        self.width = int(size.x - self.left - 62 - max(42, widest + 8))
+        self.width = int(size.x - self.left - 62 - max(44 + 64 * self._lengthy, widest + 8))
         self._spot = None
         self._follow()
         ui.widgets.rect(0, self.top, size.x, 1, colors.divider, 0)
@@ -249,7 +251,7 @@ class Timeline:
             self._strip()
             # In front of the list of rows, which is a window of its own.
             imgui.set_cursor_screen_pos((0, self.top))
-            imgui.begin_child("##marks", (size.x, ui.size), 0, flags.no_inputs)
+            imgui.begin_child("##marks", (size.x, height), 0, flags.no_inputs)
             self._session(lanes)
             imgui.end_child()
         elif self.open:
@@ -257,8 +259,19 @@ class Timeline:
         with ui.widgets.font(size=NAME):
             self._bar(self.bottom - BAR / 2)
         imgui.end()
+        if ui.editing.room:
+            ui.editing.strip(self.top - ui.editing.room, size.x, self.left)
         if not imgui.is_mouse_down(0):
             self._grip = None  # only now, because the draw that lets go still needs it
+
+    def _count(self, view):
+        """How much an input has, with the word for it where there is room."""
+        count = self.stamps[view.name].count
+        if count is None:
+            return ""
+        noun = "frame" if view in self.viewer.cameras.values() else view.noun
+        text, room = counted(count, noun), self.right - 62 - self.left - self.width - 8
+        return text if text_width(text) <= room else grouped(count)
 
     def _rows(self):
         """The name, the count and the eye of each input. Yield where its times go."""
@@ -285,8 +298,8 @@ class Timeline:
                 if text_width(view.type_name) <= room:  # as a whole or not at all
                     w.text(self.left - 14, y, view.type_name, colors.hint, right=True)
             self._name(i, view, y, shown, here or chosen)
-            if timed:
-                w.text(self.right - 62, y, self.counts.get(name, ""), colors.hint, right=True)
+            if timed and here:
+                w.text(self.right - 62, y, self._count(view), colors.hint, right=True)
             tip = "Hide its view" if shown else "Show its view"
             if w.eye(shown, tip, f"shown{i}", self.right - 21, y):
                 (viewer.hide if shown else viewer.show)(name)
@@ -696,44 +709,93 @@ class Timeline:
             if x + half + 5 < low or x - half - 5 > high:
                 w.text(x - half, y + 15, text, colors.hint)
 
+    def _length(self, x, y):
+        """How much time the window shows. It changes around the cursor, like with the keys."""
+        viewer = self.viewer
+        changed, span = self.ui.widgets.knob(
+            "",
+            "span",
+            visible_time(viewer.span),
+            viewer.span,
+            lambda held, pixels: held * math.exp(pixels / 60),
+            x,
+            y,
+            60,
+            own=False,
+            unit="s",
+            about=f"Length of the window ({self.ui.shortcuts['zoom'].label})",
+        )
+        if changed and span is None:
+            span = viewer._clock.opening
+        if changed and span > 0:
+            viewer._zoom(span / viewer.span)
+
+    def _speed(self, x, y):
+        viewer = self.viewer
+
+        def move(held, pixels):
+            new = bounded(held * math.exp(pixels / 60), held, SPEEDS[0] / 10, SPEEDS[-1] * 10)
+            return 1.0 if abs(new - 1) < 0.06 else float(f"{new:.2g}")
+
+        changed, speed = self.ui.widgets.knob(
+            "",
+            "speed",
+            f"{viewer.speed:.3g}×",
+            viewer.speed,
+            move,
+            x,
+            y,
+            44,
+            own=viewer.speed != 1,
+            about=f"Playback speed ({self.ui.shortcuts['rate'].label})",
+        )
+        if changed and speed is None:
+            viewer.speed = 1.0
+        elif changed and speed > 0:
+            viewer.speed = speed
+
     def _bar(self, y):
         viewer, ui, w, colors = self.viewer, self.ui, self.ui.widgets, self.ui.colors
-        keys, act = ui.shortcuts, ui.commands
+        keys, run = ui.shortcuts, ui.run
         sign = icons.ICON_FA_PAUSE if viewer.playing else icons.ICON_FA_PLAY
         if w.icon(sign, keys["toggle"].tip, "play", 21, y, ink=colors.text, width=30):
-            act["toggle"](None)
+            run("toggle")
         looping = viewer.loop is not None
         label = fit(ui.steps.label, self.left - 92 - 24 * looping)
         size = text_width(label)
         small = {"ink": colors.text, "size": 9, "width": 20}
         if w.icon(icons.ICON_FA_CHEVRON_LEFT, "Previous (←)", "previous", 50, y, **small):
-            act["step"](-1)
+            run("step", -1)
         ink = colors.text
         if ui.steps.stops:
             clicked, hot = w.target("", "stepped", 62, y, size)
             imgui.set_item_tooltip("Next view (Tab)")
             if clicked:
-                act["cycle"](1)
+                run("cycle", 1)
             ink = colors.bright if hot else ink
         w.text(62, y, label, ink)
         if w.icon(icons.ICON_FA_CHEVRON_RIGHT, "Next (→)", "next", 74 + size, y, **small):
-            act["step"](1)
+            run("step", 1)
         if looping:
             sign, tip = icons.ICON_FA_REPEAT, f"Stop looping ({keys['loop'].label})"
             if w.icon(sign, tip, "looping", 100 + size, y, ink=colors.bright, width=24):
-                act["loop"](None)
+                run("loop")
         right = self.right - 6
-        clicked, hot = w.target("", "speed", right - 92, y, 34)
-        imgui.set_item_tooltip(f"Playback speed ({keys['rate'].label})")
-        rate = f"{viewer.speed:g}×"
-        ink = colors.bright if hot or viewer.speed != 1 else colors.hint
-        w.middle(right - 92, y, 34, rate, ink)
-        if clicked:
-            viewer.speed = next((s for s in SPEEDS if s > viewer.speed), SPEEDS[0])
+        if self._lengthy:
+            self._length(right - 162, y)
+        self._speed(right - 102, y)
         chevron = icons.ICON_FA_CHEVRON_DOWN if self.open else icons.ICON_FA_CHEVRON_UP
         tip = f"{'Fold' if self.open else 'Show'} the session ({keys['session'].label})"
         if w.icon(chevron, tip, "session", right - 44, y, ink=colors.text, size=10, width=28):
             self.toggle()
         lens = icons.ICON_FA_MAGNIFYING_GLASS
-        if w.icon(lens, f"Find ({keys['find'].label})", "find", right - 15, y, ink=colors.text, width=28):
-            act["find"](None)
+        if w.icon(
+            lens,
+            f"Find ({keys['find'].label})",
+            "find",
+            right - 15,
+            y,
+            ink=colors.text,
+            width=28,
+        ):
+            run("find")

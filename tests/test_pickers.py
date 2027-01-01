@@ -228,6 +228,7 @@ def test_a_color_list_previews_in_the_plot_until_a_click_keeps_it(widgets):
         refresh(v, widgets)
         menu(v, widgets, "source", "region")
         assert panel.rules["rows"].by == "region" and not v.controls.pickers.open
+        leave(v)  # the row that was below the list
         np.testing.assert_array_equal(ticks(panel), shown)
         menu(v, widgets, "color")
         write(v, "bright")
@@ -857,7 +858,7 @@ def test_a_source_shows_the_colors_that_a_click_on_it_gives(widgets):
             near_ends = 255 * shown.strip(24)[[1, 22], :3]
             np.testing.assert_allclose(seen, near_ends, atol=2)
 
-        check("signal", "Value", "sequential")  # its limits are those of the first window
+        check("signal", "Value", "diverging")  # its limits are those of the whole session
         v.hide("signal")
         draw(v)
         inspect(v, widgets, "walk")
@@ -885,12 +886,12 @@ def test_a_source_shows_the_colors_that_a_click_on_it_gives(widgets):
 
 def test_nothing_scrolls_behind_an_open_list(widgets):
     with open_viewer({"units": raster(40)}, center=1, span=2) as v:
-        v.figure.canvas.set_logical_size(900, 420)
+        v.figure.canvas.set_logical_size(900, 330)
         inspect(v, widgets, "units")
 
         def turn():
             """Turn the wheel over the first lines and then over the table."""
-            for y in 20, 380:
+            for y in 20, 290:
                 point(v, 890, y)
                 send(v, "wheel", x=890, y=y, dx=0, dy=300)
                 draw(v)

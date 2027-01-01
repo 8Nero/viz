@@ -7,7 +7,7 @@ from time import perf_counter
 MARGIN = 0.02  # of the window, where the cursor takes it along and beyond the session
 RESTS = 0.2, 0.8  # shares of the window between which the cursor can rest
 AROUND = 0.15  # of a range that is framed, on each side
-SHORTEST = 0.001  # seconds that zooming leaves in view
+SHORTEST = 0.001  # seconds that zooming leaves in view, unless the data asks for others
 
 
 def _finite(value, name):
@@ -23,8 +23,8 @@ class Clock:
     The time and the center change on seeks and when a playback window arrives.
     """
 
-    def __init__(self, start, stop, center, span):
-        self.start, self.stop = start, stop
+    def __init__(self, start, stop, center, span, shortest=SHORTEST):
+        self.start, self.stop, self._shortest = start, stop, shortest
         self._anchor = None  # while playing: a time on the wall clock and where the cursor was
         self._speed = 1.0
         self._loop = None
@@ -32,6 +32,11 @@ class Clock:
         self.span = self._positive(span)
         self.put(center)
         self._opening = self.center, self.span
+
+    @property
+    def opening(self):
+        """The span of the window that the figure opened with."""
+        return self._opening[1]
 
     @property
     def playing(self):
@@ -145,7 +150,7 @@ class Clock:
 
     def zoom(self, factor, about):
         # A window opened outside these limits may stay there or move back towards them.
-        lo = min(SHORTEST, self.span)
+        lo = min(self._shortest, self.span)
         hi = max(self.stop - self.start, self._opening[1], self.span)
         self.resize(max(lo, min(hi, self.span * factor)), about)
 

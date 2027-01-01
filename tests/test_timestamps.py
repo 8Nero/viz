@@ -177,11 +177,11 @@ def test_blocks_follow_the_labels_and_lengths_on_show():
     code = track.groups.field.code_for("a")
     track.show_label(code, False)
     assert drawn() == {"b"}
-    track.show_lengths((0.005, 1))
+    track.filter("length", (0.005, 1))
     assert drawn() == set()
     track.show_label(code, True)
     assert drawn() == {"a"}
-    track.show_lengths(None)
+    track.filter("length", None)
     assert drawn() == {"a", "b"}
     track.group_intervals(None)  # without labels the longest one stands for its pixel
     assert drawn() == {"a"}
@@ -286,7 +286,7 @@ def test_the_edges_are_those_of_epochs_or_of_the_intervals_on_show():
     # Where two laps meet, the later one begins.
     assert [laps.edge(t, True) for t in (0, 1, 3, 5)] == [(1, 0), (3, 1), (5, 1), (8, 2)]
     assert [laps.edge(t, False) for t in (8, 5, 3)] == [(5, 1), (3, 1), (1, 0)]
-    track.show_lengths((1.5, np.inf))
+    track.filter("length", (1.5, np.inf))
     assert laps.edge(5, True) is None
 
 
