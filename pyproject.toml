@@ -3,6 +3,8 @@ name = "viz"
 version = "0.1.0"
 description = "Linked Pynapple time series, intervals and video in a fastplotlib Figure"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "src/viz/fonts/OFL.txt"]
 requires-python = ">=3.12"
 dependencies = [
     "asyncvideo>=0.1.2",

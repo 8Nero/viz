@@ -50,3 +50,7 @@ if __name__ == "__main__":
 ```
 
 The [viewer guide](docs/viewer.md) explains the [controls](docs/viewer.md#controls), [settings beside the data](docs/viewer.md#settings-beside-the-data), [layouts](docs/viewer.md#arrange-the-views) and [colors](docs/viewer.md#colors). The [API reference](https://8nero.github.io/viz/reference/viewer.html) lists every call.
+
+## License
+
+viz is under the [MIT license](LICENSE). The bundled Archivo font is under the [SIL Open Font License](src/viz/fonts/OFL.txt).
