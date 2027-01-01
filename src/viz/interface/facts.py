@@ -10,7 +10,7 @@ from imgui_bundle import icons_fontawesome_6 as icons
 from imgui_bundle import imgui
 
 from ..style.coloring import ONE
-from ..style.widgets import NAME, fit, text_width
+from ..style.widgets import NAME, fit, fit_name, text_width
 from .heads import Head, told
 from .pickers import Item, search, used_colors, with_numbers
 
@@ -151,7 +151,7 @@ class Facts:
         if title.lstrip("-").replace(".", "", 1).isdigit():  # a number needs its word
             title = f"{view.noun.capitalize()} {title}"
         with w.font(bold=True, size=NAME):
-            title = fit(title, self.right - self.left - indent - 8)
+            title = fit_name(title, self.right - self.left - indent - 8)
             if title:
                 w.text(self.left + indent, y, title, colors.bright)
         return y + 14
@@ -239,7 +239,7 @@ class Facts:
         needed = 72 if array is not None else text_width(value)
         named = min(text_width(name), max(0.45 * room, room - needed))
         ink = colors.bright if by == name else colors.text if hot and sorts else colors.hint
-        w.text(left, y, fit(name, named + 1), ink)
+        w.text(left, y, fit_name(name, named + 1), ink)
         at = left + named
         if keyed:
             w.strip(used_colors(view.paint, 15), at + 7, y, 15, 8)
@@ -624,7 +624,7 @@ class Facts:
         sorted_by = sorts and by == name and (name is not None or down)
         right = name is not None and not self._leans_left(name)
         with w.font(bold=True):
-            text = fit(name or view.noun, width - 10 - arrow)
+            text = fit_name(name or view.noun, width - 10 - arrow)
             extent = text_width(text)
         if arrow:  # before the head, so that it gets the click
             self._offer(name, k, left + width - 9, y)
@@ -684,7 +684,7 @@ class Facts:
         ink = colors.bright if shown else colors.muted
         indent = 18 if squares is not None else 0
         with w.font(bold=True):
-            name = fit(view.row_name(i), columns[0][2] - indent - 6 - 20 * self._hides())
+            name = fit_name(view.row_name(i), columns[0][2] - indent - 6 - 20 * self._hides())
             w.text(left + indent, y, name, ink)
         ink = ink if picked or not shown else colors.text
         with self._clipped():

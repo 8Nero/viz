@@ -17,7 +17,7 @@ from ..style.coloring import ONE, VALUE, full_turn
 from ..style.colormaps import color_name
 from ..style.scales import between, counted, grouped, number, visible_time
 from ..style.theme import u32
-from ..style.widgets import EYES, HEIGHT, NAME, fit, text_width
+from ..style.widgets import EYES, HEIGHT, NAME, fit, fit_name, text_width
 from .facts import Facts
 from .pickers import Item, search, used_colors
 from .sizes import Style, factor
@@ -271,7 +271,8 @@ class Inspector(ImguiWindow):
         """Write the word of a line. Return the place and width of its control."""
         y = self.at
         with self.w.font(size=NAME):
-            self.w.text(self.left, y, label, self.ui.colors.hint)
+            # It can be the name of a column.
+            self.w.text(self.left, y, fit_name(label, LABEL - 4), self.ui.colors.hint)
         self.at += gap
         return self.left + LABEL, y, self.right - self.left - LABEL
 
@@ -515,6 +516,7 @@ class Inspector(ImguiWindow):
                     w.text(x - 16, y, word, self.ui.colors.hint)
             else:
                 x, y, width = self._row(word)
+            text = fit_name(text, width - 28)  # as much as the field has room for
             self._drop(
                 view, text, word, partial(choices, axis), x, y, width, hint="Search columns"
             )

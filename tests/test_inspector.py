@@ -964,3 +964,27 @@ def test_colors_that_follow_the_labels_say_so(widgets):
         v.set_color("sides", by="arm")
         refresh(v, widgets)
         assert "As labels" not in widgets and "arm" in widgets
+
+
+def test_long_names_that_differ_at_the_end_stay_apart(widgets):
+    names = [f"left_hippocampus_pyramidal_layer_ch{i}" for i in range(3)]
+    with inspected(widgets, {"lfp": frame(names)}, "lfp") as v:
+        v.set_threshold("lfp", {names[1]: 1})
+        w = v.controls.widgets
+        texts, text = [], w.text
+
+        def record(x, y, words, *args, **options):
+            texts.append(words)
+            return text(x, y, words, *args, **options)
+
+        with patch.object(w, "text", record):
+            draw(v)
+        cut = {words for words in texts if "…" in words}
+        assert {words[-3:] for words in cut} == {"ch0", "ch1", "ch2"}
+        assert len([words for words in cut if words.endswith("ch1")]) == 2  # threshold and row
+        v.set_state_space("lfp", *names[:2])
+        refresh(v, widgets)
+        texts.clear()
+        with patch.object(w, "text", record):
+            draw(v)
+        assert {words[-3:] for words in texts if "…" in words} == {"ch0", "ch1"}

@@ -101,6 +101,19 @@ def fit(text, room):
     return text[: max(1, cut)].rstrip() + "…"
 
 
+def fit_name(text, room):
+    """The same with the cut in the middle, because long names often differ only at the end."""
+    text = " ".join(text.splitlines())
+    if text_width(text) <= room:
+        return text
+
+    def kept(n):
+        return f"{text[: (n + 1) // 2].rstrip()}…{text[len(text) - n // 2 :].lstrip()}"
+
+    lengths = range(1, len(text))
+    return kept(max(1, bisect_left(lengths, True, key=lambda n: text_width(kept(n)) > room)))
+
+
 @lru_cache(maxsize=512)
 def map_colors(cmap, count):
     """A few colors of a map, packed for a preview. The same map is always the same object."""
