@@ -341,12 +341,17 @@ class Viewer:
     def shade(self, name, visible=True):
         """Tint the other time views wherever the intervals of `name` are.
 
-        With visible=False the tint is gone, and also while their own view is hidden. At first
-        only the first IntervalSet has one.
+        With visible=False the tint is gone, and also while their own view is hidden. At first,
+        and again with None, only the first IntervalSet has one.
         """
-        self._panel(name, "intervals").shades = bool(visible)
+        panel = self._panel(name, "intervals")
+        panel.shades = self._shades_first(panel) if visible is None else bool(visible)
         self._tint()
         self._present()
+
+    def _shades_first(self, panel):
+        """Whether these intervals tint the other views unless the user decides."""
+        return bool(self.intervals) and panel.track is self.intervals[0]
 
     def _tint(self):
         """Give each time view the tints of the interval sets that shade it."""

@@ -405,7 +405,16 @@ def test_shade_the_other_views_covers_every_other_time_plot(widgets):
                     drawn(v, "laps", over=panel.name) == [1, 6] if shaded else not panel.tints
                 )
             assert drawn(v, "laps") == [1, 6] and all("laps" not in p.layers for p in others)
-            menu(v, widgets, "shade")
+            menu(v, widgets, "shade", "All others")
+            strike(v, "Escape")
+            refresh(v, widgets)
+        menu(v, widgets, "shade", "speed")
+        assert "laps" in v.views["speed"].layers and "laps" not in v.views["licks"].layers
+        assert 'viewer.add_layer("speed", source="laps")' in v.code()
+        menu(v, widgets, "licks")  # the list stays open for the next one
+        assert not v.views["laps"].shades and "laps" in v.views["licks"].layers
+        menu(v, widgets, "auto")
+        assert v.views["laps"].shades and all("laps" not in p.layers for p in others)
         assert v._window == window and not reads
 
 

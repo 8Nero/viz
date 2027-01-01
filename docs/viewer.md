@@ -256,7 +256,7 @@ The ruler icon at the top keeps the [guides](#guides) of the view on screen. Bel
 
 1. **What is shown:** the way to draw it, the range and thresholds of traces, the labels and lengths of intervals.
 2. **How it looks:** colors, the range of an image and the **Style** of the marks.
-3. **Other views:** what lies on top, the probe and the shades.
+3. **Other views:** what lies on top, the probe and where else intervals show.
 4. **Rows:** a table of all rows, then the fields of the selected one.
 
 The line below the name counts the rows, such as **3 of 12 units** when some are hidden. Rest the pointer on it for the type of the data and the time that it covers. Every setting starts automatic. Sizes then show no number, and most others show what viz chose. Sizes and the range of traces go on fitting the plot until you change them.
@@ -397,7 +397,7 @@ The two lines keep their own sample times and share one value scale. The gap com
 | `viewer.remove_layer("raw", "filtered")` | Remove this placement. The source stays available. |
 | `viewer.select_interval("raw", "trials")` | Choose the interval set that **L** loops over this view. |
 
-The first interval set also shades the other time plots faintly behind their data, as long as its own view has a place. **Shade others** in the inspector of a set, or `viewer.shade(name, False)`, switches this for any set. A selected interval of any set shades every other time plot in its own color, fainter than its band. Over an image only its two edges show.
+The first interval set also shades the other time plots faintly behind their data, as long as its own view has a place. **Shown on** in the inspector of a set lists where else it is: **All others** is this shade, and each plot below it can have the stronger bands of a [layer](#layers). **Auto** goes back to what viz chooses. In Python, `viewer.shade(name, False)` switches the shade for any set. A selected interval of any set shades every other time plot in its own color, fainter than its band. Over an image only its two edges show.
 
 ## Shared probes
 

@@ -711,12 +711,42 @@ class Inspector(ImguiWindow):
         )
 
     def _elsewhere(self, view):
-        """Where else in the window these intervals are."""
-        viewer = self.viewer
-        others = [p for p in viewer.time_panels if p is not view]
-        can = others and viewer._shown(view)
-        if can and self._switch("Shade others", "shade", view.shades):
-            viewer.shade(view.name, not view.shades)
+        """The other plots with these intervals: faint behind all, or as bands on some."""
+        viewer, name = self.viewer, view.name
+        others = [p for p in viewer.panels if p is not view]
+
+        def banded():
+            return [p for p in others if name in p.layers]
+
+        bands = banded()
+        fits = [p for p in others if p in bands or viewer._can_overlay(p, view)]
+        # Without a place in the window they shade nothing.
+        faint = viewer._shown(view) and any(p in viewer.time_panels for p in others)
+        if not fits and not faint:
+            return
+
+        def items():
+            if faint:
+                shade = partial(viewer.shade, name, not view.shades)
+                yield Item("All others", shade, view.shades, "faint")
+            for panel in fits:
+                on = name in panel.layers
+                change = viewer.remove_layer if on else viewer.add_layer
+                yield Item(panel.name, partial(change, panel.name, source=name), on)
+
+        def foot(x, y, width):
+            now = banded()  # the list stays open while they change
+            usual = not now and view.shades == viewer._shades_first(view)
+            if self.w.button("Auto", "auto", x + 8, y + 18, 52, on=usual) and not usual:
+                viewer.shade(name, None)
+                for panel in now:
+                    viewer.remove_layer(panel.name, name)
+
+        told = ["Faint"] if faint and view.shades else []
+        if bands:
+            told.append(bands[0].name if len(bands) == 1 else f"{len(bands)} plots")
+        text = " + ".join(told) or "Nothing else"
+        self._drop(view, text, "shade", items, *self._row("Shown on"), several=True, foot=foot)
 
     def point(self, view, row=None, label=None):
         """Let this row or label stand out in the plots."""

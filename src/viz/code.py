@@ -242,7 +242,7 @@ def _intervals(viewer, panel):
         low, high = track.lengths
         ends = [low] if high == math.inf else [low or None, high]
         yield _call("show_lengths", name, *ends)
-    if panel.shades != (track is viewer.intervals[0]):
+    if panel.shades != viewer._shades_first(panel):
         yield _call("shade", name, panel.shades)
 
 
