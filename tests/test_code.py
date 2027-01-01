@@ -90,6 +90,7 @@ def arranged(v, given):
     """The default arrangement stays, with other looks, a view less and one on top."""
     v.set_state_space("position", "x", "y", equal_aspect=False, follow=True)
     v.set_heatmap(ODD, scale=True)
+    v.filter_rows(ODD, "y_um", low=40)
     v.sort_by("units", "region", descending=True)
     v.add_layer("speed", source=3)
     v.add_layer("units", source="sleep")
@@ -151,7 +152,10 @@ def test_the_code_of_a_look_brings_the_same_picture_back(change):
             twin = other.views[name]
             assert view.marks == twin.marks
             if view in one.panels:
-                assert view.filters == twin.filters and view.unfiltered == twin.unfiltered
+                assert (
+                    view.filters.chosen == twin.filters.chosen
+                    and view.unfiltered == twin.unfiltered
+                )
                 assert view.columns == twin.columns and np.array_equal(view.order, twin.order)
         draw(one)
         pictures = (np.asarray(v.figure.canvas.draw()).astype(int) for v in (one, other))

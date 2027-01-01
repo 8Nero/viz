@@ -37,17 +37,16 @@ class Ranges:
 
     def inspect(self, inspector, view):
         """One range for all rows or one for each, the values, and the numbers of the range."""
-        w, viewer, scale = self.ui.widgets, self.viewer, view.scale
+        w, viewer = self.ui.widgets, self.viewer
         several, column = len(view.track.labels) > 1, self.column(view)
         word = "Range"
         if several:
             x, y, width = inspector._row(word)
             each = w.choice(
-                "scale", ("Shared", "Each row"), int(scale.independent), x, y, width
+                "scale", ("Shared", "Each row"), int(view.scale.independent), x, y, width
             )
             if each is not None:
                 viewer.set_scale(view.name, ("shared", "independent")[each])
-                return
             word = "" if column is None else view.track.row_names[column]
         line = None if column is None else view.thresholds.get(column)
         spread = self._spread(view, column, line)

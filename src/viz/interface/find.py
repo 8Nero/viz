@@ -386,6 +386,7 @@ def gestures(viewer):
         if any(p.has_rows and p.count > 1 or p.track.groups for p in panels):
             yield "Inspector row", "Point at a row or label to see it stand out in the plots"
             yield "An eye in the inspector", "Hide one. Shift for a range, Alt for all others"
+            yield "Shift + scroll a table", "See the columns beyond its edge"
         if any(probe.visible for probe in viewer.probe_views):
             yield "Drag on a probe", "Keep the contacts in the box in every view"
             yield "Shank number", "Click to keep that shank. Shift adds or drops it"

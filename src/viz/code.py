@@ -272,7 +272,7 @@ def _rows(viewer, panel):
         usual = link.source_rows(name)  # which can still be in an order of their own
     if panel.unfiltered not in (None, usual) and not is_path:
         yield _try(_columns, panel)
-    for field, kept in panel.filters.items():
+    for field, kept in panel.filters.chosen.items():
         yield _filter(panel, field, kept)
     if drawn != before:
         yield drawn

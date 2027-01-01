@@ -8,6 +8,7 @@ from imgui_bundle import imgui
 
 from ..data.adapters import ThresholdReader
 from ..data.fields import first_fields
+from ..data.filters import Filters
 from ..layout import FOOT, HEAD, LOW
 from ..style import overlays
 from ..style.coloring import AUTOMATIC, EACH, ONE, VALUE, Paint, ValueColors, check_paint
@@ -53,8 +54,7 @@ class Panel(View):
         self.rows = arrange(track.row_order(None), len(track.labels))
         self.columns = track.column_indices(None) if track.is_frame else None
         self.column_set = frozenset(self.columns or ())
-        self.filters = {}  # by field, the lowest and highest number or the codes to show
-        self._unfiltered = None  # the rows that these chose from
+        self.filters = Filters(track)
         self.sort_field = None
         self.descending = None  # whether the highest is on top. None leaves it to viz
         self.unit = unit  # of the values, or of the scale that shares of one are spread along
@@ -195,7 +195,9 @@ class Panel(View):
         if self.track.unit:  # already next to every value
             fields = {k: v for k, v in fields.items() if k not in ("unit", "units")}
         return first_fields(
-            fields, [self.follows("rows"), self.sort_field, *self.filters], self.live_fields
+            fields,
+            [self.follows("rows"), self.sort_field, *self.filters.chosen],
+            self.live_fields,
         )
 
     @property
@@ -481,6 +483,7 @@ class Panel(View):
             for layer in self.interval_layers:
                 layer.repaint()
         cells.repaint()
+        self.filters.settle(columns, self.columns)
         changed = self._update_rows(columns)
         self.arrange_rows()
         return changed
@@ -488,44 +491,16 @@ class Panel(View):
     @property
     def unfiltered(self):
         """The rows that are on show or only left out by a filter."""
-        return self._unfiltered if self.filters else self.columns
+        return self.filters.rows(self.columns)
 
-    def passes(self, name, kept):
-        """Which rows a filter keeps: numbers between two ends, or the codes of labels."""
-        field = self.track.field(name)
-        if kept is None:
-            return np.ones(self.count, bool)
-        if isinstance(kept, frozenset):
-            return np.isin(field.groups[0], list(kept))
-        values = field.values.to_numpy(float)
-        return (values >= kept[0]) & (values <= kept[1])  # a missing one never does
-
-    def filter_rows(self, filters):
-        """Show what passes all of these, out of the rows that nothing else hides."""
-        rows = self.unfiltered
-        rows = tuple(range(self.count)) if rows is None else rows
-        found = self._passing(filters)
-        self.filters, self._unfiltered = filters, rows
-        return self._show_rows(tuple(i for i in rows if found[i]))
-
-    def _passing(self, filters):
-        """Which rows pass all of these."""
-        found = [self.passes(name, kept) for name, kept in filters.items()]
-        return np.logical_and.reduce(found) if found else np.ones(self.count, bool)
+    def filter_rows(self, name, kept):
+        """Show what passes this and the other filters, without what was hidden by hand."""
+        shown = tuple(range(self.count)) if self.columns is None else self.columns
+        return self._show_rows(self.filters.choose(name, kept, shown))
 
     def set_rows(self, columns):
         """Show these rows. A filter that one of them does not pass is over."""
-        if self.filters and columns != self.columns:
-            kept = {
-                name: kept
-                for name, kept in self.filters.items()
-                if columns and self.passes(name, kept)[list(columns)].all()
-            }
-            found, now = self._passing(kept), set(columns)
-            rows = tuple(i for i in self._unfiltered if i in now or not found[i])
-            if tuple(i for i in rows if i in now) != columns:  # others, or in another order
-                rows = *columns, *(i for i in rows if i not in now)
-            self.filters, self._unfiltered = kept, rows
+        self.filters.settle(columns, self.columns)
         return self._show_rows(columns)
 
     def _show_rows(self, columns):

@@ -329,6 +329,7 @@ class Controls(ImguiWindow):
         figure.canvas.add_event_handler(
             self._modifiers, "pointer_down", "wheel", "key_down", order=-100
         )
+        figure.canvas.add_event_handler(self.inspector.swipe, "wheel", order=-100)
         if shown:
             figure.canvas.add_event_handler(self._key, "key_down")
             # Before ImGui, which keeps the characters of a text field to itself.

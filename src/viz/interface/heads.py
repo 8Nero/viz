@@ -7,13 +7,13 @@ from functools import partial
 import numpy as np
 from imgui_bundle import imgui
 
+from ..data.filters import EVERYTHING, passes
 from ..style.coloring import ONE
 from ..style.scales import counted, grouped, number, within
 from .pickers import Item, Popup, search
 
 BARS = 28  # of a histogram of lengths or of a field
 SWITCH = 28  # height of a line with a switch
-EVERYTHING = -math.inf, math.inf
 
 
 def bars_of(values):
@@ -79,7 +79,7 @@ def told(field, kept):
 
 
 class Head:
-    """What can be done with one field of the units of a raster."""
+    """What can be done with one field of the channels or units of a view."""
 
     def __init__(self, ui, view, name):
         self.ui, self.viewer, self.view = ui, ui.viewer, view
@@ -90,7 +90,7 @@ class Head:
     def offered(view, name):
         """Whether there is anything to choose for this column."""
         field = view.fields.get(name)
-        if not view.track.is_group or view.count < 2 or field is None:
+        if not view.has_rows or view.count < 2 or field is None:
             return False
         return field.plain and field.kind != "id" and not field.constant
 
@@ -119,11 +119,11 @@ class Head:
 
     def _shown(self):
         """The codes of the labels that the filter leaves in the plot."""
-        kept = self.view.filters.get(self.name)
+        kept = self.view.filters.chosen.get(self.name)
         if isinstance(kept, frozenset):
             return kept
-        codes, _ = self.field.groups
-        return frozenset(codes[self.view.passes(self.name, kept)].tolist())
+        codes = self.field.groups[0]
+        return frozenset((codes if kept is None else codes[passes(self.field, kept)]).tolist())
 
     def _labels(self):
         codes, names = self.field.groups
@@ -165,7 +165,7 @@ class Head:
             rule = replace(view.chosen, by=None if new == usual else new)
             change = partial(self.viewer._set_rule, view, rule)
             switches.append(("Color by it", "color by", by == name, change))
-        if self.field.measured:
+        if view.track.is_group and self.field.measured:
             sorts = view.sort_field == name
             on = sorts and view.axis is not None
             down = view.descending if sorts else None
@@ -203,7 +203,7 @@ class _Numbers(Popup):
 
     def _ends(self, x, y, width):
         head, w = self._head, self.ui.widgets
-        field, kept = head.field, self.view.filters.get(head.name)
+        field, kept = head.field, self.view.filters.chosen.get(head.name)
         now = kept or EVERYTHING
         new = filtered(w, "Filter", "filter", self._bars, now, x, y + 30, width)
         if new != now:

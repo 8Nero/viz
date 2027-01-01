@@ -120,6 +120,10 @@ class Inspector(ImguiWindow):
             self.size = size
             self.viewer._arrange()
 
+    def swipe(self, event):
+        """Let the columns of the table have what the wheel turns sideways."""
+        self._facts.swipe(event)
+
     def show(self):
         """Draw the open inspector within the bar's pass."""
         self.pointed = ()
@@ -766,10 +770,12 @@ class Inspector(ImguiWindow):
         if link is None:
             return
         probe = viewer.views[link.probe.name]
-        # Before the switch, which would take the pointer there.
-        arrow, tip = icons.ICON_FA_ARROW_RIGHT, f"Open {probe.name}"
-        opened = self.w.icon(arrow, tip, "probe", self.right - 44, self.at, size=10)
-        if self._switch(f"Follows {probe.name}", "follow", view.name in link.targets):
+        x, y, width = self._row("Follows")
+        button = min(text_width(probe.name) + 20, width - 40)
+        opened = self.w.button(probe.name, "probe", x, y, button)
+        imgui.set_item_tooltip("Open its inspector")
+        x += button + 11
+        if self.w.switch("", "follow", view.name in link.targets, x, y, self.right - x):
             viewer._select_probe(link, link.selected, link.step, link.targets ^ {view.name})
         if opened:
             if not probe.visible:

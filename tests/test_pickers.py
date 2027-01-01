@@ -228,6 +228,7 @@ def test_a_color_list_previews_in_the_plot_until_a_click_keeps_it(widgets):
         refresh(v, widgets)
         menu(v, widgets, "source", "region")
         assert panel.rules["rows"].by == "region" and not v.controls.pickers.open
+        leave(v)  # the row that was below the list
         np.testing.assert_array_equal(ticks(panel), shown)
         menu(v, widgets, "color")
         write(v, "bright")
