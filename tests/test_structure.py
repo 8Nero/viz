@@ -10,15 +10,15 @@ import viz
 
 ROOT = Path(viz.__file__).parent
 # Each package or module may import from itself and from what is listed here.
-# The viewer brings the plots and the controls together. Neither imports the other.
+# The viewer brings the plots and the controls together. The plots know nothing of the controls.
 BELOW = {
     "clock": set(),
     "layout": set(),
     "style": set(),
     "data": {"style"},
-    "code": {"layout", "style"},
+    "code": {"layout", "style", "data", "views"},
     "views": {"layout", "style", "data"},
-    "interface": {"layout", "style", "data", "code"},
+    "interface": {"layout", "style", "data", "code", "views"},
     "viewer": {"clock", "layout", "style", "data", "code", "views", "interface"},
     "project": {"data"},
     "cli": {"data", "project", "viewer"},
@@ -27,10 +27,20 @@ BELOW = {
 FILES = sorted(path.relative_to(ROOT) for path in ROOT.rglob("*.py"))
 
 
+def _nodes(tree):
+    """Every node that runs, leaving out imports that only the type checker sees."""
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, ast.If) and ast.unparse(node.test) == "TYPE_CHECKING":
+            yield from (n for child in node.orelse for n in ast.walk(child))
+            continue
+        yield node
+        yield from _nodes(node)
+
+
 def imported(path):
-    """First part of the name of each viz module that this file imports."""
+    """First part of the name of each viz module that this file imports at run time."""
     package = ".".join(("viz", *path.parent.parts))
-    for node in ast.walk(ast.parse((ROOT / path).read_text())):
+    for node in _nodes(ast.parse((ROOT / path).read_text())):
         if isinstance(node, ast.ImportFrom):
             name = resolve_name("." * node.level + (node.module or ""), package)
             if name == "viz":

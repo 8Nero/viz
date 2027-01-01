@@ -6,16 +6,19 @@ The text uses three names: the `viewer`, the `session` that it shows and `nap` f
 import json
 import math
 from dataclasses import replace
-from typing import NamedTuple
+from types import SimpleNamespace
 
 import numpy as np
 
 from .layout import reads_back
 from .style.coloring import AUTOMATIC, ONE
 from .style.colormaps import color_name, hex_color
+from .views.camera import Camera
+from .views.panel import Panel
+from .views.probe_view import ProbeView
 
 
-class Unwritable(ValueError):
+class Unwritable(ValueError):  # noqa: N818 (a reason that the copied text tells, not a fault)
     """Why no call can say something, in words for the user."""
 
 
@@ -48,7 +51,7 @@ def _call(method, *args, **options):
 def _is_plain(label):
     """Whether a label is a text or a number, which Python can write."""
     label = label.item() if isinstance(label, np.generic) else label
-    return isinstance(label, (str, int)) or isinstance(label, float) and math.isfinite(label)
+    return isinstance(label, (str, int)) or (isinstance(label, float) and math.isfinite(label))
 
 
 def _short(number):
@@ -67,7 +70,7 @@ def _ends(low, high):
 
 def source(viewer, view, index=None):
     """The input of a view, or one row, interval, event or body part of it."""
-    if view in viewer.probe_views:
+    if isinstance(view, ProbeView):
         if index is None:
             return _call("selected_contacts", view.name)
         for panel in view.panels:
@@ -82,7 +85,7 @@ def source(viewer, view, index=None):
         whole += ".data"
     if index is None:
         return whole
-    if view not in viewer.panels:
+    if isinstance(view, Camera):
         part = view.row_name(index)
         return f"{whole}.pose.loc[{_write([f'{part}_x', f'{part}_y'])}]"
     label = view.track.labels[index] if view.has_rows else index
@@ -107,29 +110,17 @@ def selection(viewer):
 # The look.
 
 
-class Settings(NamedTuple):
-    """What an input can open with: the calls that set it, also to what viz chooses itself."""
-
-    path: bool  # whether it is drawn as one
-    drawn: str
-    labels: str
-    order: str
-    scale: str
-    thresholds: tuple  # their values and their methods
-    rules: dict
-
-
 def settings(viewer):
     """The settings of every panel now. A look only tells what differs from the first ones."""
     return {
-        panel.name: Settings(
-            panel.state is not None,
-            _drawn(viewer, panel),
-            _labels(panel),
-            _order(panel),
-            _range(panel),
-            (dict(panel.thresholds), dict(panel.methods)),
-            dict(panel.rules),
+        panel.name: SimpleNamespace(
+            path=panel.state is not None,
+            drawn=_drawn(viewer, panel),
+            labels=_labels(panel),
+            order=_order(panel),
+            scale=_range(panel),
+            thresholds=(dict(panel.thresholds), dict(panel.methods)),
+            rules=dict(panel.rules),
         )
         for panel in viewer.panels
     }
@@ -141,52 +132,59 @@ def look(viewer):
     A comment tells what no call can say. Settings of looks that are not on show are left out,
     and so are limits and colors of labels that wait for another map.
     """
-    lines = []
+    panels = viewer.panels
+    parts = (
+        _figure(viewer),
+        *(_intervals(viewer, p) for p in panels if p.track.kind == "intervals"),
+        # The rows first, because a layout checks what fits on them.
+        *map(_contacts, viewer._probes.values()),
+        *(_rows(viewer, p) for p in panels if p.track.kind != "intervals"),
+        # Before the layout as well, because its pixels are for a probe that stands or lies so.
+        *map(_probe, viewer.probe_views),
+        _layout(viewer),
+        *(_style(viewer, view) for view in viewer.views.values()),
+    )
+    return "\n".join(line for part in parts for line in part)
+
+
+def _figure(viewer):
     if not viewer.controls.shown:
-        lines.append("# Only viz.show(session, controls=False) leaves out the controls")
+        yield "# Only viz.show(session, controls=False) leaves out the controls"
     if viewer.theme != "dark":
-        lines.append(f"viewer.theme = {_write(viewer.theme)}")
+        yield f"viewer.theme = {_write(viewer.theme)}"
     if viewer.guides:
-        lines.append("viewer.guides = True")
+        yield "viewer.guides = True"
     else:
-        kept = (view.name for view in viewer.views.values() if view.guides)
-        lines.extend(_call("show_guides", name) for name in kept)
-    for panel in viewer.panels:
-        if panel.track.kind == "intervals":
-            lines.extend(_intervals(viewer, panel))
-    # The rows first, because a layout checks what fits on them.
-    for link in viewer._probes.values():
-        lines.extend(_contacts(link))
-    for panel in viewer.panels:
-        if panel.track.kind != "intervals":
-            lines.extend(_rows(viewer, panel))
-    # Before the layout as well, because its pixels are for a probe that stands or lies so.
-    for view in viewer.probe_views:
-        if view.chosen_input is not None:
-            lines.append(_call("set_probe", view.name, shows=view.chosen_input))
-        if view.orientation != "auto":
-            lines.append(_call("set_orientation", view.name, view.orientation))
-    lines.extend(_layout(viewer))
-    for view in viewer.views.values():
-        if view in viewer.panels:
-            lines.extend(_scale(viewer, view))
-            if (view.thresholds, view.methods) != viewer.opened[view.name].thresholds:
-                lines.append(_try(_thresholds, viewer, view))
-        lines.extend(_colors(viewer, view))
-        if view in viewer.cameras.values():
-            pose = {"points": view.show_points, "links": view.show_connections}
-            if hidden := {key: False for key, on in pose.items() if not on}:
-                lines.append(_call("show_pose", view.name, **hidden))
-        sizes = {}
-        for key in view.sizes:
-            size = getattr(view.marks, key)
-            if size != getattr(type(view.marks), key):
-                sizes[key] = size if isinstance(size, str) else _short(size)
-        if sizes:
-            lines.append(_call("set_marks", view.name, **sizes))
-        if view.chosen_fields is not None and view.shown_fields:
-            lines.append(_call("show_fields", view.name, *view.shown_fields))
-    return "\n".join(lines)
+        yield from (_call("show_guides", v.name) for v in viewer.views.values() if v.guides)
+
+
+def _probe(view):
+    if view.chosen_input is not None:
+        yield _call("set_probe", view.name, shows=view.chosen_input)
+    if view.orientation != "auto":
+        yield _call("set_orientation", view.name, view.orientation)
+
+
+def _style(viewer, view):
+    """The scale, thresholds, colors, pose, marks and fields of a view."""
+    if isinstance(view, Panel):
+        yield from _scale(viewer, view)
+        if (view.thresholds, view.methods) != viewer.opened[view.name].thresholds:
+            yield _try(_thresholds, viewer, view)
+    yield from _colors(viewer, view)
+    if isinstance(view, Camera):
+        pose = {"points": view.show_points, "links": view.show_connections}
+        if hidden := {key: False for key, on in pose.items() if not on}:
+            yield _call("show_pose", view.name, **hidden)
+    sizes = {}
+    for key in view.sizes:
+        size = getattr(view.marks, key)
+        if size != getattr(type(view.marks), key):
+            sizes[key] = size if isinstance(size, str) else _short(size)
+    if sizes:
+        yield _call("set_marks", view.name, **sizes)
+    if view.chosen_fields is not None and view.shown_fields:
+        yield _call("show_fields", view.name, *view.shown_fields)
 
 
 def _try(write, *args):
@@ -237,7 +235,9 @@ def _intervals(viewer, panel):
     if (labels := _labels(panel)) != viewer.opened[name].labels:
         yield labels
     for code in np.flatnonzero(~groups.shown) if groups else ():
-        yield _call("set_category_visible", name, _named(groups.field, code), False)
+        yield _call(
+            "set_category_visible", name, _named(groups.field, code), groups.shown[code]
+        )
     if track.lengths is not None:
         low, high = track.lengths
         ends = [low] if high == math.inf else [low or None, high]
@@ -305,19 +305,15 @@ def _columns(panel):
     return _call("set_columns", panel.name, [_label(panel.track, i) for i in panel.columns])
 
 
+PATH = {"trail": None, "reference": None, "equal_aspect": True, "follow": False, "angle": None}
+
+
 def _path(viewer, panel):
-    """The options of a path that are not the usual ones."""
-    given, options = panel.state.options, {}
-    if given["trail"] is not None:
-        options["trail"] = given["trail"]
-    if given["reference"] is not None:
-        options["reference"] = _Code(_epochs(viewer, panel, given["reference"]))
-    if not given["equal_aspect"]:
-        options["equal_aspect"] = False
-    if given["follow"]:
-        options["follow"] = True
-    if given.get("angle") is not None:
-        options["angle"] = given["angle"]
+    """The options of a path that are not the usual ones. A flat one has no angle."""
+    given = panel.state.options
+    options = {k: given[k] for k, q in PATH.items() if given.get(k, q) is not q}
+    if "reference" in options:
+        options["reference"] = _Code(_epochs(viewer, panel, options["reference"]))
     return options
 
 
@@ -346,21 +342,21 @@ def _layout(viewer):
         name: [layer.name for layer in layers if layer is not viewer.views[name].primary]
         for name, layers in layers_on.items()
     }
-    placed = () if layout.automatic else layout.shown
+    placed = ()
     if layout.automatic:
         yield from (_call("hide", name) for name in viewer.views if name in layout.hidden)
     else:
         # Beside a view called "a + b", what lies on top of a needs a call of its own.
         names = list(viewer.views)
         joined = {name: q for name, q in over.items() if reads_back([name, *q], names)}
-        placed = [name for name in placed if name in joined]
+        placed = [name for name in layout.shown if name in joined]
         yield _call("set_layout", _Code(layout.format(over=joined)))
     for name, tops in over.items():
         if name not in placed:
             yield from (_call("add_layer", name, source=top) for top in tops)
         for layer in layers_on[name]:
             if not layer.visible:
-                yield _call("set_layer_visible", name, layer.name, False)
+                yield _call("set_layer_visible", name, layer.name, layer.visible)
     for name in over:
         chosen = viewer.views[name].selected
         if chosen in [track.name for track in viewer.views[name].jump_targets]:
@@ -425,7 +421,7 @@ def _scale(viewer, panel):
 def _colors(viewer, view):
     """The colors that a view did not open with."""
     name, rule = view.name, view.chosen
-    opened = viewer.opened[name].rules if view in viewer.panels else {}
+    opened = viewer.opened[name].rules if isinstance(view, Panel) else {}
     before = opened.get(view.look, AUTOMATIC)
     if rule == before:
         return
@@ -443,15 +439,14 @@ def _colors(viewer, view):
         yield _try(_own_rows, view, rows)
     if labels and view.paint.swatches is not None:  # else they wait for another map
         field = view.fields[by]
-        if view in viewer.panels and field.defined and by != _labeling(view):
+        if isinstance(view, Panel) and field.defined and by != _labeling(view):
             # A new figure would not know a label that an edit has used up.
             used = {*np.unique(field.codes).tolist()}
             labels = {i: q for i, q in labels.items() if i in used or i >= len(field.labels)}
         keys = [_named(field, code) for code in labels]
-        named = dict(zip(keys, map(color_name, labels.values())))
-        if not named:
-            return
-        yield _call("set_color", name, named, **({} if rule.by is None else {"by": by}))
+        named = dict(zip(keys, map(color_name, labels.values()), strict=True))
+        if named:
+            yield _call("set_color", name, named, **({} if rule.by is None else {"by": by}))
 
 
 def _followed(view):
@@ -475,17 +470,18 @@ def _own_rows(view, colors):
     else:
         names = view.link.probe.contact_ids if view.look == "contacts" else view.video.parts
         keys = [names[i] for i in colors]
-    return _call("set_color", view.name, dict(zip(keys, map(color_name, colors.values()))))
+    named = dict(zip(keys, map(color_name, colors.values()), strict=True))
+    return _call("set_color", view.name, named)
 
 
 def _mapped(view, cmap, options):
     """What the colors follow, through which map. One of your own has colors but no name."""
+    # A list would give numbers a gradient, also where this map has none.
+    categorical = view.paint.suits in ("label", "row")
     if isinstance(cmap, str):
         options["cmap"] = cmap
-    elif cmap is not None and cmap.colors is not None:
-        # A list would give numbers a gradient, also where this map has none.
-        if not cmap.single or view.paint.suits in ("label", "row"):
-            options["cmap"] = [hex_color(color[:3]) for color in cmap.colors]
+    elif cmap is not None and cmap.colors is not None and (categorical or not cmap.single):
+        options["cmap"] = [hex_color(color[:3]) for color in cmap.colors]
     if options:
         yield _call("set_color", view.name, **options)
     if cmap is not None and "cmap" not in options:

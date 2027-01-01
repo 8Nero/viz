@@ -4,7 +4,7 @@ This page is for changing viz. The [guide](viewer.md) tells how to use it.
 
 ## Where a change belongs
 
-[Viewer](https://github.com/8Nero/viz/blob/main/src/viz/viewer.py) connects the plots in `views` to the controls in `interface`. Neither folder imports the other. For example, the inspector asks a view which ways it can draw a frame. A layout such as `"position:path"` goes through the same check in [Panel.look_issue](https://github.com/8Nero/viz/blob/main/src/viz/views/panel.py).
+[Viewer](https://github.com/8Nero/viz/blob/main/src/viz/viewer.py) connects the plots in `views` to the controls in `interface`. The controls may use the plots, but the plots know nothing of the controls. For example, the inspector asks a view which ways it can draw a frame. A layout such as `"position:path"` goes through the same check in [Panel.look_issue](https://github.com/8Nero/viz/blob/main/src/viz/views/panel.py).
 
 | To change | Start in |
 |---|---|
