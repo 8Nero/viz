@@ -29,6 +29,8 @@ nav:
       - Shared probes: probes.md
       - Colors and sizes: colors.md
       - Python and embedding: embed.md
+      - Data on a server: server.md
+      - When nothing draws: help.md
   - API reference:
       - Open a session: reference/index.md
       - Inputs: reference/inputs.md
@@ -56,6 +58,10 @@ theme:
 
 markdown_extensions:
   - tables
+  - md_in_html
+  - pymdownx.snippets: # the scripts of the examples
+      base_path: [.]
+      check_paths: true
   - toc:
       permalink: true
   - pymdownx.highlight

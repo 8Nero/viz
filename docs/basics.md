@@ -15,6 +15,15 @@ uv run examples/basics/quickstart.py
 
 [quickstart.py](https://github.com/8Nero/viz/blob/main/examples/basics/quickstart.py) follows a flight in figure eights. Traces, spikes, events, intervals, a spectrogram, a decoded place and three states all depend on it.
 
+<details markdown>
+<summary>quickstart.py</summary>
+
+```python
+--8<-- "examples/basics/quickstart.py"
+```
+
+</details>
+
 **Try**
 
 - Click one of the **sides**, press **L**, then **Space** to loop it. The units fire in turn as the dot moves, and the LFP grows with speed.
@@ -25,13 +34,22 @@ uv run examples/basics/quickstart.py
 
 ## One idea each
 
-The scripts below are short. Each opens its window and then takes one step after the other, with the code of each step in the terminal. After the last step the window is yours. Their animations show the same steps.
+The scripts below are short. Each opens its window and then takes one step after the other, with the code of each step in the terminal. After the last step the window is yours. Their animations show the same steps. A copy of one needs [tour.py](https://github.com/8Nero/viz/blob/main/examples/basics/tour.py) beside it.
 
 ### Traces
 
 ![Eight channels of LFP that get sorted by depth, colored and scaled](images/traces.webp)
 
 [traces.py](https://github.com/8Nero/viz/blob/main/examples/basics/traces.py): scale, sort and color the channels of a signal.
+
+<details markdown>
+<summary>traces.py</summary>
+
+```python
+--8<-- "examples/basics/traces.py"
+```
+
+</details>
 
 **Try:** Click the name **lfp** for the same settings in the inspector, and press **Shift G** to keep the values in sight.
 
@@ -43,6 +61,15 @@ The scripts below are short. Each opens its window and then takes one step after
 
 [units.py](https://github.com/8Nero/viz/blob/main/examples/basics/units.py): color, sort and filter units by what you know about them.
 
+<details markdown>
+<summary>units.py</summary>
+
+```python
+--8<-- "examples/basics/units.py"
+```
+
+</details>
+
 **Try:** Click a unit, then press the arrows beside the play button to go from spike to spike.
 
 **In the guide:** [Colors and sizes](colors.md)
@@ -52,6 +79,15 @@ The scripts below are short. Each opens its window and then takes one step after
 ![One frame as areas, an image, traces and a path, and a noisy signal as an image of its mean and of its RMS](images/looks.webp)
 
 [looks.py](https://github.com/8Nero/viz/blob/main/examples/basics/looks.py): draw the same columns as areas, an image, traces or a path. viz starts with the look that [suits the columns](images.md#the-looks-of-a-tsdframe).
+
+<details markdown>
+<summary>looks.py</summary>
+
+```python
+--8<-- "examples/basics/looks.py"
+```
+
+</details>
 
 **Try:** Point at the areas to see how likely each state is.
 
@@ -63,6 +99,15 @@ The scripts below are short. Each opens its window and then takes one step after
 
 [paths.py](https://github.com/8Nero/viz/blob/main/examples/basics/paths.py): draw columns against each other, flat or in a box, and follow the current point.
 
+<details markdown>
+<summary>paths.py</summary>
+
+```python
+--8<-- "examples/basics/paths.py"
+```
+
+</details>
+
 **Try:** Drag the box to turn it, scroll to zoom, and click **z** beside it to look from above.
 
 **In the guide:** [Paths](paths.md)
@@ -72,6 +117,15 @@ The scripts below are short. Each opens its window and then takes one step after
 ![Views that get stacked, overlaid, put side by side, filled with guides, maximized and shown on a light background](images/layout.webp)
 
 [layout.py](https://github.com/8Nero/viz/blob/main/examples/basics/layout.py): arrange views, lay one on top of another and keep their values in sight.
+
+<details markdown>
+<summary>layout.py</summary>
+
+```python
+--8<-- "examples/basics/layout.py"
+```
+
+</details>
 
 **Try:** Drag the name of a view to the edge of another one, and the border between them to resize both.
 
@@ -83,6 +137,15 @@ The scripts below are short. Each opens its window and then takes one step after
 
 [playback.py](https://github.com/8Nero/viz/blob/main/examples/basics/playback.py): move through a session and play a part of it.
 
+<details markdown>
+<summary>playback.py</summary>
+
+```python
+--8<-- "examples/basics/playback.py"
+```
+
+</details>
+
 **Try:** Click a burst, then press **L** and **Space** to loop it.
 
 **In the guide:** [Controls](controls.md)
@@ -92,6 +155,15 @@ The scripts below are short. Each opens its window and then takes one step after
 ![Trials that get labels, a row for each choice, colors for the outcome, and filters](images/intervals.webp)
 
 [intervals.py](https://github.com/8Nero/viz/blob/main/examples/basics/intervals.py): label trials, color them by something else and show only some.
+
+<details markdown>
+<summary>intervals.py</summary>
+
+```python
+--8<-- "examples/basics/intervals.py"
+```
+
+</details>
 
 **Try:** Click the name **trials** and choose other fields for the labels and the colors.
 
@@ -103,6 +175,15 @@ The scripts below are short. Each opens its window and then takes one step after
 
 [thresholds.py](https://github.com/8Nero/viz/blob/main/examples/basics/thresholds.py): find the times above or below a line. A detector of your own follows it and shows what it makes of them.
 
+<details markdown>
+<summary>thresholds.py</summary>
+
+```python
+--8<-- "examples/basics/thresholds.py"
+```
+
+</details>
+
 **Try:** Drag the dashed line. The bouts follow.
 
 **In the guide:** [Thresholds](traces.md#thresholds)
@@ -112,6 +193,15 @@ The scripts below are short. Each opens its window and then takes one step after
 ![Sleep states that get moved, painted, added, cleared and restored](images/editing.webp)
 
 [editing.py](https://github.com/8Nero/viz/blob/main/examples/basics/editing.py): correct intervals by hand or from code, and save them for Pynapple.
+
+<details markdown>
+<summary>editing.py</summary>
+
+```python
+--8<-- "examples/basics/editing.py"
+```
+
+</details>
 
 **Try:** Click **states**, press **E**, then drag the border of a state.
 
@@ -123,6 +213,15 @@ The scripts below are short. Each opens its window and then takes one step after
 
 [probe.py](https://github.com/8Nero/viz/blob/main/examples/basics/probe.py): choose the contacts of a shared probe, and 384 channels and their units follow.
 
+<details markdown>
+<summary>probe.py</summary>
+
+```python
+--8<-- "examples/basics/probe.py"
+```
+
+</details>
+
 **Try:** Drag a box on the probe to keep other contacts, and double-click to bring all back.
 
 **In the guide:** [Shared probes](probes.md)
@@ -132,6 +231,15 @@ The scripts below are short. Each opens its window and then takes one step after
 ![A movie of a blob with a line from nose to tail that plays beside its coordinates](images/video.webp)
 
 [video.py](https://github.com/8Nero/viz/blob/main/examples/basics/video.py): show a movie with the points that were tracked on it, at the time of the cursor.
+
+<details markdown>
+<summary>video.py</summary>
+
+```python
+--8<-- "examples/basics/video.py"
+```
+
+</details>
 
 **Try:** Click the name **camera** for the brightness and the colors of the points.
 
@@ -143,6 +251,15 @@ The scripts below are short. Each opens its window and then takes one step after
 
 [embed.py](https://github.com/8Nero/viz/blob/main/examples/basics/embed.py): use the plots alone. Your app moves them and hears what happens in them.
 
+<details markdown>
+<summary>embed.py</summary>
+
+```python
+--8<-- "examples/basics/embed.py"
+```
+
+</details>
+
 **Try:** Click a beat and read what your app would get in the terminal.
 
 **In the guide:** [Python and embedding](embed.md)
@@ -150,6 +267,15 @@ The scripts below are short. Each opens its window and then takes one step after
 ### A project on disk
 
 [project.py](https://github.com/8Nero/viz/blob/main/examples/basics/project.py) saves a small NeuroBlueprint project and opens one of its sessions by number.
+
+<details markdown>
+<summary>project.py</summary>
+
+```python
+--8<-- "examples/basics/project.py"
+```
+
+</details>
 
 ```python
 data = viz.load_session("my_project", 23, 2)

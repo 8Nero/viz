@@ -21,3 +21,5 @@ Each page begins with a picture and the shortest code for it, and has the detail
 | **Looks and code** | | |
 | choose colors, maps and sizes | [Colors and sizes](colors.md) | [units.py](basics.md#units) |
 | use the viewer from code or in an app | [Python and embedding](embed.md) | [embed.py](basics.md#in-your-own-app) |
+| use viz on a server, in your browser | [Data on a server](server.md) | |
+| find out why a window stays empty | [When nothing draws](help.md) | |

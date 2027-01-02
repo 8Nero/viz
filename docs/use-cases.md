@@ -16,6 +16,15 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 
 [head_direction.py](https://github.com/8Nero/viz/blob/main/examples/recordings/head_direction.py) learns how 20 cells fire for each heading of a mouse that explores for 16 minutes. From their spikes alone it decodes the next 16 minutes, with a median error of 10°, and REM sleep.
 
+<details markdown>
+<summary>head_direction.py</summary>
+
+```python
+--8<-- "examples/recordings/head_direction.py"
+```
+
+</details>
+
 **Try**
 
 - Press **/**, type `13320` and press **Enter** to go to REM sleep. The mouse lies still, so the measured line is flat. But its cells go on as if it turned its head, and so does the decoded heading.
@@ -29,6 +38,15 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 ![A path around a closed ring in a box, in the colors of the heading, with a gray cloud of the whole exploration behind it and a gray shadow on the floor. Beside it the heading in the same colors, the spikes of 20 units sorted by the direction they prefer, and the sleep state.](images/example-ring.png)
 
 [ring.py](https://github.com/8Nero/viz/blob/main/examples/recordings/ring.py) follows the rates of 49 units in the same mouse, 23 of them head-direction cells by the test of the lab, along their first three principal components, which hold 67 % of the variance. As the mouse turns, the [path](paths.md#a-path-in-3d) goes around one closed ring. The components know nothing of the heading. Yet once the first half of the exploration tells which heading belongs to which place on the ring, the place tells the heading in the second half, with a median error of 9°.
+
+<details markdown>
+<summary>ring.py</summary>
+
+```python
+--8<-- "examples/recordings/ring.py"
+```
+
+</details>
 
 **Try**
 
@@ -46,6 +64,15 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 
 [grid_cells.py](https://github.com/8Nero/viz/blob/main/examples/recordings/grid_cells.py) ranks six units by how much a spike tells about the place. Few spikes in many squares look informative by chance alone, so only the bits above the mean of 100 shifted copies count.
 
+<details markdown>
+<summary>grid_cells.py</summary>
+
+```python
+--8<-- "examples/recordings/grid_cells.py"
+```
+
+</details>
+
 **Try**
 
 - Click a unit to see where it fires. The fields of unit 3, at the top, lie clearly apart. Those of unit 0, at the bottom, run into each other.
@@ -61,6 +88,15 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 
 [ripples.py](https://github.com/8Nero/viz/blob/main/examples/recordings/ripples.py) finds 72 ripples in the CA1 of a rat during six minutes of NREM sleep. The interneurons are above the pyramidal cells, which fire six times as much in ripples as between them.
 
+<details markdown>
+<summary>ripples.py</summary>
+
+```python
+--8<-- "examples/recordings/ripples.py"
+```
+
+</details>
+
 **Try**
 
 - Click a ripple in its row. **→** goes to the next one.
@@ -74,6 +110,15 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 ![A spectrogram, the ratio of theta to slow waves and the LFP above a row of sleep states. A stretch of REM sleep is selected, and the inspector lists the states with the numbers 1 to 5.](images/example-sleep-scoring.png)
 
 [sleep_scoring.py](https://github.com/8Nero/viz/blob/main/examples/recordings/sleep_scoring.py) opens the sleep states of the rat with the [ripples](#ripples), with the LFP from CA1 of its left hippocampus, for [correction by hand](editing.md), as after a scoring algorithm. The spectrogram shows each frequency relative to its median. Theta stands out in REM sleep and slow waves in NREM sleep.
+
+<details markdown>
+<summary>sleep_scoring.py</summary>
+
+```python
+--8<-- "examples/recordings/sleep_scoring.py"
+```
+
+</details>
 
 **Try**
 
@@ -91,6 +136,15 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 
 [theta.py](https://github.com/8Nero/viz/blob/main/examples/recordings/theta.py) opens a run along a track, minutes after those [ripples](#ripples), with the same channel in CA1. The interneurons are sorted by the phase of theta at which they fire, in the colors of the phase above them.
 
+<details markdown>
+<summary>theta.py</summary>
+
+```python
+--8<-- "examples/recordings/theta.py"
+```
+
+</details>
+
 **Try**
 
 - Click the lap and press **L**, then **Space** to loop the run. **[** slows it down.
@@ -105,6 +159,15 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 ![A movie of a mouse with points on its snout, ears and tail base, above the path of the snout and beside the coordinates of all points](images/example-pose-video.png)
 
 [pose_video.py](https://github.com/8Nero/viz/blob/main/examples/recordings/pose_video.py) puts the [body parts](video.md#body-parts) that DeepLabCut tracked on the movie, and leaves out points less likely than 0.6.
+
+<details markdown>
+<summary>pose_video.py</summary>
+
+```python
+--8<-- "examples/recordings/pose_video.py"
+```
+
+</details>
 
 **Try**
 

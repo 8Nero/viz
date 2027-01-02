@@ -9,7 +9,7 @@ uv add git+https://github.com/8Nero/viz        # in a uv project
 pip install git+https://github.com/8Nero/viz   # in any other environment
 ```
 
-On Linux without a GPU, install a software renderer too, such as `mesa-vulkan-drivers` on Debian and Ubuntu.
+On Linux without a GPU, install a software renderer too, such as `mesa-vulkan-drivers` on Debian and Ubuntu. If a window stays empty, see [when nothing draws](help.md).
 
 ## Try an example
 
@@ -47,6 +47,6 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-In a notebook, end the cell with `viewer` and leave out `viz.run()`. An NWB file opens with `viz.show(nap.load_file(path))`, and a NeuroBlueprint project with the [`viz` command](project.md).
+In a notebook, end the cell with `viewer` and leave out `viz.run()`. An NWB file opens with `viz.show(nap.load_file(path))`, and a NeuroBlueprint project with the [`viz` command](project.md). If the data is on a server, use viz there [in your browser](server.md).
 
 Next, see what else you can [show](session.md) and the [controls](controls.md).

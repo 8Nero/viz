@@ -41,7 +41,9 @@ def test_every_example_is_in_the_docs(page, folder):
     text = (ROOT / "docs" / f"{page}.md").read_text()
     listed = re.findall(rf"\[(\w+\.py)\]\(\S+/examples/{folder}/\1\)", text)
     scripts = {path.name for path in (ROOT / "examples" / folder).glob("*.py")}
-    assert sorted(listed) == sorted(scripts - {"download.py", "tour.py"})
+    included = re.findall(rf'^--8<-- "examples/{folder}/(\w+\.py)"$', text, flags=re.MULTILINE)
+    scripts -= {"download.py", "tour.py"}  # what the others import
+    assert sorted({*listed} - {"tour.py"}) == sorted(included) == sorted(scripts)
 
 
 def test_the_basic_examples_use_every_public_call_and_option():

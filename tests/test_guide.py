@@ -13,7 +13,8 @@ import viz
 from tests._offscreen import draw
 
 ROOT = Path(__file__).resolve().parents[1]
-CODE = re.compile(r"^```python\n(.*?)^```", flags=re.MULTILINE | re.DOTALL)
+# Not the scripts of the examples, which test_examples.py runs.
+CODE = re.compile(r"^```python\n(?!--8<--)(.*?)^```", flags=re.MULTILINE | re.DOTALL)
 PAGES = [page for page in sorted((ROOT / "docs").glob("*.md")) if CODE.search(page.read_text())]
 
 

@@ -42,5 +42,5 @@ Do it by hand first, then [copy the look as Python](controls.md#copy-as-python).
 - **New results** of your own computation go in with `viewer.replace("bursts", found)`, so far for intervals only. The figure stays open and keeps its place.
 - **Long work** belongs in another thread or process, because the function runs on the thread that draws. `on_change` returns a function that ends the calls.
 - **Rest.** While nothing moves the figure draws once a second. Input and every call of the viewer wake it. After a change that you make to `viewer.figure` itself, call `viewer.figure.canvas.request_draw()` to see it at once.
-- **In a web page** the figure is drawn in Python and sent as pictures. One Python process can show one figure there, and only the first page that opens it can move it.
+- **In a web page** the figure is drawn in Python and sent as pictures, as with [data on a server](server.md). One Python process can show one figure there, and only the first page that opens it can move it.
 - **Size.** In a notebook, `viewer.figure.canvas.set_logical_size(400, 200)` makes the figure small. `viewer.figure.canvas` is also the widget to put in a layout of `ipywidgets`.
