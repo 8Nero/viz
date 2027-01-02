@@ -38,7 +38,7 @@ The first four make their own data. The others open published recordings, which 
 
 - Point at the left contact on shank 0 at 240 µm to light its trace and unit.
 - Drag a box on the probe to keep other contacts, and double-click to bring all back.
-- Click **LFP** beside the name of the probe and take **Units** to see which contacts have one.
+- Click **LFP** beside the name of the probe and take **units** to see which contacts have one.
 - Click the name **Probe A** and choose **Every → 4** to double the traces while keeping all 64 units.
 
 ## A flight in 3D
@@ -58,7 +58,7 @@ The first four make their own data. The others open published recordings, which 
 
 [head_direction.py](https://github.com/8Nero/viz/blob/main/examples/head_direction.py) learns how 20 cells fire for each heading of a mouse that explores for 16 minutes. From their spikes alone it decodes the next 16 minutes, with a median error of 10°, and REM sleep.
 
-- Press **/**, type `13320` and press **Enter** to go to REM sleep. The mouse lies still, but its cells go on as if it turned its head, and so does the decoded heading.
+- Press **/**, type `13320` and press **Enter** to go to REM sleep. The mouse lies still, so the measured line is flat. But its cells go on as if it turned its head, and so does the decoded heading.
 
 Data: Mouse32-140822 of [Peyrache et al. 2015](https://doi.org/10.1038/nn.3968) from [DANDI 000056](https://doi.org/10.48324/dandi.000056/0.261106.1949), 26 MB. After the tutorial [Analysing head-direction cells](https://pynapple.org/examples/tutorial_HD_dataset.html).
 
@@ -99,7 +99,7 @@ Data: 14 minutes of Achilles_10252013 of [Grosmark & Buzsáki 2016](https://doi.
 
 ![A spectrogram, the ratio of theta to slow waves and the LFP above a row of sleep states. A stretch of REM sleep is selected, and the inspector lists the states with the numbers 1 to 5.](images/example-sleep-scoring.png)
 
-[sleep_scoring.py](https://github.com/8Nero/viz/blob/main/examples/sleep_scoring.py) opens the sleep states of the same rat for [correction by hand](viewer.md#edit-intervals), as after a scoring algorithm. The spectrogram shows each frequency relative to its median. Theta stands out in REM sleep and slow waves in NREM sleep.
+[sleep_scoring.py](https://github.com/8Nero/viz/blob/main/examples/sleep_scoring.py) opens the sleep states of the same rat, with the LFP from CA1 of its left hippocampus, for [correction by hand](viewer.md#edit-intervals), as after a scoring algorithm. The spectrogram shows each frequency relative to its median. Theta stands out in REM sleep and slow waves in NREM sleep.
 
 - Hold Shift and drag over the rise of theta before the REM sleep at 17733 s, then press **5**. **Cmd Z** takes it back.
 - Drag the border between two states.
@@ -111,7 +111,7 @@ Data: the same 14 minutes, with the states of the original file.
 
 ![One run on a track. From top to bottom a spectrogram with a bright band near 9 Hz, the LFP with its theta rhythm on top, the phase of theta, the spikes of 17 interneurons in the colors of the phase, and the position.](images/example-theta.png)
 
-[theta.py](https://github.com/8Nero/viz/blob/main/examples/theta.py) opens a run along a track, minutes after those ripples. The interneurons are sorted by the phase of theta at which they fire, in the colors of the phase above them.
+[theta.py](https://github.com/8Nero/viz/blob/main/examples/theta.py) opens a run along a track, minutes after those ripples, with the same channel in CA1. The interneurons are sorted by the phase of theta at which they fire, in the colors of the phase above them.
 
 - Click the lap and press **L**, then **Space** to loop the run. **[** slows it down.
 - Click a unit to read the phase that it prefers. The peaks of theta are at 0 and its troughs at π.
@@ -126,4 +126,4 @@ Data: the same 14 minutes. After the tutorials [Wavelet transform](https://pynap
 
 - Click the movie. **←** and **→** step through its frames.
 
-Data: the open-field movie of [Mathis et al. 2018](https://doi.org/10.1038/s41593-018-0209-y) with its tracking, 2.4 MB. After the [pynaviz example](https://pynapple-org.github.io/pynaviz/examples.html).
+Data: the open-field movie of [Mathis et al. 2018](https://doi.org/10.1038/s41593-018-0209-y) with its tracking, 2.4 MB. The movie is from the [DeepLabCut repository](https://github.com/DeepLabCut/DeepLabCut) (LGPL 3.0) and the tracking from that of [pynaviz](https://github.com/pynapple-org/pynaviz) (GPL 3.0). After the [pynaviz example](https://pynapple-org.github.io/pynaviz/examples.html).

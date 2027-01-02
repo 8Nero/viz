@@ -30,8 +30,7 @@ def session():
         columns=[f"ch{i}" for i in range(8)],
         metadata={"depth": depth, "layer": ["pyramidal"] * 3 + ["radiatum"] * 5},
     )
-    power = nap.compute_wavelet_transform(lfp[:, 7], freqs=np.arange(4.0, 31, 2))
-    power = nap.TsdFrame(t=t, d=abs(power.d), columns=power.columns)
+    amplitude = np.abs(nap.compute_wavelet_transform(lfp[:, 7], freqs=np.arange(4.0, 31, 2)))
 
     # The camera is slower. It paused once, and lost the animal for a moment.
     seen, pace, along = t[::10], speed[::10], place[::10]
@@ -58,7 +57,7 @@ def session():
         # The same frame a second time, as an image.
         "lfp image": viz.Image(lfp, unit="µV"),
         # Columns that are even steps of a number, such as frequencies, can lie on a scale.
-        "power": viz.Image(power, scale=True),
+        "spectrogram": viz.Image(amplitude, scale=True),
         # Columns in different units need a range each. Gaps and missing values stay empty.
         "tracking": viz.Traces(tracking, scale="independent"),
         # Two columns against each other are a path.
@@ -75,12 +74,10 @@ def session():
 
 def demo():
     layout = (
-        ["lfp", "lfp image", "power", "tracking"],
+        ["lfp", "lfp image", "spectrogram", "tracking"],
         ["states", "decoded", "sections", "path"],
     )
-    return viz.show(
-        session(), center=30, span=12, units={"decoded": "cm"}, layout=layout
-    )
+    return viz.show(session(), center=30, span=12, units={"decoded": "cm"}, layout=layout)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Correct the sleep states of a rat by hand, as after a scoring algorithm.
 
-The recording is Achilles_10252013 of Grosmark & Buzsáki 2016,
+The LFP is from CA1 of the left hippocampus. The recording is Achilles_10252013 of Grosmark & Buzsáki 2016,
 https://doi.org/10.1126/science.aad1935, from
 https://doi.org/10.48324/dandi.000044/0.261106.0236 (75 MB of 9.75 GB, CC BY 4.0).
 """
@@ -28,7 +28,10 @@ def session():
     data = achilles()
     lfp = data["LFP"]
     frequencies = np.arange(1, 20.5, 0.5)
-    amplitude = np.abs(nap.compute_wavelet_transform(lfp, frequencies, fs=1250))
+    # For 20 Hz every tenth sample is enough, once what is faster is gone. All of them would take
+    # five times as long and 2 GB of memory.
+    slower = nap.apply_lowpass_filter(lfp, 50, fs=1250)[::10]
+    amplitude = np.abs(nap.compute_wavelet_transform(slower, frequencies, fs=125))
     amplitude = amplitude.bin_average(BIN)
 
     # Theta stands out in REM sleep and in a moving rat, slow waves in NREM sleep.

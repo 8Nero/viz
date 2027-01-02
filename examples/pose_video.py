@@ -1,8 +1,8 @@
 """Watch a mouse with the body parts that DeepLabCut tracked, and the path of its snout.
 
-After the pynaviz example https://pynapple-org.github.io/pynaviz/examples.html. The movie and
-its tracking come from DeepLabCut, Mathis et al. 2018, https://doi.org/10.1038/s41593-018-0209-y
-(2.4 MB).
+After the pynaviz example https://pynapple-org.github.io/pynaviz/examples.html. The movie is from
+DeepLabCut, Mathis et al. 2018, https://doi.org/10.1038/s41593-018-0209-y, whose repository is under
+LGPL 3.0. Its tracking is from the repository of pynaviz, which is under GPL 3.0 (2.4 MB in all).
 """
 
 import h5py

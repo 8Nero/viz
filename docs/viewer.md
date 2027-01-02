@@ -411,11 +411,11 @@ probe = viz.Probe("Probe A", contact_ids=ids, positions=xy_um, shank_ids=shanks)
 lfp.set_info(contact_id=contacts_in_lfp_column_order)
 units.set_info(peak_contact=contacts_in_unit_index_order)
 viewer = viz.show(
-    {"LFP": lfp, "Units": units},
-    probes={"LFP": probe, "Units": probe}, units={"LFP": "µV"},
+    {"LFP": lfp, "units": units},
+    probes={"LFP": probe, "units": probe}, units={"LFP": "µV"},
 )
 viewer.set_color("LFP", by="shank")
-viewer.set_color("Units", by="shank")
+viewer.set_color("units", by="shank")
 ```
 
 | Input | How rows match contacts |
@@ -433,8 +433,8 @@ Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `
 - **Click the number at the tip of a shank** to keep only that shank. Shift-click adds or drops it. A second click brings all back.
 - **Click a contact** to select it and its row in the other views, or the first of several units on it. Selecting a channel or a unit marks its contact in turn. Hovering highlights the contact and all of its rows without a click, and the name line tells them. The selection is dropped once its contact or row is left out.
 - **The table of contacts.** Click the name of the probe for a list of all contacts with their shank, position and rows. Its heads, eyes and search work as [for channels](#the-inspector), but for every view that follows: filter **y_um** to keep a range of depths, or hide a broken contact with its eye. A box or a shank picked on the probe replaces that choice, and ends a filter that it does not fit.
-- **On its side.** By itself the depth goes along the longer side of the view. Drag the name of the probe to the top or bottom edge of the window, or pass a layout such as `["Probe A", "LFP", "Units"]`, and the probe lies in a [low row](images/probe-on-its-side.png) with its tips at the left. **Stand Probe A upright** and **Lay Probe A on its side** in [Find](#find), or `viewer.set_orientation("Probe A", "upright")`, keep it **upright** or **sideways** wherever it is.
-- **LFP or units.** The probe shows one input at a time, with its name beside that of the probe. A bright contact has a row on show there. A faint one is left out or skipped by **Every**. A dim one has no row in this input, such as a contact without a unit. Click the name of the input to choose another, or use **Shows** in the inspector or `viewer.set_probe("Probe A", shows="Units")`. Until you do, it is the first view that follows, and an image only without any other.
+- **On its side.** By itself the depth goes along the longer side of the view. Drag the name of the probe to the top or bottom edge of the window, or pass a layout such as `["Probe A", "LFP", "units"]`, and the probe lies in a [low row](images/probe-on-its-side.png) with its tips at the left. **Stand Probe A upright** and **Lay Probe A on its side** in [Find](#find), or `viewer.set_orientation("Probe A", "upright")`, keep it **upright** or **sideways** wherever it is.
+- **LFP or units.** The probe shows one input at a time, with its name beside that of the probe. A bright contact has a row on show there. A faint one is left out or skipped by **Every**. A dim one has no row in this input, such as a contact without a unit. Click the name of the input to choose another, or use **Shows** in the inspector or `viewer.set_probe("Probe A", shows="units")`. Until you do, it is the first view that follows, and an image only without any other.
 - **Density of units.** While the probe shows units, bars beside each shank tell how many lie at each depth. Every unit on show is one piece in its own color, so a bar also tells which labels meet there.
 - **Colors.** The rows of the first probe are blue, those of the second one ochre, then teal and purple. Colored by **shank** they have shades of that color, from the first shank to the last. A contact has the color of its row in the input on show, or gray without one. Of several units the first one on show gives the color. **Color** or `viewer.set_color("Probe A", by="y_um")` follows a position instead and changes nothing else. A probe that shows no input has the colors of the depth.
 - **Every … depths** in the inspector shows every nth depth row from the lowest selected row on each shank. The contacts in between turn faint as long as the probe shows a frame. The raster keeps all units in the selection. The head of the inspector tells how many contacts are kept.

@@ -6,7 +6,8 @@ import pynapple as nap
 import viz
 
 
-def demo():
+def session():
+    """A burst travels up the shanks of a probe. Units fire with it on every fourth contact."""
     rng = np.random.default_rng(2013)
     # Synthetic contact IDs are unique across shanks. The stored frame is
     # deliberately shuffled so file order cannot stand in for probe geometry.
@@ -44,12 +45,18 @@ def demo():
         metadata={"peak_contact": peaks, "depth_order": depth_order[peaks]},
     )
     look = {"probe": probe, "sort_by": "depth_order", "color_by": "shank"}
-    session = {
+    return {
         "LFP": viz.Traces(lfp, unit="µV", **look),
-        "Units": viz.Raster(units, **look),
+        "units": viz.Raster(units, **look),
     }
-    viewer = viz.show(session, center=2.1, span=2.4)
-    viewer.select_contacts(probe, contacts[(row >= 8) & (row < 40)], step=8)
+
+
+def demo():
+    inputs = session()
+    viewer = viz.show(inputs, center=2.1, span=2.4)
+    probe = inputs["LFP"].probe
+    places = zip(probe.contact_ids, probe.positions)
+    viewer.select_contacts(probe, [i for i, (_, y) in places if 120 <= y < 600], step=8)  # µm
     return viewer
 
 

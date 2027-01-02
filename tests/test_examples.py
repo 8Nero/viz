@@ -46,13 +46,20 @@ def test_every_view_of_an_example_has_an_inspector(example, widgets):
 def test_the_heading_is_decoded_from_spikes_that_the_curves_never_saw(example):
     inputs = example.session()
     posterior, heading = inputs["decoded"].data, inputs["heading"].data
-    wake = heading.time_support
+    epochs = nap.load_file(example.recording("Mouse32-140822.nwb"))["epochs"]
+    wake = epochs[epochs["lab_epoch"] == "wakeEp"]
     awake = posterior.restrict(wake)
     assert awake.t[0] > wake.start[0] + wake.tot_length() / 2
     decoded = awake.columns.to_numpy()[awake.d.argmax(axis=1)]
     error = decoded - awake.value_from(heading).d  # NaN where the camera lost an LED
     error = abs((error + np.pi) % (2 * np.pi) - np.pi)
     assert np.degrees(np.nanmedian(error)) < 10  # 90 by chance
+
+    # At the time in the docs the head is still, and what its cells tell turns.
+    shown = nap.IntervalSet(13300, 13340)
+    assert np.degrees(np.ptp(heading.restrict(shown).d)) < 15
+    asleep = posterior.restrict(shown)
+    assert np.ptp(asleep.columns.to_numpy()[asleep.d.argmax(axis=1)]) > np.pi
 
 
 @pytest.mark.parametrize("example", ["ring"], indirect=True)
