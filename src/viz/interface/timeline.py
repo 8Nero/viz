@@ -239,7 +239,7 @@ class Timeline:
         counts = [grouped(q.count) for q in self.stamps.values() if q.count is not None]
         widest = max(map(text_width, counts), default=0)
         self.left = 132 if size.x < 760 else 196
-        self.width = int(size.x - self.left - 62 - max(44 + 64 * self._lengthy, widest + 8))
+        self.width = int(size.x - self.left - 62 - max(44 + 76 * self._lengthy, widest + 8))
         self._spot = None
         self._follow()
         ui.widgets.rect(0, self.top, size.x, 1, colors.divider, 0)
@@ -720,7 +720,7 @@ class Timeline:
             lambda held, pixels: held * math.exp(pixels / 60),
             x,
             y,
-            60,
+            72,
             own=False,
             unit="s",
             about=f"Length of the window ({self.ui.shortcuts['zoom'].label})",
@@ -782,7 +782,7 @@ class Timeline:
                 run("loop")
         right = self.right - 6
         if self._lengthy:
-            self._length(right - 162, y)
+            self._length(right - 174, y)
         self._speed(right - 102, y)
         chevron = icons.ICON_FA_CHEVRON_DOWN if self.open else icons.ICON_FA_CHEVRON_UP
         tip = f"{'Fold' if self.open else 'Show'} the session ({keys['session'].label})"

@@ -23,10 +23,9 @@ def session():
     # NaN, so that no spike counts there.
     x, y = (data["red_led_position_pixels"].d - data["blue_led_position_pixels"].d).T
     heading = nap.Tsd(t=data["red_led_position_pixels"].t, d=np.arctan2(y, x) % (2 * np.pi))
-    heading = heading.restrict(wake)
 
     # Learn how the cells fire in the first half of the wake epoch. Decode the second half,
-    # which is a fair test, and REM sleep, where the mouse faces nowhere.
+    # which is a fair test, and REM sleep, where the head lies still.
     middle = wake.start[0] + wake.tot_length() / 2
     first = nap.IntervalSet(wake.start[0], middle)
     second = nap.IntervalSet(middle, wake.end[0])

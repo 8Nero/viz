@@ -1,0 +1,52 @@
+# Get started
+
+## Install
+
+viz needs Python 3.12 or later.
+
+```sh
+uv add git+https://github.com/8Nero/viz        # in a uv project
+pip install git+https://github.com/8Nero/viz   # in any other environment
+```
+
+On Linux without a GPU, install a software renderer too, such as `mesa-vulkan-drivers` on Debian and Ubuntu.
+
+## Try an example
+
+Clone the repository and open a synthetic session.
+
+```sh
+git clone https://github.com/8Nero/viz
+cd viz
+uv run examples/quickstart.py
+```
+
+- **Space** plays. Drag to move the window, scroll to zoom and click to move the cursor.
+- Click the name of a plot to change how it looks, or drag the name to move the plot.
+- **D** shows the whole session. **/** finds anything and **?** lists all keys.
+
+There are more [examples](examples.md), with published recordings of head-direction cells, grid cells, ripples, theta and a tracked mouse.
+
+## Open your own data
+
+Give `viz.show` a dictionary of names and Pynapple objects. All times are in seconds on one clock.
+
+```python
+import numpy as np
+import pynapple as nap
+import viz
+
+if __name__ == "__main__":
+    t = np.arange(0, 60, 0.01)
+    session = {
+        "speed": nap.Tsd(t=t, d=10 + 5 * np.sin(t)),
+        "events": nap.Ts(t=[0.2, 0.9, 1.1, 2.6, 3.4]),
+        "trials": nap.IntervalSet(start=[0, 2], end=[1.5, 4]),
+    }
+    viewer = viz.show(session)
+    viz.run()
+```
+
+In a notebook, end the cell with `viewer` and leave out `viz.run()`. An NWB file opens with `viz.show(nap.load_file(path))`, and a NeuroBlueprint project with the [`viz` command](session.md#load-a-neuroblueprint-session).
+
+Next, see what else you can [show](session.md) and the [controls](controls.md).

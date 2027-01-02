@@ -11,3 +11,6 @@ wheels/
 
 # Built docs
 /site/
+
+# Intervals saved from a viewer that was started here
+/*.npz

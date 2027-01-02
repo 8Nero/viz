@@ -6,6 +6,7 @@ neither overlap nor share an end, and those that touch lie a microsecond apart.
 
 import numpy as np
 import pynapple as nap
+from pandas.api.types import is_bool, is_bool_dtype, is_number, is_numeric_dtype
 
 TOUCH = 1e-6  # seconds between two intervals that touch
 SHORTEST = 1e-4  # seconds that a drag leaves of an interval
@@ -24,22 +25,47 @@ def _made(starts, ends, known):
     return nap.IntervalSet(starts, ends, metadata=known if len(known.columns) else None)
 
 
+def _as(values, kind):
+    """The values with this type, or as they are if it has no room for one of them."""
+    try:
+        cast = values.astype(kind)
+    except (TypeError, ValueError, OverflowError):
+        return values
+    # Beside text a number becomes text, but no number may turn into another one.
+    same = cast.notna() if not is_numeric_dtype(kind) else cast == values
+    return cast if same.all() else values
+
+
+def _check(track, name, label):
+    """Refuse a label beside others of another kind, such as a word beside numbers."""
+    if label is None or name not in track.source.metadata:
+        return
+    others = track.source.metadata[name]
+    if is_bool_dtype(others.dtype):
+        fits, kind = is_bool(label), "true or false"
+    else:
+        fits = is_number(label) or not is_numeric_dtype(others.dtype) or others.isna().all()
+        kind = "numbers"
+    if not fits:
+        raise ValueError(f"The labels in {name!r} are {kind}, so {label!r} cannot be one")
+
+
 def _labeled(known, name, i, label):
-    """Set one label. The others keep their type, unless one of them is missing."""
+    """Set one label. The others keep their type if it has room for the new one."""
     if name not in known:
         known[name] = None
     kind, values = known[name].dtype, known[name].astype(object)
     values[i] = label
-    known[name] = values if values.isna().any() else values.infer_objects()
-    if kind != object and not values.isna().any():
-        known[name] = values.astype(kind)
+    if not values.isna().any():
+        values = _as(values.infer_objects(), kind)
+    known[name] = values
 
 
 def _typed(known, track):
     """Whole numbers turn into fractions beside a missing value. Take that back without one."""
     for name, kind in track.source.metadata.dtypes.items():
         if known[name].dtype != kind and not known[name].isna().any():
-            known[name] = known[name].astype(kind)
+            known[name] = _as(known[name], kind)
     return known
 
 
@@ -52,6 +78,7 @@ def painted(track, start, stop, name=None, label=None, clear=False):
     """
     if stop - start < SHORTEST:
         raise ValueError(f"The time from {start:g} to {stop:g} s is too short")
+    _check(track, name, label)
     starts, ends = track.support.T
     known = _metadata(track)
     over = (ends > start + TOUCH) & (starts < stop - TOUCH)
@@ -93,6 +120,7 @@ def painted(track, start, stop, name=None, label=None, clear=False):
 
 def added(track, start, stop, name=None, label=None):
     """The set with another interval, and its position. Neighbors cut off what they cover."""
+    _check(track, name, label)
     starts, ends = track.support.T
     near = (ends > start - TOUCH) & (starts < stop + TOUCH)
     before, after = near & (starts <= start), near & (ends >= stop)
@@ -118,6 +146,7 @@ def removed(track, i):
 
 
 def labeled(track, i, name, label):
+    _check(track, name, label)
     known = _metadata(track)
     _labeled(known, name, i, label)
     return _made(*track.support.T, known)

@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-import proto
+import viz
 from tests._offscreen import (
     carry,
     closing_viewer,
@@ -20,16 +20,30 @@ from tests.data import gallery
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
+WINDOWS = {
+    "ibl": {"center": 19, "span": 14},
+    "head_direction": {"center": 15, "span": 10},
+}
+
+
+def show(recording, inputs):
+    """Open a recording. That of head direction has a path and sorted units."""
+    if recording == "head_direction":
+        manifold, direction = inputs["manifold"], "preferred_direction"
+        path = viz.Path(manifold, *manifold.columns[:2], reference=manifold.time_support)
+        units = viz.Raster(inputs["units"], sort_by=direction, color_by=direction)
+        inputs = inputs | {"manifold": path, "units": units}
+    return viz.show(inputs, **WINDOWS[recording])
+
 
 @pytest.fixture
-def session(request, monkeypatch):
+def session(request):
     try:
         inputs = getattr(gallery, request.param)()
     except FileNotFoundError as exc:
         pytest.skip(f"Prepare {request.param} in tests/data to run this check ({exc})")
     # Only a missing recording skips. A file that is missing later is an error.
-    monkeypatch.setattr(gallery, request.param, lambda: inputs)
-    with closing_viewer(proto.demo(request.param)) as viewer:
+    with closing_viewer(show(request.param, inputs)) as viewer:
         draw(viewer)
         yield viewer
 
@@ -127,6 +141,6 @@ def test_head_direction_video_ends_early(session):
     assert session.cameras["video"].graphic.visible
 
 
-@pytest.mark.parametrize("session", proto.PRESETS, indirect=True)
+@pytest.mark.parametrize("session", WINDOWS, indirect=True)
 def test_every_view_of_a_recording_has_an_inspector(session, widgets):
     inspect_all(session, widgets)

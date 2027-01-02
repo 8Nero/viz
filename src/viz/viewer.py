@@ -2,6 +2,7 @@
 
 import logging
 import math
+import os
 from collections import deque
 from collections.abc import Mapping
 from copy import deepcopy
@@ -9,6 +10,7 @@ from dataclasses import replace
 from inspect import iscoroutinefunction
 from pathlib import Path
 from time import perf_counter
+from uuid import uuid4
 from weakref import finalize
 
 import numpy as np
@@ -64,6 +66,27 @@ SOURCES = {
     "events": "a Ts or TsGroup",
     "intervals": "an IntervalSet",
 }
+
+
+def _npz(path):
+    """The path with .npz at its end. Any other dot, as in rat.01.05, belongs to the name."""
+    path = Path(path).absolute()
+    return path if path.suffix == ".npz" else path.with_name(f"{path.name}.npz")
+
+
+def _write(source, path):
+    """Save intervals to a file beside the old one, which goes only once the new one is whole."""
+    target = path.resolve()  # a link stays one
+    if target.exists() and not os.access(target, os.W_OK):
+        raise PermissionError(f"{path} is write-protected")
+    if not target.parent.is_dir():
+        raise FileNotFoundError(f"There is no folder {target.parent}")
+    part = target.with_name(f".{uuid4().hex}.npz")
+    try:
+        source.save(str(part))
+        part.replace(target)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 class Viewer:
@@ -1067,8 +1090,8 @@ class Viewer:
         """Draw a TsdFrame as an image of time by column. Its intervals and row order stay.
 
         Samples that share a pixel show their "mean", or as "rms" their root mean square.
-        `columns` are the labels to show, by default the present ones. The colors fit the first
-        window with finite values, unless `set_color` gives them limits.
+        `columns` are the labels to show, by default the present ones. The colors span the
+        values of the whole session, unless `set_color` gives them limits.
 
         With scale=True the columns lie along a scale, such as frequencies, with the highest on
         top. Their labels must be numbers in even steps. viz does that by itself for a
@@ -1802,12 +1825,13 @@ class Viewer:
 
         Without a `path` they go to the file of the last call for them, or first to a new one in
         the current folder. A file at a `path` of your own is replaced. So one call with a path
-        chooses the file that the key of the window keeps up to date.
+        chooses the file that the key of the window keeps up to date. A name without .npz gets
+        it at its end. If saving fails, the file from before stays as it was.
         """
         view = self._panel(name, "intervals")
         source = view.track.source
-        path = self._file(view) if path is None else Path(path).with_suffix(".npz").absolute()
-        source.save(str(path))
+        path = self._file(view) if path is None else _npz(path)
+        _write(source, path)
         self._saved[view], self._files[view] = source, path
         return path
 

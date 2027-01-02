@@ -1,6 +1,6 @@
 # Working on viz
 
-`viz` displays Pynapple data and timestamped video on one timeline in a `fastplotlib.Figure` with `fastplotlib[imgui]`. Keep this file short. Document controls in the [viewer guide](docs/viewer.md) and [data flow](docs/internals.md#how-views-share-time) in the internals. The API reference is built from docstrings: a new public call needs one, and a line in [docs/reference](docs/reference/viewer.md).
+`viz` displays Pynapple data and timestamped video on one timeline in a `fastplotlib.Figure` with `fastplotlib[imgui]`. Keep this file short. Document controls in the [guide](docs/viewer.md), one page per topic, and [data flow](docs/internals.md#how-views-share-time) in the internals. The API reference is built from docstrings: a new public call needs one, and a line in [docs/reference](docs/reference/viewer.md).
 
 ## Run and test
 
@@ -12,7 +12,7 @@ uv run --locked pytest -q -rs
 uv run --locked examples/quickstart.py
 ```
 
-Use synthetic data for regression tests. An [example](examples/README.md) makes its own data or gets a small published recording through [recordings.py](examples/recordings.py). Its docstring credits the data and the tutorial it follows, and [the docs](docs/examples.md) show a picture and something to try. Tests never download. They skip each missing recording. Those of the [gallery](tests/data/README.md) have presets in [proto.py](proto.py) and loaders in [tests/data/gallery.py](tests/data/gallery.py). Run a prepared one with `uv run --locked proto.py ibl`.
+Use synthetic data for regression tests. An [example](examples/README.md) makes its own data or gets a small published recording through [recordings.py](examples/recordings.py). Its docstring credits the data and the tutorial it follows, and [the docs](docs/examples.md) show a picture and something to try. Tests never download. They skip each missing recording. Those of the [gallery](tests/data/README.md) have loaders in [tests/data/gallery.py](tests/data/gallery.py).
 
 For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)`](tests/_offscreen.py) to wait for the requested window. In standalone checks, set `RENDERCANVAS_FORCE_OFFSCREEN=1` before importing fastplotlib. See [testing](docs/internals.md#testing) for image captures, CPU-only runs and desktop checks.
 

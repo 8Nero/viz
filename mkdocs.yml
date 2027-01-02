@@ -8,8 +8,17 @@ repo_name: 8Nero/viz
 
 nav:
   - Home: index.md
+  - Get started: start.md
   - Examples: examples.md
-  - Guide: viewer.md
+  - Guide:
+      - Overview: viewer.md
+      - Open a session: session.md
+      - Controls: controls.md
+      - Layout and layers: layout.md
+      - Views and colors: views.md
+      - Shared probes: probes.md
+      - Intervals and video: intervals.md
+      - Python and embedding: embed.md
   - API reference:
       - Open a session: reference/index.md
       - Inputs: reference/inputs.md
