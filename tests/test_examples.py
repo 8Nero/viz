@@ -1,6 +1,7 @@
 """The example scripts. One with a recording runs once the recording is in examples/data."""
 
 import hashlib
+import re
 from importlib import import_module
 from pathlib import Path
 
@@ -101,6 +102,35 @@ def test_the_heading_of_a_fly_is_decoded_during_its_movie_and_not_learned_there(
         return np.degrees(np.median(abs(away)))
 
     assert error(0) < 15 and error(len(facing) // 2) > 70
+
+
+@pytest.mark.parametrize("example", ["running"], indirect=True)
+def test_runs_hold_no_jumps_of_the_tracking_and_units_follow_them(example):
+    inputs, trunk = example.session(), example.rat_1()["trunk"]
+    runs, speed = inputs["runs"].data, inputs["speed"].data
+    steps = nap.Tsd(t=trunk.t[1:], d=np.hypot(*np.diff(trunk.d[:, :2], axis=0).T))
+    assert steps.max() > 30 and steps.restrict(runs).max() < 3  # cm in 20 ms
+    still = speed.threshold(3, "below").time_support
+
+    def following(units):
+        odd, even = (example.gain(units, runs[i::2], still) for i in (0, 1))
+        return (np.minimum(odd, even) > 2).mean()
+
+    units, length = inputs["units"].data, speed.t[-1] - speed.t[0]
+    shifted = {i: nap.Ts(np.sort((units[i].t + 600) % length)) for i in units}
+    assert following(units) > 0.9 and following(nap.TsGroup(shifted)) < 0.2
+
+
+@pytest.mark.parametrize("example", ["reaching"], indirect=True)
+def test_the_cortex_tells_a_reach_before_it_begins(example, capsys):
+    inputs = example.session()
+    assert int(re.search(r"Median error (\d+)°", capsys.readouterr().out)[1]) < 25
+    cortex, reaches = inputs["cortex"].data, inputs["reaches"].data
+    assert len(cortex.restrict(reaches)) <= len(reaches)  # no more than the first moment
+    # The hand has not left yet.
+    hand = nap.load_file(example.recording("Jenkins-small.nwb"))["hand_pos"]
+    moved = [np.ptp(hand.restrict(plan).d, axis=0).max() for plan in cortex.time_support]
+    assert np.median(moved) < 10  # mm, of more than 100
 
 
 @pytest.mark.parametrize("example", ["ring"], indirect=True)

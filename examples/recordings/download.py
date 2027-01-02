@@ -24,6 +24,8 @@ SOURCES = json.loads(Path(__file__).with_name("sources.json").read_text())
 ACHILLES = "Achilles-10252013"
 MFD_09 = "MFD_09-20231019"
 FLY_25 = "Fly25-20210216"
+RAT_1 = "Rat1-20260216"
+RUNS = 1190, 1230  # seconds to keep of the movies of the rat
 FILM = 350, 370  # seconds in the movie, which begins 5 s after the clock
 SECONDS = 330, 390  # of the LFP to keep, counted from its first sample
 SPIKES = 3_500_000, 800_000  # the first one and the number, to hold those seconds
@@ -98,6 +100,18 @@ def fly_25():
     depths at each pixel, a little smoothed.
     """
     return _parts(FLY_25, 220, _read_fly_25) | {"movie": DATA / FLY_25 / "movie.mp4"}
+
+
+def rat_1():
+    """Half an hour of a rat in an arena, with 40 s of three of the six cameras around it.
+
+    This reads 100 MB over HTTP and keeps the single units of a probe, likely in the striatum,
+    the position of the trunk (cm), and the movies, made smaller, gray and brighter. The
+    position is the median of seven points of the body that the lab tracked with DANNCE.
+    """
+    folder = DATA / RAT_1
+    data = _parts(RAT_1, 100, _read_rat_1)
+    return data | {path.stem: path for path in sorted(folder.glob("*.mp4"))}
 
 
 def _parts(name, megabytes, read):
@@ -198,15 +212,7 @@ def _read_fly_25(source, folder):
     frames = np.rot90(gaussian_filter(np.array(brightest, float), 0.7), axes=(1, 2))
     dark, bright = np.percentile(frames, (20, 99.8))
     frames = (255 * np.clip((frames - dark) / (bright - dark), 0, 1)).astype(np.uint8)
-    with av.open(folder / "movie.mp4", "w") as movie:
-        stream = movie.add_stream("libx264", rate=9, options={"crf": "16"})
-        stream.height, stream.width = frames.shape[1:]
-        stream.pix_fmt = "yuv420p"
-        for i, pixels in enumerate(frames):
-            frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(pixels), format="gray")
-            frame.pts, frame.time_base = i, Fraction(1, 9)
-            movie.mux(stream.encode(frame))
-        movie.mux(stream.encode())
+    _write_movie(folder / "movie.mp4", frames, 9)
 
     support = nap.IntervalSet(0, 199)  # after that the scene turns twice as far as the fly
     return {
@@ -214,6 +220,64 @@ def _read_fly_25(source, folder):
         "bridge": nap.TsdFrame(t=t, d=bridge).restrict(support),
         "frames": nap.Ts(t=t[filmed]),
     }
+
+
+def _read_rat_1(source, folder):
+    with (
+        _remote(source, "session") as web,
+        h5py.File(io.BytesIO(web.read(web.raw.size))) as file,
+    ):
+        pose = file["processing/behavior/PoseEstimation_DANNCE"]
+        t = pose["HeadF/timestamps"][:]
+        names = "SpineF SpineM SpineL ShoulderL ShoulderR HipL HipR".split()
+        trunk = np.median([pose[f"{name}/data"][:] for name in names], axis=0) / 10  # cm
+        table = file["units"]
+        spikes, ends = table["spike_times"][:], table["spike_times_index"][:]
+        single = np.flatnonzero(table["KSLabel"].asstr()[:] == "good")
+    units = np.split(spikes, ends[:-1])
+    parts = [trunk.tobytes(), spikes.tobytes()]
+
+    # A frame of each camera goes with a row of the pose. Every second one is enough here.
+    first, last = np.searchsorted(t, RUNS)
+    for name in ("camera 1", "camera 3", "camera 5"):
+        pictures = []
+        with av.open(_remote(source, name)) as movie:
+            stream = movie.streams.video[0]
+            stream.thread_type = "AUTO"
+            tick, rate = stream.time_base, stream.average_rate
+            movie.seek(round(first / rate / tick), stream=stream)
+            for packet in movie.demux(stream):
+                parts.append(bytes(packet))
+                for frame in packet.decode():
+                    number = round(frame.pts * tick * rate)
+                    if first <= number < last and (number - first) % 2 == 0:
+                        small = frame.reformat(width=640, height=400, format="gray")
+                        pictures.append(small.to_ndarray())
+                if packet.pts * tick * rate > last + 50:
+                    break
+        levels = np.arange(256) / np.percentile(pictures[::100], 99.8)
+        brighter = (255 * levels.clip(0, 1) ** 0.7).astype(np.uint8)
+        _write_movie(folder / f"{name}.mp4", brighter[np.array(pictures)], 25)
+    _check(source, *parts)
+
+    support = nap.IntervalSet(t[0], t[-1])
+    return {
+        "units": nap.TsGroup({i: nap.Ts(t=units[i]) for i in single}, time_support=support),
+        "trunk": nap.TsdFrame(t=t, d=trunk, columns=["x", "y", "z"]),
+        "frames": nap.Ts(t=t[first:last:2]),
+    }
+
+
+def _write_movie(path, pictures, rate):
+    with av.open(path, "w") as movie:
+        stream = movie.add_stream("libx264", rate=rate, options={"crf": "16"})
+        stream.height, stream.width = pictures.shape[1:]
+        stream.pix_fmt = "yuv420p"
+        for i, pixels in enumerate(pictures):
+            frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(pixels), format="gray")
+            frame.pts, frame.time_base = i, Fraction(1, rate)
+            movie.mux(stream.encode(frame))
+        movie.mux(stream.encode())
 
 
 def _remote(source, name):

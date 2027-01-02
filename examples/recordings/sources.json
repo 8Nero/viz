@@ -60,5 +60,20 @@
   "Fly25-20210216": {
     "url": "https://dandiarchive.s3.amazonaws.com/blobs/a6f/09b/a6f09b8e-9cd0-40ad-9d59-e29bfda7be31",
     "sha256": "163fd61659102170bdc82314426bd5cfc00aa402363f1cad7cee61893a0c2626"
+  },
+  "Rat1-20260216": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/",
+    "sha256": "e014533b28f0b6a9b874e71c429f69b81eb5c64ce93f679bc37cbe99b2a6abdf",
+    "files": {
+      "session": "590/2da/5902daf2-e187-44a0-b1a8-1e8838777494",
+      "camera 1": "b14/9f5/b149f5eb-b1ef-4eb3-a04f-4a06fc94d065",
+      "camera 3": "750/a29/750a2925-8dac-4e79-a283-a351321839ad",
+      "camera 5": "163/72e/16372ee1-abcf-4539-902c-1f76696818c0"
+    }
+  },
+  "Jenkins-small.nwb": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/7f4/e60/7f4e60f3-2184-4e68-ace1-504a2e564939",
+    "bytes": 29207528,
+    "sha256": "dcaf3a524e2b2f65f163ee3b07789b8474bdfc6ca66098bc542ab93dff489884"
   }
 }

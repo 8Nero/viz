@@ -250,3 +250,51 @@ The units are the 12 that follow each of the two most. Of those for licking, 10 
 - Press **/**, type `107` and press **Enter** to go to a fast turn. The fly turns by half a circle in three seconds, and each patch slides across a quarter of the bridge.
 
 **Data.** Fly 25 of [Basnak et al.](https://doi.org/10.1101/2021.12.17.473253) from [DANDI 000289](https://doi.org/10.48324/dandi.000289/0.240801.1040), 220 MB of 8.7 GB. Each picture of the movie has the brightest of six depths at every pixel, a little smoothed. The decoding is that of the tutorial [Calcium imaging](https://pynapple.org/examples/tutorial_calcium_imaging.html).
+
+## A running rat
+
+*Which neurons fire when a rat runs?*
+
+![A rat in a round arena from three sides, above its path in 3D, its speed, and the spikes of 20 units that grow denser as it runs](images/example-running.png)
+
+[running.py](https://github.com/8Nero/viz/blob/main/examples/recordings/running.py) plays three cameras around a rat with a probe that is likely in the striatum. Of 179 units, 47 fire at least twice as fast in runs as at rest, and do so in the odd runs as well as in the even ones. They are at the bottom of the raster. With the spikes shifted in time, hardly any do.
+
+<details markdown>
+<summary>running.py</summary>
+
+```python
+--8<-- "examples/recordings/running.py"
+```
+
+</details>
+
+**Try**
+
+- Press **Space** to play the cameras, the path and the spikes together.
+- Press **/**, type `1197.5` and press **Enter** to see a gap in the speed. There the tracking jumped from one frame to the next. Such jumps look like fast runs, so the script leaves out what is close to one. The cameras tell what the rat really did.
+
+**Data.** Rat 1 on 16 February 2026 by Kiah Hardcastle in the Ölveczky lab, from [DANDI 001771](https://dandiarchive.org/dandiset/001771), 100 MB. The movies are smaller, gray and brighter than the originals.
+
+## Planning a reach
+
+*Does the brain know where the hand will go?*
+
+![Paths of the activity of a motor cortex in a box, apart by their colors, beside the curved paths of the hand in the same colors](images/example-reaching.png)
+
+[reaching.py](https://github.com/8Nero/viz/blob/main/examples/recordings/reaching.py) draws the activity of 142 units in the motor cortex of a monkey as a [path in 3D](paths.md#a-path-in-3d) for the 0.3 s before each of 100 reaches, when the hand is still. The path of the hand that follows has the same color. The box has the three axes along which the directions differ most in every second reach. For the other reaches, which had no part in this, the activity 0.1 s before the start tells the direction with a median error of 20°, against 90° by chance.
+
+<details markdown>
+<summary>reaching.py</summary>
+
+```python
+--8<-- "examples/recordings/reaching.py"
+```
+
+</details>
+
+**Try**
+
+- Click **A**, **B** or **C** beside the box to look along that axis, or drag to turn it.
+- Scroll over **units** to zoom in to a few reaches. Both paths keep only these, with the others in gray.
+
+**Data.** MC_Maze_Small by Mark Churchland and Matthew Kaufman from [DANDI 000140](https://doi.org/10.48324/dandi.000140/0.220113.0408), 29 MB. After [Churchland et al. 2012](https://doi.org/10.1038/nature11129).
