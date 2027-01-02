@@ -1617,9 +1617,9 @@ class Viewer:
     def reload(self):
         """Read the visible data again, after the values of an array changed in place.
 
-        The viewer cannot notice such a change. Until a reload or a zoom, an image keeps the
-        pixels that it has while the window moves. Ranges of the whole session follow the new
-        values. One that was fitted or set stays.
+        The viewer cannot notice such a change. Until a reload or a zoom, images and dense
+        traces keep the pixels that they have while the window moves. Ranges of the whole
+        session follow the new values. One that was fitted or set stays.
         """
         self.loader.reload()
         self._after_seek()

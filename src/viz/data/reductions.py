@@ -3,7 +3,6 @@
 import math
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from itertools import pairwise
 from threading import Event
 
 import numpy as np
@@ -12,7 +11,8 @@ from numba import njit
 
 # Bound temporary buffers for reductions on long or disk-backed recordings.
 BLOCK_VALUES = 1 << 20
-COMPILED_VALUES = 1 << 16  # fewer are added up before a loop for them could be compiled
+COMPILED_VALUES = 1 << 16  # fewer are reduced before a loop for them could be compiled
+LANES = 64  # values that a compiled loop compares side by side, if there are fewer channels
 COMPILED_TYPES = "i1", "i2", "i4", "i8", "u1", "u2", "u4", "u8", "f4", "f8"
 CHUNK_VALUES = 1 << 26  # the same for a file whose chunks are larger than such a block
 
@@ -83,27 +83,148 @@ def finite_mask(values):
     return None if finite.all() else finite
 
 
-def _extremes(t, values, window):
-    """The lowest and the highest sample of each pixel and channel, in the order of time."""
-    edges = window.bin_edges()[1:-1]
-    # Only the edges inside this epoch, so many short epochs stay cheap.
-    first, last = edges.searchsorted(t[[0, -1]], side="right")
-    edges = edges[first : last + 1]  # one more: 0.3 is just below 3 * 0.1
-    cuts = np.unique(np.r_[0, bin_starts(t, edges), len(t)])
-    indices = np.empty((len(cuts) - 1, 2, values.shape[1]), dtype=np.intp)
-    finite = finite_mask(values)
-    for pair, start, stop in zip(indices, cuts, cuts[1:]):
-        window.check()
-        block = values[start:stop]
-        if finite is None:
-            pair[0] = start + block.argmin(axis=0)
-            pair[1] = start + block.argmax(axis=0)
-        else:
-            valid = finite[start:stop]
-            pair[0] = start + np.where(valid, block, np.inf).argmin(axis=0)
-            pair[1] = start + np.where(valid, block, -np.inf).argmax(axis=0)
-    indices.sort(axis=1)  # each channel can peak before or after its trough
-    return indices.reshape(-1, values.shape[1])
+@dataclass(frozen=True)
+class Extremes:
+    """Which samples are the lowest and the highest of each pixel and channel.
+
+    Starts, stops and rows count from the first sample of the recording.
+    """
+
+    window: Window
+    starts: np.ndarray
+    stops: np.ndarray
+    rows: np.ndarray  # (cell, 2, channel), the earlier one first
+
+
+@njit(cache=True, nogil=True)
+def _find_extremes(values, starts, stops, rows):
+    """The first row with the lowest and with the highest finite value between two cuts.
+
+    Each channel can peak before or after its trough, and the earlier row comes first.
+    It looks at all channels of a sample before the next one, as they lie in memory. Without
+    branches in the inner loop several values are compared at once. Few channels are too narrow
+    for that, so some samples in a row count as one with more channels until the cell is over.
+    """
+    channels, flat = values.shape[1], values.ravel()
+    most = max(1, LANES // channels)
+    low, high = np.empty(most * channels, values.dtype), np.empty(most * channels, values.dtype)
+    lowest, highest = np.empty(len(low), np.int32), np.empty(len(low), np.int32)
+    for cell in range(len(starts)):
+        start, count = starts[cell], stops[cell] - starts[cell]
+        lanes = min(most, count)
+        width = lanes * channels
+        for j in range(width):
+            value = flat[start * channels + j]
+            # Not one expression for both, which would turn large integers into floats.
+            if np.isfinite(value):
+                low[j] = high[j] = value
+            else:
+                low[j], high[j] = np.inf, -np.inf
+            lowest[j] = highest[j] = 0
+        for step in range(1, (count + lanes - 1) // lanes):
+            first = start * channels + step * width
+            sample, turn = (
+                flat[first : min(first + width, stops[cell] * channels)],
+                np.int32(step),
+            )
+            for j in range(len(sample)):
+                value = sample[j]
+                finite = np.isfinite(value)
+                lower, higher = finite and value < low[j], finite and value > high[j]
+                low[j] = value if lower else low[j]
+                lowest[j] = turn if lower else lowest[j]
+                high[j] = value if higher else high[j]
+                highest[j] = turn if higher else highest[j]
+        for j in range(channels):
+            a, b = j, j  # where the lowest and the highest value of this channel are
+            for k in range(j + channels, width, channels):
+                if low[k] < low[a] or (low[k] == low[a] and lowest[k] < lowest[a]):
+                    a = k
+                if high[k] > high[b] or (high[k] == high[b] and highest[k] < highest[b]):
+                    b = k
+            a, b = lowest[a] * lanes + a // channels, highest[b] * lanes + b // channels
+            rows[cell, 0, j], rows[cell, 1, j] = start + min(a, b), start + max(a, b)
+
+
+def _compiles(values):
+    """Whether numba has loops for these numbers, and they are enough to be worth it.
+
+    It has none for some kinds, such as those of a big-endian file.
+    """
+    known = values.dtype.isnative and values.dtype.str[1:] in COMPILED_TYPES
+    return known and values.size >= COMPILED_VALUES
+
+
+def _extremes(values, starts, stops, window):
+    """The rows of the lowest and the highest sample of each cell, in the order of time."""
+    rows = np.empty((len(starts), 2, values.shape[1]), dtype=np.intp)
+    if not len(starts):
+        return rows
+    if _compiles(values[starts[0] : stops[-1]]):
+        # Stop between two blocks, each with whole cells, once nobody waits any more.
+        block = (stops - starts[0]) * values.shape[1] // BLOCK_VALUES
+        for some in np.split(np.arange(len(starts)), np.flatnonzero(np.diff(block)) + 1):
+            window.check()
+            first, last = starts[some[0]], stops[some[-1]]
+            part = np.ascontiguousarray(values[first:last])
+            _find_extremes(part, starts[some] - first, stops[some] - first, found := rows[some])
+            rows[some] = found + first
+    else:
+        for pair, start, stop in zip(rows, starts, stops):
+            window.check()
+            block = values[start:stop]
+            finite = finite_mask(block)
+            if finite is None:
+                pair[:] = block.argmin(axis=0), block.argmax(axis=0)
+            else:
+                pair[0] = np.where(finite, block, np.inf).argmin(axis=0)
+                pair[1] = np.where(finite, block, -np.inf).argmax(axis=0)
+            pair += start
+        rows.sort(axis=1)  # each channel can peak before or after its trough
+    return rows
+
+
+def _update_extremes(values, first, starts, stops, window, previous):
+    """The same, with the cells that the last window already has.
+
+    A cell keeps its extremes for as long as it holds the same samples, which the partial ones
+    at the edges rarely do. `first` is the row of the recording that the values begin with.
+    """
+    fresh = np.ones(len(starts), dtype=bool)
+    old = previous and previous.extremes
+    if old and len(old.starts) and old.window.pixel == window.pixel:
+        there = old.starts.searchsorted(starts + first).clip(max=len(old.starts) - 1)
+        fresh = (old.starts[there] != starts + first) | (old.stops[there] != stops + first)
+    if fresh.all():
+        rows = _extremes(values, starts, stops, window)
+    else:
+        rows = np.empty((len(starts), 2, values.shape[1]), dtype=np.intp)
+        rows[~fresh] = old.rows[there[~fresh]] - first
+        rows[fresh] = _extremes(values, starts[fresh], stops[fresh], window)
+    return rows, Extremes(window, starts + first, stops + first, rows + first)
+
+
+def _thinned(t, values, breaks, first, window, previous):
+    """Which samples to draw in a dense window, a row per vertex and a column per channel.
+
+    Return also where the gaps between epochs come and what the next window can take over. An
+    epoch with a few samples keeps them all, so many short ones stay cheap.
+    """
+    ends = np.r_[0, np.asarray(breaks, dtype=np.intp), len(t)]
+    cuts = np.unique(np.r_[ends, bin_starts(t, window.bin_edges()[1:-1])])
+    starts, stops = cuts[:-1], cuts[1:]
+    short = (np.diff(ends) <= 10) & (len(breaks) > 0)
+    whole = short[ends.searchsorted(starts, side="right") - 1]  # cells to keep as they are
+    sizes = np.where(whole, stops - starts, 2)
+    rows = np.empty((sizes.sum(), values.shape[1]), dtype=np.intp)
+    pairs, extremes = _update_extremes(
+        values, first, starts[~whole], stops[~whole], window, previous
+    )
+    kept = np.repeat(whole, sizes)
+    rows[~kept] = pairs.reshape(-1, values.shape[1])
+    rows[kept] = np.flatnonzero(np.repeat(whole, stops - starts))[:, None]
+    gaps = np.r_[0, sizes.cumsum()][cuts.searchsorted(ends[1:-1])]
+    return rows, gaps, extremes
 
 
 def _short_way(step, turn):
@@ -200,27 +321,21 @@ def support_breaks(t, support):
     return np.unique(np.searchsorted(t, starts[first:last]))
 
 
-def _vertices(t, values, support, window, reduced, turn):
+def _vertices(t, values, support, window, reduced, turn, first, previous):
     """Vertices as (channel, point, xy) in local seconds, with a gap between epochs.
 
     Return also where an angle is on its way through the turns, if these are the extremes of
-    each pixel: at the vertices and at all samples.
+    each pixel: at the vertices and at all samples. Last come the extremes themselves.
     """
     channels = values.shape[1]
     breaks = support_breaks(t, support)
-    rows = course = paths = None
+    rows = course = paths = extremes = None
     if reduced:
         # Around the end of its numbers an angle has the lowest and the highest in every pixel.
+        # Its path starts in this window, so the last one has nothing to take over.
         paths, picked = _through_turns(values, turn, window) if turn else (None, values)
-        pieces = []
-        for start, stop in pairwise([0, *breaks, len(t)]):
-            if len(breaks) and stop - start <= 10:  # a few samples are cheaper to copy
-                piece = np.arange(stop - start)[:, None].repeat(channels, axis=1)
-            else:
-                piece = _extremes(t[start:stop], picked[start:stop], window)
-            pieces.append(start + piece)
-        breaks = np.cumsum([len(piece) for piece in pieces[:-1]], dtype=np.intp)
-        rows = np.concatenate(pieces)
+        last = None if turn else previous
+        rows, breaks, extremes = _thinned(t, picked, breaks, first, window, last)
     # Keep small differences on a large baseline until the panel subtracts its
     # fit. Integer and float32 recordings usually need no wider storage.
     dtype = np.result_type(values.dtype, np.float32)
@@ -237,7 +352,7 @@ def _vertices(t, values, support, window, reduced, turn):
     if len(breaks):
         xy = np.insert(xy, breaks, np.nan, axis=1)
         course = None if course is None else np.insert(course, breaks, np.nan, axis=1)
-    return xy, course, paths
+    return xy, course, paths, extremes
 
 
 class Ranges:
@@ -280,6 +395,7 @@ class Trace(Ranges):
     turn: float | None  # of angles
     ends: np.ndarray | None  # where the angles of each row start over
     course: np.ndarray | None  # reduced angles on their way through the turns, per vertex
+    extremes: Extremes | None = None  # of each pixel, for the next window
     extent: tuple = ()  # the lowest and the highest value on the line of each row
 
     @cached_property
@@ -333,6 +449,10 @@ def values_for(frame, rows, indices):
     """Select in source order, including on disk-backed arrays with sorted-index I/O."""
     if indices is None:
         return np.asarray(frame.d[rows])
+    if isinstance(frame.d, np.ndarray) and isinstance(rows, slice):
+        block = frame.d[rows]
+        if block.flags.c_contiguous:  # else this would copy all columns first
+            return np.asarray(block.take(indices, axis=-1))
     first, last = indices[0], indices[-1]
     if isinstance(frame.d, np.ndarray) or last - first >= 8 * len(indices):
         return np.asarray(frame.d[rows, list(indices)])
@@ -452,8 +572,11 @@ def _crossing(t, values, i, edge, support, window, turn, ends):
     return vertex, a
 
 
-def read_trace(frame, window, indices=None, turn=None):
-    """Every sample in the window, or the lowest and the highest of each pixel if they crowd."""
+def read_trace(frame, window, indices=None, turn=None, previous=None):
+    """Every sample in the window, or the lowest and the highest of each pixel if they crowd.
+
+    A `previous` trace of the same columns spares the search in the pixels that they share.
+    """
     lo, hi = window.bounds
     rows = frame.get_slice(lo, hi)
     # One more sample on each side shows where the line enters and leaves the window.
@@ -470,7 +593,9 @@ def read_trace(frame, window, indices=None, turn=None):
     near = t, values
     t, values = t[inside], values[inside]
     reduced = len(t) > 2 * window.pixels  # one choice for the window, however short its epochs
-    xy, course, paths = _vertices(t, values, support, window, reduced, turn)
+    xy, course, paths, extremes = _vertices(
+        t, values, support, window, reduced, turn, rows.start, previous
+    )
     dots = slice(bool(before), bool(before) + xy.shape[1])
     held = tuple((i, edge[1]) for i, edge in ((0, before), (-1, after)) if edge)
     if held:
@@ -484,7 +609,7 @@ def read_trace(frame, window, indices=None, turn=None):
                 course[:, 0] = paths[0] - _short_way(values[0] - xy[:, 0, 1], turn)
             if after:
                 course[:, -1] = paths[-1] - _short_way(values[-1] - xy[:, -1, 1], turn)
-    trace = Trace(xy, t, near, window, dots, held, reduced, turn, ends, course)
+    trace = Trace(xy, t, near, window, dots, held, reduced, turn, ends, course, extremes)
     return replace(trace, extent=trace.reach())
 
 
@@ -619,9 +744,7 @@ def _bin_values(frame, indices, cuts, statistic, window, turn):
         if finite is not None:
             counts[bins] -= np.add.reduceat(~finite, starts, axis=0)
             values = np.where(finite, values, 0)
-        # Numba has no loops for other kinds of numbers, such as those of a big-endian file.
-        known = values.dtype.isnative and values.dtype.str[1:] in COMPILED_TYPES
-        if known and not circular and values.size >= COMPILED_VALUES:
+        if _compiles(values) and not circular:
             ends = np.r_[starts, len(values)]
             _add_up(np.ascontiguousarray(values), bins, ends, statistic == "rms", sums)
             continue
