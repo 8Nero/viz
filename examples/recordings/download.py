@@ -5,6 +5,8 @@ import io
 import json
 import subprocess
 import zlib
+from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 from itertools import pairwise
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -14,12 +16,14 @@ import h5py
 import numpy as np
 import pandas as pd
 import pynapple as nap
+from scipy.ndimage import gaussian_filter
 from scipy.signal import decimate
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 SOURCES = json.loads(Path(__file__).with_name("sources.json").read_text())
 ACHILLES = "Achilles-10252013"
 MFD_09 = "MFD_09-20231019"
+FLY_25 = "Fly25-20210216"
 FILM = 350, 370  # seconds in the movie, which begins 5 s after the clock
 SECONDS = 330, 390  # of the LFP to keep, counted from its first sample
 SPIKES = 3_500_000, 800_000  # the first one and the number, to hold those seconds
@@ -84,6 +88,16 @@ def mfd_09_probe():
     position (µm) and the brain area of each, and the units that pass the checks of the lab.
     """
     return _parts(f"{MFD_09}-probe00", 50, _read_mfd_09_probe)
+
+
+def fly_25():
+    """Three minutes of the compass neurons of a fly that steers, one of them as a movie.
+
+    The whole file takes 8.7 GB. This reads 220 MB of it over HTTP and keeps the heading (rad)
+    and the signals of 29 parts of the protocerebral bridge. The movie has the brightest of six
+    depths at each pixel, a little smoothed.
+    """
+    return _parts(FLY_25, 220, _read_fly_25) | {"movie": DATA / FLY_25 / "movie.mp4"}
 
 
 def _parts(name, megabytes, read):
@@ -159,6 +173,47 @@ def _read_achilles(source, _):
             "laps": intervals("intervals/trials", "direction", "direction"),
             "sleep": intervals("processing/behavior/sleep_states", "label", "state"),
         }
+
+
+def _read_fly_25(source, folder):
+    with h5py.File(io.BufferedReader(_RemoteFile(source["url"]), 2**18)) as file:
+        series = file["acquisition/TwoPhotonSeries"]
+        t = series["timestamps"][:]
+        heading = file["processing/behavior/Position/SpatialSeries/data"][:]
+        bridge = file["processing/ophys/Fluorescence/RoiResponseSeries/data"][:]
+        start, (_, *shape) = series["data"].id.get_offset(), series["data"].shape
+    filmed = np.flatnonzero((t >= 65) & (t <= 125))
+
+    # The volumes lie one after the other. The bridge is in the depths from 4 to 9.
+    depth = 2 * shape[1] * shape[2]  # bytes
+
+    def volume(i):
+        return _range(source["url"], start + (shape[0] * i + 4) * depth, 6 * depth)
+
+    with ThreadPoolExecutor(8) as pool:
+        volumes = list(pool.map(volume, filmed))
+    _check(source, heading.tobytes(), bridge.tobytes(), *volumes)
+
+    brightest = [np.frombuffer(v, "<i2").reshape(6, *shape[1:]).max(axis=0) for v in volumes]
+    frames = np.rot90(gaussian_filter(np.array(brightest, float), 0.7), axes=(1, 2))
+    dark, bright = np.percentile(frames, (20, 99.8))
+    frames = (255 * np.clip((frames - dark) / (bright - dark), 0, 1)).astype(np.uint8)
+    with av.open(folder / "movie.mp4", "w") as movie:
+        stream = movie.add_stream("libx264", rate=9, options={"crf": "16"})
+        stream.height, stream.width = frames.shape[1:]
+        stream.pix_fmt = "yuv420p"
+        for i, pixels in enumerate(frames):
+            frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(pixels), format="gray")
+            frame.pts, frame.time_base = i, Fraction(1, 9)
+            movie.mux(stream.encode(frame))
+        movie.mux(stream.encode())
+
+    support = nap.IntervalSet(0, 199)  # after that the scene turns twice as far as the fly
+    return {
+        "heading": nap.Tsd(t=t, d=heading).restrict(support),
+        "bridge": nap.TsdFrame(t=t, d=bridge).restrict(support),
+        "frames": nap.Ts(t=t[filmed]),
+    }
 
 
 def _remote(source, name):
@@ -292,6 +347,15 @@ def _read_mfd_09_probe(source, _):
     }
 
 
+def _range(url, first, size):
+    """Some bytes of a file on the web."""
+    part = {"Range": f"bytes={first}-{first + size - 1}"}
+    with urlopen(Request(url, headers=part), timeout=60) as reply:
+        if reply.status != 206:
+            raise OSError(f"{url} cannot be read in parts")
+        return reply.read()
+
+
 class _RemoteFile(io.RawIOBase):
     """A file on the web. h5py reads the parts it needs."""
 
@@ -314,11 +378,7 @@ class _RemoteFile(io.RawIOBase):
         end = min(self.position + len(buffer), self.size)
         if self.position >= end:
             return 0
-        part = {"Range": f"bytes={self.position}-{end - 1}"}
-        with urlopen(Request(self.url, headers=part), timeout=60) as reply:
-            if reply.status != 206:
-                raise OSError(f"{self.url} cannot be read in parts")
-            data = reply.read()
+        data = _range(self.url, self.position, end - self.position)
         buffer[: len(data)] = data
         self.position += len(data)
         return len(data)

@@ -9,11 +9,6 @@
     "bytes": 15911588,
     "sha256": "89e1a1030565030d69bc061058403da8161ccaf103f20bdfeca56c37f4881501"
   },
-  "A0670-20221213.nwb": {
-    "url": "https://dandiarchive.s3.amazonaws.com/blobs/b43/4ba/b434bab8-3365-4217-95be-5af5a5293fed",
-    "bytes": 86784520,
-    "sha256": "4d8615460b5b6ab6142b279226d9b111e52776778b25ec84b734c83ccebf486b"
-  },
   "Achilles-10252013": {
     "url": "https://dandiarchive.s3.amazonaws.com/blobs/170/bca/170bca2e-c8ef-4a96-bb54-38a6e5dc6d8f",
     "sha256": "cee5464c24f9b0896c73b223631a1590a3a6c80e646a8130cbf125c7fe0fea39"
@@ -61,5 +56,9 @@
       "lfp_chunks": "raw_ephys_data/probe00/_spikeglx_ephysData_g0_t0.imec0.lf.cea4c960-3818-4c57-ad02-4bd4dfbc95d2.ch",
       "clock": "raw_ephys_data/probe00/%232026-12-14%23/_spikeglx_ephysData_g0_t0.imec0.timestamps.43c7cf73-b037-4d1b-a700-98a6220d93f3.npy"
     }
+  },
+  "Fly25-20210216": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/a6f/09b/a6f09b8e-9cd0-40ad-9d59-e29bfda7be31",
+    "sha256": "163fd61659102170bdc82314426bd5cfc00aa402363f1cad7cee61893a0c2626"
   }
 }

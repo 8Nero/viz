@@ -229,11 +229,11 @@ The units are the 12 that follow each of the two most. Of those for licking, 10 
 
 ## Calcium imaging
 
-*Can calcium signals tell where a mouse faces?*
+*Can you see the compass in the brain of a fly turn?*
 
-![Calcium signals of 65 cells as an image and of 12 as traces, in the order of the heading each prefers, above an image of how well each heading fits them, with the measured heading as a line along its red band](images/example-calcium.png)
+![A microscope image of the brain of a fly with two bright patches, above the signals of 29 parts of its bridge as an image with two bright bands, and an image of how well each heading fits them with the measured heading as a line along its red band](images/example-calcium.png)
 
-[calcium.py](https://github.com/8Nero/viz/blob/main/examples/recordings/calcium.py) learns how bright each of 65 cells is for each heading of a mouse that explores for 10 minutes. In the next 10 minutes it compares all cells at once with the pattern of each heading. The best match has a median error of 20°, against 90° by chance. Calcium is slow, so the match trails the head by about 0.3 s. Without this delay the error is 17°.
+[calcium.py](https://github.com/8Nero/viz/blob/main/examples/recordings/calcium.py) plays one minute of a fly that steers what it sees, as the two-photon microscope filmed its compass neurons. They lie along the protocerebral bridge, which crosses the image from left to right. Each half of it holds all headings, so two patches are bright, and they slide along together as the fly turns. The rows of **bridge** are its parts, from the left at the top. From their signals the script learns the pattern of each heading in the two minutes around the movie. In the movie the best match has a median error of 13°, against 90° by chance.
 
 <details markdown>
 <summary>calcium.py</summary>
@@ -246,7 +246,7 @@ The units are the 12 that follow each of the two most. Of those for licking, 10 
 
 **Try**
 
-- Look at 680 s, where the mouse turns. The cells light up one after the other from the top down, in the same order as the heading passes them.
-- Press **/**, type `1130` and press **Enter** to see it fail. Two headings fit the cells about equally well, and the better one is often wrong.
+- Press **Space** to watch the patches move. The round spots that stay in place are not part of the bridge.
+- Press **/**, type `107` and press **Enter** to go to a fast turn. The fly turns by half a circle in three seconds, and each patch slides across a quarter of the bridge.
 
-**Data.** A0670-221213 of [Skromne Carrasco et al. 2024](https://doi.org/10.1101/2024.06.13.598909) from [DANDI 001676](https://doi.org/10.48324/dandi.001676/0.251205.2137), 87 MB. After the tutorial [Calcium imaging](https://pynapple.org/examples/tutorial_calcium_imaging.html).
+**Data.** Fly 25 of [Basnak et al.](https://doi.org/10.1101/2021.12.17.473253) from [DANDI 000289](https://doi.org/10.48324/dandi.000289/0.240801.1040), 220 MB of 8.7 GB. Each picture of the movie has the brightest of six depths at every pixel, a little smoothed. The decoding is that of the tutorial [Calcium imaging](https://pynapple.org/examples/tutorial_calcium_imaging.html).

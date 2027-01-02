@@ -4,6 +4,7 @@ import hashlib
 from importlib import import_module
 from pathlib import Path
 
+import av
 import numpy as np
 import pynapple as nap
 import pytest
@@ -85,10 +86,13 @@ def test_the_heading_is_decoded_from_spikes_that_the_curves_never_saw(example):
 
 
 @pytest.mark.parametrize("example", ["calcium"], indirect=True)
-def test_the_heading_is_decoded_from_calcium_that_the_curves_never_saw(example):
+def test_the_heading_of_a_fly_is_decoded_during_its_movie_and_not_learned_there(example):
     inputs = example.session()
-    cells, likeness, heading = (inputs[k].data for k in ("cells", "likeness", "heading"))
-    assert likeness.t[0] > (cells.t[0] + cells.t[-1]) / 2
+    likeness, heading = inputs["likeness"].data, inputs["heading"].data
+    frames = example.fly_25()["frames"]
+    assert frames.t[0] <= likeness.t[0] and likeness.t[-1] <= frames.t[-1]
+    with av.open(inputs["microscope"].path) as movie:
+        assert movie.streams.video[0].frames == len(frames)
     decoded = likeness.columns.to_numpy()[likeness.d.argmax(axis=1)]
     facing = likeness.value_from(heading).d
 
@@ -96,8 +100,7 @@ def test_the_heading_is_decoded_from_calcium_that_the_curves_never_saw(example):
         away = (decoded - np.roll(facing, shift) + np.pi) % (2 * np.pi) - np.pi
         return np.degrees(np.median(abs(away)))
 
-    assert error(0) < 25 and error(len(facing) // 2) > 70
-    assert error(1) < error(0) < error(-1)  # calcium lags the head
+    assert error(0) < 15 and error(len(facing) // 2) > 70
 
 
 @pytest.mark.parametrize("example", ["ring"], indirect=True)
