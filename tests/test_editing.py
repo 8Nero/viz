@@ -618,6 +618,22 @@ def test_wrong_labels_are_refused(viewer, labels):
     assert viewer.views["stages"].track.groups.names == before
 
 
+def test_an_undo_that_is_refused_stays_in_the_history():
+    objects = {"x": nap.Tsd(t=np.arange(11.0), d=np.zeros(11)), "bouts": nap.IntervalSet(1, 2)}
+    with open_viewer(objects) as v:
+        v.add_interval("bouts", 3, 4)
+        v.paint_interval("bouts", 5, 6, "run")  # the first label, which makes the field
+        v.group_intervals("bouts", "label", separate=True)
+        with pytest.raises(ValueError, match="need the field 'label'"):
+            v.undo()
+        assert ends(v, "bouts") == [[1, 2], [3, 4], [5, 6]]
+        v.group_intervals("bouts", "label")
+        v.undo()
+        assert ends(v, "bouts") == [[1, 2], [3, 4]]
+        v.redo()
+        assert ends(v, "bouts") == [[1, 2], [3, 4], [5, 6]]
+
+
 # What is not saved.
 
 

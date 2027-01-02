@@ -78,10 +78,11 @@ class IntervalEdits:
 
     def _go(self, past, future):
         if past:
-            view, source = past.pop()
+            view, source = past[-1]
             now = view.track.source
-            self._exchange(view, source, keep=True)
+            self._exchange(view, source, keep=True)  # it can refuse, and then nothing is lost
             future.append((view, now))
+            past.pop()
             self._tell()
 
     def start_over(self, view):
