@@ -1,15 +1,19 @@
 # Interactive test recordings
 
-These two sessions of the [pynaviz examples](https://pynapple-org.github.io/pynaviz/examples.html) are for testing videos beside neural data. The [examples](../../docs/examples.md) are smaller and need no preparation. [Restore a session](#restore-the-data), then run the [gallery launcher](../../proto.py) from the project root with `uv run --locked proto.py ibl`. Replace `ibl` with `head_direction` for the other preset.
+These two sessions of the [pynaviz examples](https://pynapple-org.github.io/pynaviz/examples.html) are for testing videos beside neural data. The [examples](../../docs/examples.md) are smaller and need no preparation. [Restore a session](#restore-the-data) first.
 
-To inspect the inputs, start a Python prompt with the local loaders in scope.
+To open or inspect a session, start a Python prompt with the local loaders in scope.
 
 ```sh
 uv run --locked python -i tests/data/gallery.py
 ```
 
 ```python
+import viz
+
 inputs = ibl()
+viewer = viz.show(inputs, center=19, span=14)
+viz.run()  # until the window closes
 print(inputs["trials"][:3])
 print(inputs["licks"].get(12, 26))
 camera = inputs["left"]

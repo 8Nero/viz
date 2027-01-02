@@ -136,4 +136,4 @@ For a desktop check, run `uv run --locked examples/quickstart.py`:
 8. Copy a selected unit with **Cmd C** and paste it into an editor.
 9. In `examples/flight.py` turn the path, zoom at a sample, turn again and click the name of an axis twice.
 
-With IBL data, run `uv run --locked proto.py ibl`, scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.
+With IBL data, [open the session](https://github.com/8Nero/viz/blob/main/tests/data/README.md), scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.
