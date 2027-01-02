@@ -1882,9 +1882,9 @@ def test_intervals_alone_and_coalesced_seeks():
         read = track.read
         requests = []
 
-        def record(window, previous=None):
+        def record(window):
             requests.append(window.center)
-            return read(window, previous)
+            return read(window)
 
         track.read = record
         viewer.seek(5)
