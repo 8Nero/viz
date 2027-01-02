@@ -176,6 +176,14 @@ def test_spikes_tell_of_turns_and_licks_in_minutes_that_were_not_learned_from(ex
         assert np.corrcoef(truth.d[later], decoded.d[later])[0, 1] > 0.75
 
 
+@pytest.mark.parametrize("example", ["neuropixels"], indirect=True)
+def test_theta_is_strong_only_where_the_atlas_has_the_hippocampus(example):
+    lfp = example.session()["LFP"].data
+    assert len(lfp.columns) == 383  # without the reference of the chip
+    strong = lfp["strength"] > lfp["strength"].max() / 2
+    assert set(lfp["region"][strong]) == {"CA1", "DG"}
+
+
 @pytest.mark.parametrize("example", ["pose_video"], indirect=True)
 def test_the_pose_keeps_its_graphics_and_leaves_out_unlikely_parts(example, widgets):
     with closing_viewer(example.demo()) as viewer:

@@ -4,6 +4,8 @@ import hashlib
 import io
 import json
 import subprocess
+import zlib
+from itertools import pairwise
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -12,22 +14,25 @@ import h5py
 import numpy as np
 import pandas as pd
 import pynapple as nap
+from scipy.signal import decimate
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 SOURCES = json.loads(Path(__file__).with_name("sources.json").read_text())
 ACHILLES = "Achilles-10252013"
 MFD_09 = "MFD_09-20231019"
 FILM = 350, 370  # seconds in the movie, which begins 5 s after the clock
+SECONDS = 330, 390  # of the LFP to keep, counted from its first sample
+SPIKES = 3_500_000, 800_000  # the first one and the number, to hold those seconds
 REGIONS = {  # of the Allen atlas
-    9: "SSp-tr",
-    461: "SSp-tr",
-    670: "SSp-tr",
-    1086: "SSp-tr",
-    1111: "SSp-tr",
-    382: "CA1",
-    1020: "PO",
-    218: "LP",
+    "SSp-tr": (9, 461, 670, 1086, 1111),
+    "white matter": (466, 986, 484682512, 484682520),
+    "CA1": (382,),
+    "DG": (632, 10703),
+    "CA3": (463,),
+    "LP": (218,),
+    "PO": (1020,),
 }
+REGIONS = {number: name for name, numbers in REGIONS.items() for number in numbers}
 
 
 def fetch(path, source):
@@ -70,6 +75,15 @@ def mfd_09():
     the stimulus on, and 21 s of the left camera with both paws (px).
     """
     return _parts(MFD_09, 130, _read_mfd_09) | {"movie": DATA / MFD_09 / "movie.mp4"}
+
+
+def mfd_09_probe():
+    """One minute of the Neuropixels probe in the same mouse.
+
+    This reads 50 MB over HTTP and keeps the LFP of all 384 contacts at 250 Hz (µV), with the
+    position (µm) and the brain area of each, and the units that pass the checks of the lab.
+    """
+    return _parts(f"{MFD_09}-probe00", 50, _read_mfd_09_probe)
 
 
 def _parts(name, megabytes, read):
@@ -147,40 +161,38 @@ def _read_achilles(source, _):
         }
 
 
-def _read_mfd_09(source, folder):
-    def remote(name):
-        return io.BufferedReader(_RemoteFile(source["url"] + source["files"][name]), 2**18)
+def _remote(source, name):
+    return io.BufferedReader(_RemoteFile(source["url"] + source["files"][name]), 2**18)
 
-    def array(name, count=None):
-        with remote(name) as file:
-            np.lib.format.read_magic(file)
-            shape, fortran, dtype = np.lib.format.read_array_header_1_0(file)
-            count = shape[0] if count is None else count
-            values = np.frombuffer(
-                file.read(count * dtype.itemsize * (shape[1:] or (1,))[0]), dtype
-            )
-            return values.reshape(-1, *shape[1:])
 
-    def table(name, columns=None):
-        with remote(name) as file:
-            return pd.read_parquet(file, columns=columns)
+def _array(source, name, first=0, count=None):
+    """Some rows of an array on the web, or all of them."""
+    with _remote(source, name) as file:
+        np.lib.format.read_magic(file)
+        shape, _, dtype = np.lib.format.read_array_header_1_0(file)
+        size = dtype.itemsize * int(np.prod(shape[1:]))
+        file.seek(first * size, io.SEEK_CUR)
+        data = file.read((shape[0] if count is None else count) * size)
+    return np.frombuffer(data, dtype).reshape(-1, *shape[1:])
 
-    support = nap.IntervalSet(0, 450)
-    times, labels = (array(name, 4_900_000) for name in ("spike_times", "spike_units"))
 
-    # A label of 1 passes all three checks for single units. Depth counts up from the tip.
-    units = table("units")
+def _table(source, name, columns=None):
+    with _remote(source, name) as file:
+        return pd.read_parquet(file, columns=columns)
+
+
+def _units(source, times, labels, support):
+    """The units that pass all three checks for single units, which gives them a label of 1."""
+    units = _table(source, "units")
     good = units["cluster_id"][units["label"] == 1].to_numpy()
-    contact = array("unit_contacts")[good]
-    kinds = pd.DataFrame(
-        {
-            "region": [
-                REGIONS.get(region, "other") for region in array("contact_regions")[contact]
-            ],
-            "depth": array("contact_positions")[contact, 1],
-        },
-        index=good,
-    )
+    contact = _array(source, "unit_contacts")[good]
+    kinds = {
+        "region": _regions(source)[contact],
+        "depth": _array(source, "contact_positions")[contact, 1],  # µm up from the tip
+        "contact": contact,
+    }
+    inside = (times >= support.start[0]) & (times <= support.end[0])
+    times, labels = times[inside], labels[inside]
     order = np.argsort(labels, kind="stable")
     ends = np.searchsorted(labels[order], [good, good + 1])
     spikes = {
@@ -188,9 +200,20 @@ def _read_mfd_09(source, folder):
         for unit, start, stop in zip(good, *ends)
         if stop > start
     }
+    kinds = pd.DataFrame(kinds, index=good).loc[list(spikes)]
+    return nap.TsGroup(spikes, time_support=support, metadata=kinds)
+
+
+def _regions(source):
+    return np.array([REGIONS.get(i, "other") for i in _array(source, "contact_regions")])
+
+
+def _read_mfd_09(source, folder):
+    support = nap.IntervalSet(0, 450)
+    spikes = [_array(source, name, 0, 4_900_000) for name in ("spike_times", "spike_units")]
 
     # The contrast is that of the stimulus on the left or on the right. The other is NaN.
-    trials = table("trials")
+    trials = _table(source, "trials")
     sides = {-1: "right", 0: "none", 1: "left"}  # the wheel turns the other way
     left, right = trials["contrastLeft"], trials["contrastRight"]
     trials = nap.IntervalSet(
@@ -208,7 +231,7 @@ def _read_mfd_09(source, folder):
     # Packets go from the movie into a smaller one as they are, from one whole picture to
     # another. They are not in the order in which the pictures show.
     frames = []
-    with av.open(remote("movie")) as movie, av.open(folder / "movie.mp4", "w") as cut:
+    with av.open(_remote(source, "movie")) as movie, av.open(folder / "movie.mp4", "w") as cut:
         stream = movie.streams.video[0]
         rate, tick = stream.average_rate, stream.time_base
         copy = cut.add_stream_from_template(stream)
@@ -222,20 +245,50 @@ def _read_mfd_09(source, folder):
             packet.pts, packet.dts = packet.pts - start, packet.dts - start
             packet.stream = copy
             cut.mux(packet)
-    _check(source, times.tobytes(), labels.tobytes(), *(data for _, data in frames))
+    _check(source, *(part.tobytes() for part in spikes), *(data for _, data in frames))
     numbers = sorted(number for number, _ in frames)
 
     columns = [f"paw_{side}_{axis}" for side in "lr" for axis in "xy"]
-    paws = table("paws", columns).iloc[numbers]
-    wheel = nap.Tsd(t=array("wheel_times"), d=array("wheel"))
+    paws = _table(source, "paws", columns).iloc[numbers]
+    wheel = nap.Tsd(t=_array(source, "wheel_times"), d=_array(source, "wheel"))
     return {
-        "units": nap.TsGroup(spikes, time_support=support, metadata=kinds.loc[list(spikes)]),
+        "units": _units(source, *spikes, support),
         "wheel": wheel.restrict(support),
-        "licks": nap.Ts(t=array("licks")).restrict(support),
+        "licks": nap.Ts(t=_array(source, "licks")).restrict(support),
         "trials": trials.intersect(support),
         "paws": nap.TsdFrame(
-            t=array("frame_times")[numbers], d=paws.to_numpy(), columns=columns
+            t=_array(source, "frame_times")[numbers], d=paws.to_numpy(), columns=columns
         ),
+    }
+
+
+def _read_mfd_09_probe(source, _):
+    # Mtscomp keeps every second of all channels by itself, as the steps from one sample to the
+    # next. The last channel is no contact.
+    chunks = json.loads(_remote(source, "lfp_chunks").read())
+    start, stop = SECONDS
+    offsets = np.array(chunks["chunk_offsets"][start : stop + 1])
+    with _remote(source, "lfp") as file:
+        file.seek(offsets[0])
+        packed = file.read(offsets[-1] - offsets[0])
+    steps = [
+        np.frombuffer(zlib.decompress(packed[a:b]), np.int16).reshape(chunks["n_channels"], -1)
+        for a, b in pairwise(offsets - offsets[0])
+    ]
+    volts = np.concatenate([step.cumsum(axis=1, dtype=np.int16)[:-1] for step in steps], axis=1)
+    lfp = decimate(volts * 4.6875, 10, ftype="fir").T.astype(np.float32)  # µV, at 250 Hz
+
+    # The clock of the session gives the time of some samples of the spike band, at 30 kHz.
+    first = chunks["chunk_bounds"][start]
+    samples = 12 * (first + 10 * np.arange(len(lfp)))
+    t = np.interp(samples, *_array(source, "clock").T)
+    spikes = [_array(source, name, *SPIKES) for name in ("spike_times", "spike_units")]
+    _check(source, packed, *(part.tobytes() for part in spikes))
+    x, depth = _array(source, "contact_positions").T
+    contacts = {"x": x, "depth": depth, "region": _regions(source)}
+    return {
+        "LFP": nap.TsdFrame(t=t, d=lfp, metadata=contacts),
+        "units": _units(source, *spikes, nap.IntervalSet(t[0], t[-1])),
     }
 
 

@@ -41,5 +41,20 @@
       "frame_times": "alf/_ibl_leftCamera.times.6b67e957-b654-494a-ab21-15f5f2c83ede.npy",
       "paws": "alf/%232025-05-31%23/_ibl_leftCamera.lightningPose.93d05732-3d27-4388-863e-3fd1abd6edd7.pqt"
     }
+  },
+  "MFD_09-20231019-probe00": {
+    "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/",
+    "sha256": "23b23c48ff6eb7e842b11a14b3f6c82118ac0bde45726d6badde27100fcc5bcf",
+    "files": {
+      "spike_times": "alf/probe00/pykilosort/%232026-12-14%23/spikes.times.905a7f17-bf48-4b50-a4b7-b0dbce680fd9.npy",
+      "spike_units": "alf/probe00/pykilosort/%232024-05-06%23/spikes.clusters.1f3e55ad-8126-4771-a031-fb1cb4d0947b.npy",
+      "units": "alf/probe00/pykilosort/%232024-05-06%23/clusters.metrics.0d3a7129-3742-4d5d-9711-5dd5276c6f38.pqt",
+      "unit_contacts": "alf/probe00/pykilosort/%232024-05-06%23/clusters.channels.1cfa180b-112e-434b-a369-52f207450f12.npy",
+      "contact_regions": "alf/probe00/pykilosort/%232024-05-06%23/channels.brainLocationIds_ccf_2017.0424e1f0-5b06-4be6-b27c-f81be603a9f4.npy",
+      "contact_positions": "alf/probe00/pykilosort/%232024-05-06%23/channels.localCoordinates.d91a359a-624d-4861-9e47-3a3bc36e09d6.npy",
+      "lfp": "raw_ephys_data/probe00/_spikeglx_ephysData_g0_t0.imec0.lf.5fd49960-20e1-44e8-b228-9ad60300d6f5.cbin",
+      "lfp_chunks": "raw_ephys_data/probe00/_spikeglx_ephysData_g0_t0.imec0.lf.cea4c960-3818-4c57-ad02-4bd4dfbc95d2.ch",
+      "clock": "raw_ephys_data/probe00/%232026-12-14%23/_spikeglx_ephysData_g0_t0.imec0.timestamps.43c7cf73-b037-4d1b-a700-98a6220d93f3.npy"
+    }
   }
 }

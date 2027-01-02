@@ -201,3 +201,28 @@ The units are the 12 that follow each of the two most. Of those for licking, 10 
 - The movie lasts from 355 to 376 s. Press **D** to see the whole excerpt.
 
 **Data.** Session 001 of MFD_09 on 2023-10-19 from the [brain-wide map](https://doi.org/10.1038/s41586-025-09235-0), 130 MB of 110 GB, of which 52 MB stay on disk. After the tutorial [Trial-aligned decoding](https://pynapple.org/examples/tutorial_ibl_choice_decoding.html), which decodes the choice.
+
+## A Neuropixels probe
+
+*Where along the probe is the hippocampus?*
+
+![A probe whose contacts light up around 2400 µm, beside the LFP of 16 of them, an image of theta that is strong at the same depth, and the spikes of 253 units at their depths in the colors of their areas](images/example-neuropixels.png)
+
+[neuropixels.py](https://github.com/8Nero/viz/blob/main/examples/recordings/neuropixels.py) finds it by its theta rhythm, in one minute of the mouse from the [decision task](#a-decision-task). Each contact has the color of the strength of theta, and more than half of the maximum lies between 2180 and 2680 µm above the tip. The track of the probe in slices of the brain agrees: these contacts are in CA1 and the dentate gyrus. Cortex is above them, and the thalamus with most of the units below.
+
+<details markdown>
+<summary>neuropixels.py</summary>
+
+```python
+--8<-- "examples/recordings/neuropixels.py"
+```
+
+</details>
+
+**Try**
+
+- Drag a box over the bright contacts of the [probe](probes.md). The LFP and the units keep only those depths. A double-click brings the others back.
+- Click **LFP** below the name of the probe and choose **units** to see how many lie at each depth.
+- Click a unit to read its area and to find its contact on the probe.
+
+**Data.** 60 s of the session in [A decision task](#a-decision-task), 50 MB of 110 GB.
