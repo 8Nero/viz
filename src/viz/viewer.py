@@ -1067,8 +1067,8 @@ class Viewer:
         """Draw a TsdFrame as an image of time by column. Its intervals and row order stay.
 
         Samples that share a pixel show their "mean", or as "rms" their root mean square.
-        `columns` are the labels to show, by default the present ones. The colors fit the first
-        window with finite values, unless `set_color` gives them limits.
+        `columns` are the labels to show, by default the present ones. The colors span the
+        values of the whole session, unless `set_color` gives them limits.
 
         With scale=True the columns lie along a scale, such as frequencies, with the highest on
         top. Their labels must be numbers in even steps. viz does that by itself for a

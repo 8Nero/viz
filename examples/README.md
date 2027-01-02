@@ -1,6 +1,6 @@
 # Examples
 
-After [setup](../README.md#run-locally), run any script from the repository root with `uv run examples/<script>.py`. The [docs](../docs/examples.md) have a picture of each and things to try.
+After [setup](../docs/start.md), run any script from the repository root with `uv run examples/<script>.py`. The [docs](../docs/examples.md) have a picture of each and things to try.
 
 | Script | Shows | Data |
 |---|---|---|

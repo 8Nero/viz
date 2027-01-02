@@ -1,6 +1,6 @@
 # Inputs
 
-A session maps names to Pynapple objects and videos. The guide shows [settings beside the data](../viewer.md#settings-beside-the-data).
+A session maps names to Pynapple objects and videos. The guide shows [settings beside the data](../session.md#settings-beside-the-data).
 
 ## Data with settings
 

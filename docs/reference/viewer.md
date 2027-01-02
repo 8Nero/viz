@@ -41,7 +41,7 @@
 
 ## Views and layout
 
-The guide shows how to [arrange the views](../viewer.md#arrange-the-views).
+The guide shows how to [arrange the views](../layout.md).
 
 ::: viz.Viewer.show
 
@@ -65,7 +65,7 @@ The guide shows how to [arrange the views](../viewer.md#arrange-the-views).
 
 ## Kinds of views
 
-The guide shows each [kind](../viewer.md#kinds-of-views).
+The guide shows each [kind](../views.md).
 
 ::: viz.Viewer.set_traces
 
@@ -79,7 +79,7 @@ The guide shows each [kind](../viewer.md#kinds-of-views).
 
 ## Rows and scale
 
-The guide tells more about [scale and row order](../viewer.md#scale-and-row-order).
+The guide tells more about [scale and row order](../views.md#scale-and-row-order).
 
 ::: viz.Viewer.set_columns
 
@@ -101,7 +101,7 @@ The guide tells more about [scale and row order](../viewer.md#scale-and-row-orde
 
 ## Colors and marks
 
-The guide tells more about [colors](../viewer.md#colors) and [sizes](../viewer.md#sizes-and-shapes).
+The guide tells more about [colors](../views.md#colors) and [sizes](../views.md#sizes-and-shapes).
 
 ::: viz.Viewer.set_color
 
@@ -111,7 +111,7 @@ The guide tells more about [colors](../viewer.md#colors) and [sizes](../viewer.m
 
 ## Layers
 
-The guide shows [layers](../viewer.md#layers) in a picture.
+The guide shows [layers](../layout.md#layers) in a picture.
 
 ::: viz.Viewer.add_layer
 
@@ -125,7 +125,7 @@ The guide shows [layers](../viewer.md#layers) in a picture.
 
 ## Intervals
 
-The guide tells more about [labels and lengths](../viewer.md#interval-labels-and-lengths).
+The guide tells more about [labels and lengths](../intervals.md#interval-labels-and-lengths).
 
 ::: viz.Viewer.group_intervals
 
@@ -139,7 +139,7 @@ The guide tells more about [labels and lengths](../viewer.md#interval-labels-and
 
 ### Edit
 
-The guide shows how to [edit intervals](../viewer.md#edit-intervals) by hand.
+The guide shows how to [edit intervals](../intervals.md#edit-intervals) by hand.
 
 ::: viz.Viewer.editing
 
@@ -171,7 +171,7 @@ The guide shows how to [edit intervals](../viewer.md#edit-intervals) by hand.
 
 ## Contacts of a probe
 
-The guide tells more about [shared probes](../viewer.md#shared-probes).
+The guide tells more about [shared probes](../probes.md).
 
 ::: viz.Viewer.select_contacts
 

@@ -1,6 +1,6 @@
 # Examples
 
-Each example is a script. Run it from the root of a [local copy](https://github.com/8Nero/viz/blob/main/README.md#run-locally).
+Each example is a script. Run it from the root of a [local copy](start.md#try-an-example).
 
 ```sh
 uv run examples/quickstart.py
@@ -24,7 +24,7 @@ The first four make their own data. The others open published recordings, which 
 
 ![Eight views of an animal that walks around a loop: LFP traces and the same channels as an image, a spectrogram on a scale, tracking with gaps, areas of three states, the decoded place on a scale, 16 sections in rows, and the path](images/example-frames.png)
 
-[frames.py](https://github.com/8Nero/viz/blob/main/examples/frames.py) draws eight frames of one session. An animal walks around a loop, and the columns of each frame decide [how it opens](viewer.md#the-looks-of-a-tsdframe).
+[frames.py](https://github.com/8Nero/viz/blob/main/examples/frames.py) draws eight frames of one session. An animal walks around a loop, and the columns of each frame decide [how it opens](views.md#the-looks-of-a-tsdframe).
 
 - Click the name **decoded** and go through **Traces**, **Image**, **Areas** and **Path**. The inspectors of **states** and **sections** offer the same four, because their columns add up to one as well.
 - Click the name **tracking** and choose **Scale → Shared**. The likelihood becomes a flat line beside centimeters.
@@ -34,7 +34,7 @@ The first four make their own data. The others open published recordings, which 
 
 ![A probe with four shanks beside the LFP traces and the raster, each shank in its own shade of blue. The contact of the selected unit is white.](images/linked-probe.png)
 
-[linked_probe.py](https://github.com/8Nero/viz/blob/main/examples/linked_probe.py) links the LFP of 384 channels and the units to the contacts of one [probe](viewer.md#shared-probes).
+[linked_probe.py](https://github.com/8Nero/viz/blob/main/examples/linked_probe.py) links the LFP of 384 channels and the units to the contacts of one [probe](probes.md).
 
 - Point at the left contact on shank 0 at 240 µm to light its trace and unit.
 - Drag a box on the probe to keep other contacts, and double-click to bring all back.
@@ -45,7 +45,7 @@ The first four make their own data. The others open published recordings, which 
 
 ![A flight in a box, colored by its speed, with a gray shadow on the floor and the spikes of the selected unit on the path, beside the speed and the raster of 16 units](images/path-3d.png)
 
-[flight.py](https://github.com/8Nero/viz/blob/main/examples/flight.py) flies a figure eight through a room. Each of its 16 units fires around one place, and the [path](viewer.md#a-path-in-3d) has three columns.
+[flight.py](https://github.com/8Nero/viz/blob/main/examples/flight.py) flies a figure eight through a room. Each of its 16 units fires around one place, and the [path](views.md#a-path-in-3d) has three columns.
 
 - Drag the path to turn it, and scroll for a closer look at what is under the pointer.
 - Click **z** beside the box to look from above, and again to turn back.
@@ -66,7 +66,7 @@ Data: Mouse32-140822 of [Peyrache et al. 2015](https://doi.org/10.1038/nn.3968) 
 
 ![A path around a closed ring in a box, in the colors of the heading, with a gray cloud of the whole exploration behind it and a gray shadow on the floor. Beside it the heading in the same colors, the spikes of 20 units sorted by the direction they prefer, and the sleep state.](images/example-ring.png)
 
-[ring.py](https://github.com/8Nero/viz/blob/main/examples/ring.py) follows the rates of 49 units in the same mouse, 23 of them head-direction cells by the test of the lab, along their first three principal components, which hold 67 % of the variance. As the mouse turns, the [path](viewer.md#a-path-in-3d) goes around one closed ring. The components know nothing of the heading. Yet once the first half of the exploration tells which heading belongs to which place on the ring, the place tells the heading in the second half, with a median error of 9°.
+[ring.py](https://github.com/8Nero/viz/blob/main/examples/ring.py) follows the rates of 49 units in the same mouse, 23 of them head-direction cells by the test of the lab, along their first three principal components, which hold 67 % of the variance. As the mouse turns, the [path](views.md#a-path-in-3d) goes around one closed ring. The components know nothing of the heading. Yet once the first half of the exploration tells which heading belongs to which place on the ring, the place tells the heading in the second half, with a median error of 9°.
 
 - Click **PC3** beside the box to look along it. On PC1 and PC2 alone the ring crosses itself, so one spot stands for two headings 110° apart. Click it again to see them come apart.
 - Click unit **7** to see the part of the ring where it fires.
@@ -99,7 +99,7 @@ Data: 14 minutes of Achilles_10252013 of [Grosmark & Buzsáki 2016](https://doi.
 
 ![A spectrogram, the ratio of theta to slow waves and the LFP above a row of sleep states. A stretch of REM sleep is selected, and the inspector lists the states with the numbers 1 to 5.](images/example-sleep-scoring.png)
 
-[sleep_scoring.py](https://github.com/8Nero/viz/blob/main/examples/sleep_scoring.py) opens the sleep states of the same rat, with the LFP from CA1 of its left hippocampus, for [correction by hand](viewer.md#edit-intervals), as after a scoring algorithm. The spectrogram shows each frequency relative to its median. Theta stands out in REM sleep and slow waves in NREM sleep.
+[sleep_scoring.py](https://github.com/8Nero/viz/blob/main/examples/sleep_scoring.py) opens the sleep states of the same rat, with the LFP from CA1 of its left hippocampus, for [correction by hand](intervals.md#edit-intervals), as after a scoring algorithm. The spectrogram shows each frequency relative to its median. Theta stands out in REM sleep and slow waves in NREM sleep.
 
 - Hold Shift and drag over the rise of theta before the REM sleep at 17733 s, then press **5**. **Cmd Z** takes it back.
 - Drag the border between two states.
@@ -122,7 +122,7 @@ Data: the same 14 minutes. After the tutorials [Wavelet transform](https://pynap
 
 ![A movie of a mouse with points on its snout, ears and tail base, above the path of the snout and beside the coordinates of all points](images/example-pose-video.png)
 
-[pose_video.py](https://github.com/8Nero/viz/blob/main/examples/pose_video.py) puts the [body parts](viewer.md#video-pose-overlays) that DeepLabCut tracked on the movie, and leaves out points less likely than 0.6.
+[pose_video.py](https://github.com/8Nero/viz/blob/main/examples/pose_video.py) puts the [body parts](intervals.md#video-pose-overlays) that DeepLabCut tracked on the movie, and leaves out points less likely than 0.6.
 
 - Click the movie. **←** and **→** step through its frames.
 
