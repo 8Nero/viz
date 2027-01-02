@@ -66,7 +66,7 @@ The first line of the inspector has every way to draw a `TsdFrame`, always in th
 | Up to 12 names that [add up to one](#probabilities) | **Areas** | **Traces**, **Image**, **Path** |
 | Others that add up to one: more names, or even steps of a number | **Image** | **Traces**, **Areas**, **Path** |
 
-**Areas** needs floats that add up to one, because only those fill the plot, and **Path** needs two columns with different names. Every look keeps its own settings. [frames.py](examples.md#every-kind-of-tsdframe) shows them all.
+**Areas** needs floats that add up to one, because only those fill the plot, and **Path** needs two columns with different names. Every look keeps its own settings. [frames.py](basics.md#every-kind-of-tsdframe) shows them all.
 
 ## Images
 
@@ -130,7 +130,7 @@ viewer.set_color("Path", by="speed")
 
 ### A path in 3D
 
-With a column under **Z** the path lies in a box that turns. **None** makes it flat again.
+With a column under **Z** the path lies in a box that turns. **None** makes it flat again. The [flight](basics.md#a-flight-in-3d) is an example to try.
 
 ```python
 viewer.set_state_space("Path", "x", "y", "z", trail=3, angle=(-60, 25))

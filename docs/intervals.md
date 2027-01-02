@@ -55,7 +55,7 @@ Meanwhile a strip above the bar has the labels with their numbers, and a button 
 - **Undo** with Cmd Z, up to 100 edits in a row.
 - **Save** with Cmd S. This writes an `.npz` file for `pynapple.load_file`, first a new one in the current folder and then the same one again. It never touches the file that the data came from, and if it fails the last saved file stays as it was. One call of `viewer.save("Behavior", path)` chooses another file for the key. A window with unsaved edits asks before it closes. `viewer.close()` does not.
 
-To choose the labels and their numbers, also those that no interval has yet, give them in order. This works without any intervals to begin with, such as `nap.IntervalSet([], [])`. The [sleep scoring example](examples.md#sleep-scoring) corrects states this way.
+To choose the labels and their numbers, also those that no interval has yet, give them in order. This works without any intervals to begin with, such as `nap.IntervalSet([], [])`. The [sleep scoring example](use-cases.md#sleep-scoring) corrects states this way.
 
 ```python
 viz.Intervals(states, label_by="state", labels=["Wake", "NREM", "REM"])
@@ -97,4 +97,4 @@ viewer = viz.show({"camera": video}, center=frame_times[0], span=10)
 
 Omit `connections` for points alone. The viewer ignores extra columns such as likelihoods. Keep a row for every frame and use `NaN` for missing coordinates. A missing or out-of-image point hides just that point and its attached lines. While seeking, the overlay follows the displayed frame, even when decoding trails the cursor.
 
-Open the inspector of the video to switch **Points** and **Links** independently, as `viewer.show_pose` does, or to color a body part. Click the video, then press **←** and **→** to step through its frames. The picture is from an [example](examples.md#a-tracked-mouse), which also leaves out unlikely points.
+Open the inspector of the video to switch **Points** and **Links** independently, as `viewer.show_pose` does, or to color a body part. Click the video, then press **←** and **→** to step through its frames. The picture is from an [example](use-cases.md#a-tracked-mouse), which also leaves out unlikely points.

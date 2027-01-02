@@ -115,13 +115,22 @@ Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run 
 | Tests | Requirements |
 |---|---|
 | `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_docs.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_ranges.py tests/test_row_order.py tests/test_scales.py tests/test_structure.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps, decoding, the docs and the folders. |
-| `tests/test_examples.py` | Offscreen WGPU adapter. An [example](examples.md) with a recording skips until you have run it once. |
+| `tests/test_examples.py` | Offscreen WGPU adapter. A [use case](use-cases.md) with a recording skips until you have run it once. |
 | `tests/test_gallery.py` | Offscreen WGPU adapter and [local recordings](https://github.com/8Nero/viz/blob/main/tests/data/README.md). Missing sessions skip individually. |
 | All other tests | Offscreen WGPU adapter and synthetic inputs. |
 
 On Linux without a GPU, `mesa-vulkan-drivers` brings an adapter that runs on the CPU. The [offscreen fixture](https://github.com/8Nero/viz/blob/main/tests/conftest.py) selects the backend before fastplotlib loads and fails on logged drawing or input errors. Use [`open_viewer` and `draw`](https://github.com/8Nero/viz/blob/main/tests/_offscreen.py) to close figures reliably and wait for the requested window. `viewer.figure.canvas.draw()` includes ImGui overlays. `viewer.figure.export_numpy()` captures the graphics alone.
 
 [tests.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/tests.yml) runs the suite with this adapter on each pull request and each push to `main`: first the tests for the CPU only, then the others in four parts. It lists every test file, so add a new one there.
+
+[pictures.py](https://github.com/8Nero/viz/blob/main/tests/pictures.py) takes the pictures of the docs from the examples. Take those that a change of the interface or of an example concerns again, and look at them before you commit.
+
+```sh
+uv run --locked python -m tests.pictures                 # all of them
+uv run --locked python -m tests.pictures guides session  # just these
+```
+
+It lacks three: `gallery-ibl-layout` needs 25 GB of recordings, and `layers` and `probabilities` have no example yet.
 
 `uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
 

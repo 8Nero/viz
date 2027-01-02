@@ -34,16 +34,12 @@ def test_links_to_the_repository_lead_to_files(page):
     assert not [path for path in links if not (ROOT / path).exists()]
 
 
-@pytest.mark.parametrize("page", ["docs/examples.md", "examples/README.md"])
-def test_every_example_is_listed(page):
-    links = re.findall(r"\[\w+\.py\]\((\S+)\)", (ROOT / page).read_text())
-    listed = {
-        link.removeprefix("https://github.com/8Nero/viz/blob/main/examples/") for link in links
-    }
-    assert listed | {"recordings/download.py"} == {
-        path.relative_to(ROOT / "examples").as_posix()
-        for path in (ROOT / "examples").rglob("*.py")
-    }
+@pytest.mark.parametrize("page, folder", [("basics", "basics"), ("use-cases", "recordings")])
+def test_every_example_is_in_the_docs(page, folder):
+    text = (ROOT / "docs" / f"{page}.md").read_text()
+    listed = re.findall(rf"\[(\w+\.py)\]\(\S+/examples/{folder}/\1\)", text)
+    scripts = {path.name for path in (ROOT / "examples" / folder).glob("*.py")}
+    assert sorted(listed) == sorted(scripts - {"download.py"})
 
 
 def test_every_test_file_runs_once_on_github():

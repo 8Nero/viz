@@ -9,7 +9,10 @@ repo_name: 8Nero/viz
 nav:
   - Home: index.md
   - Get started: start.md
-  - Examples: examples.md
+  - Examples:
+      - Overview: examples.md
+      - Basics: basics.md
+      - Use cases: use-cases.md
   - Guide:
       - Overview: viewer.md
       - Open a session: session.md

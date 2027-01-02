@@ -36,6 +36,35 @@ class FakeReader:
         self.closed = True
 
 
+def record_widgets(monkeypatch):
+    """Fill a dictionary with the place of each widget, as the fixture `widgets` tells."""
+    widgets = {}
+
+    def measure(method):
+        def wrapped(label, *args):
+            result = method(label, *args)
+            # ImGui stops showing a widget label at ##. Keep the ID for bare icons.
+            visible = label.partition("##")[0].replace("\u200b", "")
+            _, _, role = label.partition("###")
+            place = imgui.get_item_rect_min(), imgui.get_item_rect_max()
+            widgets[visible or label] = place
+            if role:
+                widgets[role] = place
+            return result
+
+        return wrapped
+
+    for name in (
+        "button",
+        "invisible_button",
+        "menu_item",
+        "input_double",
+        "input_text_with_hint",
+    ):
+        monkeypatch.setattr(imgui, name, measure(getattr(imgui, name)))
+    return widgets
+
+
 def band(layer, i=None):
     """The color of a band as it is painted, from 0 to 255."""
     return np.rint(255 * layer.key(i)[0, :3])
