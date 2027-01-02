@@ -85,5 +85,5 @@ Put the address in a frame, and send messages to it once it is ready.
     page = viz.Page(on_message=asked)
     ```
 
-- **From viz** come the same changes as to `on_change`. `ready: true` comes with all of them when the page opens and after each `page.show`, and `ready: false` when Python has stopped. A message that failed brings an `error`. Send your own with `page.tell({"found": 12})`.
+- **From viz** come the same changes as to `on_change`. A click on a unit tells `selection: ["units", 14]`, the view and the original ID, and letting go tells `selection: null`. `ready: true` comes with all of them when the page opens and after each `page.show`, and `ready: false` when Python has stopped. A message that failed brings an `error`. Send your own with `page.tell({"found": 12})`.
 - **Other websites** cannot show the page or ask it for anything. Pages on the same computer can. Name any other one in `parents`, such as `viz.Page(parents="https://lab.example")`.
