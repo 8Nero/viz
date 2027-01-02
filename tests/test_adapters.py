@@ -243,6 +243,11 @@ def logged_values(rows, columns):
             reads.append(key)
             return super().__getitem__(key)
 
+        def take(self, columns, axis):
+            """Log the columns that are taken from a view together with its rows."""
+            reads[-1] = reads[-1], list(columns)
+            return super().take(columns, axis)
+
     return np.arange(rows * columns).reshape(rows, columns).view(LoggedArray), reads
 
 
@@ -738,6 +743,28 @@ def test_compiled_bins_hold_the_same_sums(monkeypatch, dtype, columns, statistic
     np.testing.assert_array_equal(actual.counts, expected.counts)
 
 
+@pytest.mark.parametrize("dtype", ["<i2", ">i2", "u1", "i8", "f4", "f8"])
+@pytest.mark.parametrize("columns", [None, (0, 2)])
+def test_compiled_traces_keep_the_same_samples(monkeypatch, dtype, columns):
+    t = 1e6 + np.arange(60_000) / 30_000
+    values = np.random.default_rng(2).normal(100, 30, (len(t), 4)).astype(dtype)
+    if dtype == "i8":
+        values += 1 << 60  # neighbors here are the same number as floats
+    if values.dtype.kind == "f":
+        values[::7, 1], values[::11, 2] = np.nan, -np.inf
+        values[20_000:21_000, 0] = np.nan
+    support = nap.IntervalSet([1e6, 1e6 + 1.2], [1e6 + 0.9, 1e6 + 2])
+    frame = nap.TsdFrame(t=t, d=values, time_support=support)
+    window = Window(1e6 + 1.00013, 1.7, 223)
+    monkeypatch.setattr(reductions, "COMPILED_VALUES", 1)
+    actual = read_trace(frame, window, columns)
+    monkeypatch.setattr(reductions, "COMPILED_VALUES", np.inf)
+    expected = read_trace(frame, window, columns)
+    assert actual.reduced
+    np.testing.assert_array_equal(actual.extremes.rows, expected.extremes.rows)
+    np.testing.assert_array_equal(actual.xy, expected.xy)
+
+
 def test_heatmap_pixel_ties_keep_regular_samples():
     t = 1e6 + np.arange(1001) / 1000
     frame = nap.TsdFrame(t=t, d=np.arange(len(t))[:, None])
@@ -746,11 +773,16 @@ def test_heatmap_pixel_ties_keep_regular_samples():
 
 
 def _pans(frame, statistic, windows, indices=None, turn=None):
-    """Read each window with the image before it, and compare it with a full read."""
+    """Read each window with the result before it, and compare it with a full read."""
     reader = FrameReader(frame, indices, statistic, turn)
     last = None
     for window in windows:
         want = reader.read(window)
+        if statistic is None:
+            last = reader.read(window, last)
+            for name in ("xy", "times", "extent", "course"):
+                np.testing.assert_array_equal(getattr(last, name), getattr(want, name), name)
+            continue
         kept = None if last is None else (last.values.copy(), last.counts)
         data = reader.read(window, last)
         for name in ("values", "counts", "cuts", "valid", "bounds", "pixels", "times"):
@@ -761,9 +793,12 @@ def _pans(frame, statistic, windows, indices=None, turn=None):
         last = data
 
 
-@pytest.mark.parametrize("statistic, turn", [("mean", None), ("rms", None), ("mean", 360)])
+@pytest.mark.parametrize(
+    "statistic, turn",
+    [("mean", None), ("rms", None), ("mean", 360), (None, None), (None, 360)],
+)
 @pytest.mark.parametrize("indices", [None, (0, 2)])
-def test_a_pan_gives_the_same_image_as_a_full_read(statistic, turn, indices):
+def test_a_pan_gives_the_same_as_a_full_read(statistic, turn, indices):
     rng = np.random.default_rng(0)
     t = np.sort(rng.uniform(0, 60, 60_000).round(3))  # many samples share a timestamp
     d = rng.normal(0, 100, (len(t), 3))
@@ -775,6 +810,22 @@ def test_a_pan_gives_the_same_image_as_a_full_read(statistic, turn, indices):
     windows = [Window(center, 10, 100) for center in 15 + np.cumsum(steps)]
     zooms = [Window(15, 10, 100), Window(15, 9, 100), Window(15, 9, 90), Window(15, 0.01, 90)]
     _pans(frame, statistic, [*windows, *zooms, *zooms[::-1]], indices, turn)
+
+
+def test_a_pan_of_traces_searches_only_new_pixels(monkeypatch):
+    t = np.arange(20_000) / 1000
+    frame = nap.TsdFrame(t=t, d=np.random.default_rng(0).normal(size=(len(t), 2)))
+    last = read_trace(frame, Window(5, 8, 100))
+    searched, search = [], reductions._extremes
+    monkeypatch.setattr(
+        reductions,
+        "_extremes",
+        lambda values, starts, *rest: (
+            searched.append(len(starts)) or search(values, starts, *rest)
+        ),
+    )
+    read_trace(frame, Window(5.4, 8, 100), previous=last)
+    assert 5 <= searched[0] <= 7  # five pixels came into view, and the edges cut two
 
 
 def test_a_pan_reads_only_new_samples_and_no_chunk_twice(tmp_path, monkeypatch):
