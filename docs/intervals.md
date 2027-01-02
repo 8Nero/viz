@@ -53,7 +53,7 @@ Meanwhile a strip above the bar has the labels with their numbers, and a button 
 - **Begin again** from other intervals of the session, such as the result of a detector, or from a [threshold](views.md#thresholds), with **Replace with** in the inspector. This replaces all that are there. It is one edit, so Cmd Z brings them back.
 - **Delete** takes out the selected interval.
 - **Undo** with Cmd Z, up to 100 edits in a row.
-- **Save** with Cmd S. This writes an `.npz` file for `pynapple.load_file`, first a new one in the current folder and then the same one again. It never touches the file that the data came from. One call of `viewer.save("Behavior", path)` chooses another file for the key. A window with unsaved edits asks before it closes. `viewer.close()` does not.
+- **Save** with Cmd S. This writes an `.npz` file for `pynapple.load_file`, first a new one in the current folder and then the same one again. It never touches the file that the data came from, and if it fails the last saved file stays as it was. One call of `viewer.save("Behavior", path)` chooses another file for the key. A window with unsaved edits asks before it closes. `viewer.close()` does not.
 
 To choose the labels and their numbers, also those that no interval has yet, give them in order. This works without any intervals to begin with, such as `nap.IntervalSet([], [])`. The [sleep scoring example](examples.md#sleep-scoring) corrects states this way.
 

@@ -292,6 +292,34 @@ def test_labels_of_numbers_stay_numbers():
         assert v.data("stages")["label"][0] == 2
 
 
+@pytest.mark.parametrize(
+    "labels, new, kept",
+    [
+        ([1, 2, 3], 2.5, True),
+        (np.array([1, 2, 3], "int8"), 300, True),
+        ([1, 2, 3], "wake", False),
+        ([True, False, True], "wake", False),
+        ([True, False, True], 2, False),
+    ],
+)
+def test_a_new_label_is_kept_as_given_or_refused(labels, new, kept):
+    given = nap.IntervalSet([0, 2, 4], [1, 3, 5], metadata={"label": labels})
+    calls = (
+        lambda v: v.label_interval("s", 2, new),
+        lambda v: v.add_interval("s", 5.2, 5.6, new),
+        lambda v: v.paint_interval("s", 5.2, 5.6, new),
+    )
+    for call in calls:
+        with open_viewer({"s": given, "x": nap.Ts([0, 6])}) as v:
+            if kept:
+                call(v)
+                assert v.data("s")["label"].tolist()[-1] == new
+            else:
+                with pytest.raises(ValueError, match="cannot be one"):
+                    call(v)
+                assert v.data("s") is given
+
+
 @pytest.mark.parametrize("change", [{"start": 4}, {"stop": 3.5}, {"start": float("nan")}])
 def test_a_wrong_move_changes_nothing(viewer, change):
     before = viewer.data("stages")
@@ -319,6 +347,29 @@ def test_the_result_can_be_saved_and_loaded(viewer, tmp_path, monkeypatch):
     viewer.remove_interval("stages", 0)
     strike(viewer, "s", modifiers=COMMAND)
     assert len(nap.load_file(str(tmp_path / "mine.npz"))) == viewer.views["stages"].count
+
+
+def test_dots_in_a_name_tell_files_apart(viewer, tmp_path):
+    names = [viewer.save("stages", tmp_path / name).name for name in ("a.01", "a.02", "a.npz")]
+    assert names == ["a.01.npz", "a.02.npz", "a.npz"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == names
+
+
+def test_a_failed_save_leaves_the_file_from_before(viewer, tmp_path, monkeypatch):
+    path = viewer.save("stages", tmp_path / "a")
+    before = path.read_bytes()
+    viewer.remove_interval("stages", 0)
+
+    def fail(_, name):
+        with open(name, "wb") as file:
+            file.write(b"half")
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(nap.IntervalSet, "save", fail)
+    with pytest.raises(OSError, match="No space"):
+        viewer.save("stages")
+    assert [*tmp_path.iterdir()] == [path] and path.read_bytes() == before
+    assert viewer.unsaved == ["stages"]
 
 
 def test_an_edit_is_told_once(viewer):

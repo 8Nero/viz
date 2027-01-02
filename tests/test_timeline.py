@@ -31,6 +31,8 @@ from tests._offscreen import (
 )
 from viz.data.timestamps import Timestamps
 from viz.interface.timeline import Spot
+from viz.style import widgets as widgets_module
+from viz.style.widgets import fit
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -424,7 +426,8 @@ def test_a_click_in_a_row_goes_to_what_is_next_to_it_and_selects_it(session):
     press(v, on_session(v, "speed", 50))  # a row that cannot tell what is selected
     assert v.focused is v.views["units"]
     press(v, on_session(v, "laps", 80))
-    assert v._picked_interval == (70, 90) and v.time == pytest.approx(80, abs=0.1)
+    pixel = v.controls.timeline.length / v.controls.timeline.width
+    assert v._picked_interval == (70, 90) and v.time == pytest.approx(80, abs=pixel)
     x, y = on_session(v, "speed", 10)
     drag(v, y, x, x + 30, on_session(v, "speed", 33)[0])
     assert v.time == v.center == pytest.approx(33, abs=0.1)
@@ -818,3 +821,18 @@ def test_a_click_on_another_row_lets_go_unless_it_selects_something(session):
     v._select(units, 1)
     press(v, on_session(v, "units", 30))
     assert (v.selected, units.picked) == (units, 1)
+
+
+def test_the_bar_has_room_for_the_length_of_the_window(monkeypatch):
+    cuts = []
+
+    def cut(text, room):
+        cuts.append((text, fit(text, room)))
+        return cuts[-1][1]
+
+    monkeypatch.setattr(widgets_module, "fit", cut)
+    with open_viewer({"epochs": nap.IntervalSet(0, 20_000)}, center=5_000, span=460) as v:
+        for span, text in ((460, "7.67 min"), (5_328, "88.8 min"), (0.0888, "88.8 ms")):
+            v.seek(5_000, span)
+            draw(v)
+            assert (text, text) in cuts
