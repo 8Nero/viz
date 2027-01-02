@@ -1,24 +1,11 @@
 # Python and embedding
 
-## Python API
+All that the mouse can do has a call, and an app of your own can move the plots and hear what happens in them.
 
-This script starts playback at the first trial and loops it at half speed. Here `trials` is the `IntervalSet` that the session shows.
-
-```python
-viewer = viz.show(session, center=19, span=14)
-viewer.loop = trials.start[0], trials.end[0]
-viewer.seek(trials.start[0])
-viewer.play(speed=0.5)
-```
-
-The [API reference](reference/viewer.md) lists every call by topic. It is built from the docstrings, so it always matches the code.
-
-## Embed a figure
-
-A figure can be a small part of an app of your own, which brings the buttons and sliders itself.
+![Plots without controls that play, pause, move and zoom by code](images/embed.webp)
 
 ```python
-viewer = viz.show(session, controls=False)
+viewer = viz.show(session, controls=False)  # only the plots
 
 
 def changed(change):
@@ -31,6 +18,23 @@ def changed(change):
 
 viewer.on_change(changed)
 ```
+
+[embed.py](basics.md#in-your-own-app) takes the part of such an app.
+
+## Move the viewer
+
+This starts playback at the first trial and loops it at half speed. Here `trials` is the `IntervalSet` that the session shows.
+
+```python
+viewer = viz.show(session, center=19, span=14)
+viewer.loop = trials.start[0], trials.end[0]
+viewer.seek(trials.start[0])
+viewer.play(speed=0.5)
+```
+
+Do it by hand first, then [copy the look as Python](controls.md#copy-as-python). The [API reference](reference/viewer.md) lists every call by topic. It is built from the docstrings, so it always matches the code.
+
+## Embed a figure
 
 - **Without controls** the plots take the whole figure. The bar, the rulers, the inspector, the menus, the corner tools and all keys are gone, and so are drags of names and borders. Pointing, clicks, double-clicks, Shift + drag, scrolling and drags of the plots work as [always](controls.md#pointer), except for Alt + scroll.
 - **Your controls** call the viewer, such as `viewer.play()`, `viewer.seek(t)` or `viewer.span = 2`. The time of the cursor has no ruler to stand on, so show it yourself if it matters.

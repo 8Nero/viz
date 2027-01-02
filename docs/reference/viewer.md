@@ -65,7 +65,7 @@ The guide shows how to [arrange the views](../layout.md).
 
 ## Kinds of views
 
-The guide shows each [kind](../views.md).
+The guide has a page for [each kind](../viewer.md).
 
 ::: viz.Viewer.set_traces
 
@@ -79,7 +79,7 @@ The guide shows each [kind](../views.md).
 
 ## Rows and scale
 
-The guide tells more about [scale and row order](../views.md#scale-and-row-order).
+The guide tells more about [scale and row order](../traces.md#range).
 
 ::: viz.Viewer.set_columns
 
@@ -101,7 +101,7 @@ The guide tells more about [scale and row order](../views.md#scale-and-row-order
 
 ## Colors and marks
 
-The guide tells more about [colors](../views.md#colors) and [sizes](../views.md#sizes-and-shapes).
+The guide tells more about [colors](../colors.md) and [sizes](../colors.md#sizes-and-shapes).
 
 ::: viz.Viewer.set_color
 
@@ -125,7 +125,7 @@ The guide shows [layers](../layout.md#layers) in a picture.
 
 ## Intervals
 
-The guide tells more about [labels and lengths](../intervals.md#interval-labels-and-lengths).
+The guide tells more about [labels and lengths](../intervals.md).
 
 ::: viz.Viewer.group_intervals
 
@@ -139,7 +139,7 @@ The guide tells more about [labels and lengths](../intervals.md#interval-labels-
 
 ### Edit
 
-The guide shows how to [edit intervals](../intervals.md#edit-intervals) by hand.
+The guide shows how to [edit intervals](../editing.md) by hand.
 
 ::: viz.Viewer.editing
 

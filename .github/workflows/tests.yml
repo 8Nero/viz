@@ -51,8 +51,8 @@ jobs:
           - part: 2
             tests: >-
               tests/test_blueprint.py tests/test_color.py tests/test_examples.py
-              tests/test_facts.py tests/test_heatmap.py tests/test_probes.py
-              tests/test_timeline.py
+              tests/test_facts.py tests/test_guide.py tests/test_heatmap.py
+              tests/test_probes.py tests/test_timeline.py
           - part: 3
             tests: >-
               tests/test_editing.py tests/test_guides.py tests/test_inputs.py tests/test_intervals.py

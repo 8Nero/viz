@@ -47,6 +47,6 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-In a notebook, end the cell with `viewer` and leave out `viz.run()`. An NWB file opens with `viz.show(nap.load_file(path))`, and a NeuroBlueprint project with the [`viz` command](session.md#load-a-neuroblueprint-session).
+In a notebook, end the cell with `viewer` and leave out `viz.run()`. An NWB file opens with `viz.show(nap.load_file(path))`, and a NeuroBlueprint project with the [`viz` command](project.md).
 
 Next, see what else you can [show](session.md) and the [controls](controls.md).

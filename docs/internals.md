@@ -84,7 +84,7 @@ Placements with the same source and view settings share one result and keep sepa
 
 ## A path in 3D
 
-[state_space_3d.py](https://github.com/8Nero/viz/blob/main/src/viz/views/state_space_3d.py) gives the samples of a [path in 3D](views.md#a-path-in-3d) to the graphics as they are. A turn, a zoom and a move change only transforms and planes, and upload no sample again.
+[state_space_3d.py](https://github.com/8Nero/viz/blob/main/src/viz/views/state_space_3d.py) gives the samples of a [path in 3D](paths.md#a-path-in-3d) to the graphics as they are. A turn, a zoom and a move change only transforms and planes, and upload no sample again.
 
 - **Box.** The whole is what the last fit saw and what came since. Zoom and move choose a part of it, and a side that no zoom has cut grows with the whole. A transform brings this part to the walls, and six clipping planes cut what lies outside. They stand outside of the box by half the width of the line or the dots, which else would lose a half along a wall. The camera only turns, without perspective, and always sees the whole box.
 - **Outside.** The vertices of the path are drawn once more as a thin line, with the planes turned around. Without it, a cut would look like a gap in the data.

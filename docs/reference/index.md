@@ -8,7 +8,7 @@
 
 ## NeuroBlueprint projects
 
-The guide shows the [folders and files](../session.md#load-a-neuroblueprint-session) that these read.
+The guide shows the [folders and files](../project.md) that these read.
 
 ::: viz.load_session
 

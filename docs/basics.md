@@ -35,7 +35,7 @@ The scripts below are short. Each opens its window and then takes one step after
 
 **Try:** Click the name **lfp** for the same settings in the inspector, and press **Shift G** to keep the values in sight.
 
-**In the guide:** [Traces and ranges](views.md)
+**In the guide:** [Traces and rasters](traces.md)
 
 ### Units
 
@@ -45,17 +45,17 @@ The scripts below are short. Each opens its window and then takes one step after
 
 **Try:** Click a unit, then press the arrows beside the play button to go from spike to spike.
 
-**In the guide:** [Colors](views.md#colors)
+**In the guide:** [Colors and sizes](colors.md)
 
 ### Looks of a frame
 
 ![One frame as areas, an image, traces and a path, and a noisy signal as an image of its mean and of its RMS](images/looks.webp)
 
-[looks.py](https://github.com/8Nero/viz/blob/main/examples/basics/looks.py): draw the same columns as areas, an image, traces or a path. viz starts with the look that [suits the columns](views.md#the-looks-of-a-tsdframe).
+[looks.py](https://github.com/8Nero/viz/blob/main/examples/basics/looks.py): draw the same columns as areas, an image, traces or a path. viz starts with the look that [suits the columns](images.md#the-looks-of-a-tsdframe).
 
 **Try:** Point at the areas to see how likely each state is.
 
-**In the guide:** [Views and colors](views.md)
+**In the guide:** [Images and areas](images.md)
 
 ### Paths
 
@@ -65,7 +65,7 @@ The scripts below are short. Each opens its window and then takes one step after
 
 **Try:** Drag the box to turn it, scroll to zoom, and click **z** beside it to look from above.
 
-**In the guide:** [A path in 3D](views.md#a-path-in-3d)
+**In the guide:** [Paths](paths.md)
 
 ### Layout and layers
 
@@ -75,7 +75,7 @@ The scripts below are short. Each opens its window and then takes one step after
 
 **Try:** Drag the name of a view to the edge of another one, and the border between them to resize both.
 
-**In the guide:** [Layout](layout.md)
+**In the guide:** [Layout and layers](layout.md)
 
 ### Playback
 
@@ -105,7 +105,7 @@ The scripts below are short. Each opens its window and then takes one step after
 
 **Try:** Drag the dashed line. The bouts follow.
 
-**In the guide:** [Thresholds](views.md#thresholds)
+**In the guide:** [Thresholds](traces.md#thresholds)
 
 ### Editing
 
@@ -115,7 +115,7 @@ The scripts below are short. Each opens its window and then takes one step after
 
 **Try:** Click **states**, press **E**, then drag the border of a state.
 
-**In the guide:** [Edit intervals](intervals.md#edit-intervals)
+**In the guide:** [Edit intervals](editing.md)
 
 ### Probes
 
@@ -135,7 +135,7 @@ The scripts below are short. Each opens its window and then takes one step after
 
 **Try:** Click the name **camera** for the brightness and the colors of the points.
 
-**In the guide:** [Video pose overlays](intervals.md#video-pose-overlays)
+**In the guide:** [Video and pose](video.md)
 
 ### In your own app
 
@@ -145,7 +145,7 @@ The scripts below are short. Each opens its window and then takes one step after
 
 **Try:** Click a beat and read what your app would get in the terminal.
 
-**In the guide:** [Embed](embed.md)
+**In the guide:** [Python and embedding](embed.md)
 
 ### A project on disk
 
@@ -158,4 +158,4 @@ viz.show(data)
 
 **Try:** run the command that it prints, which does the same without Python.
 
-**In the guide:** [Load a NeuroBlueprint session](session.md#load-a-neuroblueprint-session)
+**In the guide:** [NeuroBlueprint projects](project.md)

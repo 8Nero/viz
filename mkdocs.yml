@@ -16,11 +16,18 @@ nav:
   - Guide:
       - Overview: viewer.md
       - Open a session: session.md
+      - NeuroBlueprint projects: project.md
       - Controls: controls.md
+      - The inspector: inspector.md
       - Layout and layers: layout.md
-      - Views and colors: views.md
+      - Traces and rasters: traces.md
+      - Images and areas: images.md
+      - Paths: paths.md
+      - Intervals: intervals.md
+      - Edit intervals: editing.md
+      - Video and pose: video.md
       - Shared probes: probes.md
-      - Intervals and video: intervals.md
+      - Colors and sizes: colors.md
       - Python and embedding: embed.md
   - API reference:
       - Open a session: reference/index.md

@@ -28,7 +28,7 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 
 ![A path around a closed ring in a box, in the colors of the heading, with a gray cloud of the whole exploration behind it and a gray shadow on the floor. Beside it the heading in the same colors, the spikes of 20 units sorted by the direction they prefer, and the sleep state.](images/example-ring.png)
 
-[ring.py](https://github.com/8Nero/viz/blob/main/examples/recordings/ring.py) follows the rates of 49 units in the same mouse, 23 of them head-direction cells by the test of the lab, along their first three principal components, which hold 67 % of the variance. As the mouse turns, the [path](views.md#a-path-in-3d) goes around one closed ring. The components know nothing of the heading. Yet once the first half of the exploration tells which heading belongs to which place on the ring, the place tells the heading in the second half, with a median error of 9°.
+[ring.py](https://github.com/8Nero/viz/blob/main/examples/recordings/ring.py) follows the rates of 49 units in the same mouse, 23 of them head-direction cells by the test of the lab, along their first three principal components, which hold 67 % of the variance. As the mouse turns, the [path](paths.md#a-path-in-3d) goes around one closed ring. The components know nothing of the heading. Yet once the first half of the exploration tells which heading belongs to which place on the ring, the place tells the heading in the second half, with a median error of 9°.
 
 **Try**
 
@@ -73,7 +73,7 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 
 ![A spectrogram, the ratio of theta to slow waves and the LFP above a row of sleep states. A stretch of REM sleep is selected, and the inspector lists the states with the numbers 1 to 5.](images/example-sleep-scoring.png)
 
-[sleep_scoring.py](https://github.com/8Nero/viz/blob/main/examples/recordings/sleep_scoring.py) opens the sleep states of the rat with the [ripples](#ripples), with the LFP from CA1 of its left hippocampus, for [correction by hand](intervals.md#edit-intervals), as after a scoring algorithm. The spectrogram shows each frequency relative to its median. Theta stands out in REM sleep and slow waves in NREM sleep.
+[sleep_scoring.py](https://github.com/8Nero/viz/blob/main/examples/recordings/sleep_scoring.py) opens the sleep states of the rat with the [ripples](#ripples), with the LFP from CA1 of its left hippocampus, for [correction by hand](editing.md), as after a scoring algorithm. The spectrogram shows each frequency relative to its median. Theta stands out in REM sleep and slow waves in NREM sleep.
 
 **Try**
 
@@ -104,7 +104,7 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 
 ![A movie of a mouse with points on its snout, ears and tail base, above the path of the snout and beside the coordinates of all points](images/example-pose-video.png)
 
-[pose_video.py](https://github.com/8Nero/viz/blob/main/examples/recordings/pose_video.py) puts the [body parts](intervals.md#video-pose-overlays) that DeepLabCut tracked on the movie, and leaves out points less likely than 0.6.
+[pose_video.py](https://github.com/8Nero/viz/blob/main/examples/recordings/pose_video.py) puts the [body parts](video.md#body-parts) that DeepLabCut tracked on the movie, and leaves out points less likely than 0.6.
 
 **Try**
 

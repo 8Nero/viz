@@ -1,6 +1,6 @@
 # Working on viz
 
-`viz` displays Pynapple data and timestamped video on one timeline in a `fastplotlib.Figure` with `fastplotlib[imgui]`. Keep this file short. Document controls in the [guide](docs/viewer.md), one page per topic, and [data flow](docs/internals.md#how-views-share-time) in the internals. The API reference is built from docstrings: a new public call needs one, and a line in [docs/reference](docs/reference/viewer.md).
+`viz` displays Pynapple data and timestamped video on one timeline in a `fastplotlib.Figure` with `fastplotlib[imgui]`. Keep this file short. Document controls in the [guide](docs/viewer.md), one page per topic that begins with a picture and the shortest code, which [a test](tests/test_guide.py) runs, and [data flow](docs/internals.md#how-views-share-time) in the internals. The API reference is built from docstrings: a new public call needs one, and a line in [docs/reference](docs/reference/viewer.md).
 
 ## Run and test
 
