@@ -25,7 +25,7 @@ uv run examples/basics/quickstart.py
 - Click the name of a plot to change how it looks, or drag the name to move the plot.
 - **D** shows the whole session. **/** finds anything and **?** lists all keys.
 
-There are more [basics](basics.md) like this one, and [use cases](use-cases.md) with published recordings of head-direction cells, grid cells, ripples, theta, a tracked mouse, a decision task and a Neuropixels probe.
+There are more [basics](basics.md) like this one, and [use cases](use-cases.md) with published recordings of head-direction cells, grid cells, ripples, theta, a tracked mouse, a decision task, a Neuropixels probe and calcium imaging.
 
 ## Open your own data
 

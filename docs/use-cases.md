@@ -226,3 +226,27 @@ The units are the 12 that follow each of the two most. Of those for licking, 10 
 - Click a unit to read its area and to find its contact on the probe.
 
 **Data.** 60 s of the session in [A decision task](#a-decision-task), 50 MB of 110 GB.
+
+## Calcium imaging
+
+*Can calcium signals tell where a mouse faces?*
+
+![Calcium signals of 65 cells as an image and of 12 as traces, in the order of the heading each prefers, above an image of how well each heading fits them, with the measured heading as a line along its red band](images/example-calcium.png)
+
+[calcium.py](https://github.com/8Nero/viz/blob/main/examples/recordings/calcium.py) learns how bright each of 65 cells is for each heading of a mouse that explores for 10 minutes. In the next 10 minutes it compares all cells at once with the pattern of each heading. The best match has a median error of 20°, against 90° by chance. Calcium is slow, so the match trails the head by about 0.3 s. Without this delay the error is 17°.
+
+<details markdown>
+<summary>calcium.py</summary>
+
+```python
+--8<-- "examples/recordings/calcium.py"
+```
+
+</details>
+
+**Try**
+
+- Look at 680 s, where the mouse turns. The cells light up one after the other from the top down, in the same order as the heading passes them.
+- Press **/**, type `1130` and press **Enter** to see it fail. Two headings fit the cells about equally well, and the better one is often wrong.
+
+**Data.** A0670-221213 of [Skromne Carrasco et al. 2024](https://doi.org/10.1101/2024.06.13.598909) from [DANDI 001676](https://doi.org/10.48324/dandi.001676/0.251205.2137), 87 MB. After the tutorial [Calcium imaging](https://pynapple.org/examples/tutorial_calcium_imaging.html).

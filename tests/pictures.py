@@ -78,6 +78,7 @@ for name, example, size in (
     ("viewer-dark", "quickstart", (1200, 800)),
     ("example-head-direction", "head_direction", (1120, 700)),
     ("example-ring", "ring", (1120, 700)),
+    ("example-calcium", "calcium", (1120, 700)),
     ("example-theta", "theta", (1120, 700)),
     ("example-decision-task", "decision_task", (1120, 700)),
     ("example-neuropixels", "neuropixels", (1120, 700)),

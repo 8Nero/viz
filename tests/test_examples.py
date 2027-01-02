@@ -84,6 +84,22 @@ def test_the_heading_is_decoded_from_spikes_that_the_curves_never_saw(example):
     assert np.ptp(asleep.columns.to_numpy()[asleep.d.argmax(axis=1)]) > np.pi
 
 
+@pytest.mark.parametrize("example", ["calcium"], indirect=True)
+def test_the_heading_is_decoded_from_calcium_that_the_curves_never_saw(example):
+    inputs = example.session()
+    cells, likeness, heading = (inputs[k].data for k in ("cells", "likeness", "heading"))
+    assert likeness.t[0] > (cells.t[0] + cells.t[-1]) / 2
+    decoded = likeness.columns.to_numpy()[likeness.d.argmax(axis=1)]
+    facing = likeness.value_from(heading).d
+
+    def error(shift):
+        away = (decoded - np.roll(facing, shift) + np.pi) % (2 * np.pi) - np.pi
+        return np.degrees(np.median(abs(away)))
+
+    assert error(0) < 25 and error(len(facing) // 2) > 70
+    assert error(1) < error(0) < error(-1)  # calcium lags the head
+
+
 @pytest.mark.parametrize("example", ["ring"], indirect=True)
 def test_the_activity_goes_around_one_ring_awake_and_in_rem_sleep(example):
     inputs = example.session()
