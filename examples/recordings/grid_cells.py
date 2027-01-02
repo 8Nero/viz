@@ -8,7 +8,7 @@ https://doi.org/10.48324/dandi.000582/0.251111.2151 (16 MB, CC BY 4.0).
 
 import numpy as np
 import pynapple as nap
-from recordings import recording
+from download import recording
 
 import viz
 

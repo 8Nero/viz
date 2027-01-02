@@ -84,7 +84,7 @@ Placements with the same source and view settings share one result and keep sepa
 
 ## A path in 3D
 
-[state_space_3d.py](https://github.com/8Nero/viz/blob/main/src/viz/views/state_space_3d.py) gives the samples of a [path in 3D](views.md#a-path-in-3d) to the graphics as they are. A turn, a zoom and a move change only transforms and planes, and upload no sample again.
+[state_space_3d.py](https://github.com/8Nero/viz/blob/main/src/viz/views/state_space_3d.py) gives the samples of a [path in 3D](paths.md#a-path-in-3d) to the graphics as they are. A turn, a zoom and a move change only transforms and planes, and upload no sample again.
 
 - **Box.** The whole is what the last fit saw and what came since. Zoom and move choose a part of it, and a side that no zoom has cut grows with the whole. A transform brings this part to the walls, and six clipping planes cut what lies outside. They stand outside of the box by half the width of the line or the dots, which else would lose a half along a wall. The camera only turns, without perspective, and always sees the whole box.
 - **Outside.** The vertices of the path are drawn once more as a thin line, with the planes turned around. Without it, a cut would look like a gap in the data.
@@ -115,7 +115,7 @@ Run `uv run --locked pytest -q -rs` for the full suite and skip reasons. To run 
 | Tests | Requirements |
 |---|---|
 | `tests/test_adapters.py tests/test_areas.py tests/test_clock.py tests/test_colormaps.py tests/test_docs.py tests/test_fields.py tests/test_layout.py tests/test_loader.py tests/test_ranges.py tests/test_row_order.py tests/test_scales.py tests/test_structure.py tests/test_timestamps.py tests/test_video.py` | CPU only. These check window reads, reductions, scales, the clock, the loader, the order of rows, the layout, color maps, metadata, timestamps, decoding, the docs and the folders. |
-| `tests/test_examples.py` | Offscreen WGPU adapter. An [example](examples.md) with a recording skips until you have run it once. |
+| `tests/test_examples.py` | Offscreen WGPU adapter. A [use case](use-cases.md) with a recording skips until you have run it once. |
 | `tests/test_gallery.py` | Offscreen WGPU adapter and [local recordings](https://github.com/8Nero/viz/blob/main/tests/data/README.md). Missing sessions skip individually. |
 | All other tests | Offscreen WGPU adapter and synthetic inputs. |
 
@@ -125,9 +125,18 @@ After a change to the reads, compare `uv run --locked tests/benchmark_reads.py` 
 
 [tests.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/tests.yml) runs the suite with this adapter on each pull request and each push to `main`: first the tests for the CPU only, then the others in four parts. It lists every test file, so add a new one there.
 
+[pictures.py](https://github.com/8Nero/viz/blob/main/tests/pictures.py) takes the pictures and animations of the docs from the examples. Take those that a change of the interface or of an example concerns again, and look at them before you commit.
+
+```sh
+uv run --locked python -m tests.pictures                 # all of them
+uv run --locked python -m tests.pictures guides session  # just these
+```
+
+The small examples in `basics` have a generator of `steps`, one `yield` after each. Their window plays them, and `pictures.py` turns them into an animation with the code below the plots, so the docs show what the script runs. The size of each is in `ANIMATIONS`. Only `gallery-ibl-layout` has to be taken by hand, because it needs 25 GB of recordings.
+
 `uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
 
-For a desktop check, run `uv run --locked examples/quickstart.py`:
+For a desktop check, run `uv run --locked examples/basics/quickstart.py`:
 
 1. Click the name **units**. Open the color maps at the right of **Color** and rest the pointer on a few.
 2. Drag a number and the border of the inspector.
@@ -137,6 +146,6 @@ For a desktop check, run `uv run --locked examples/quickstart.py`:
 6. Swipe sideways. The window moves with your fingers. Zoom, and the time under the pointer stays fixed.
 7. Hide a view with **×** and bring it back from its row in the session.
 8. Copy a selected unit with **Cmd C** and paste it into an editor.
-9. In `examples/flight.py` turn the path, zoom at a sample, turn again and click the name of an axis twice.
+9. In `examples/basics/paths.py`, after its last step, turn the path, zoom at a sample, turn again and click the name of an axis twice.
 
 With IBL data, [open the session](https://github.com/8Nero/viz/blob/main/tests/data/README.md), scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.

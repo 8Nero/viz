@@ -1,6 +1,6 @@
 # Working on viz
 
-`viz` displays Pynapple data and timestamped video on one timeline in a `fastplotlib.Figure` with `fastplotlib[imgui]`. Keep this file short. Document controls in the [guide](docs/viewer.md), one page per topic, and [data flow](docs/internals.md#how-views-share-time) in the internals. The API reference is built from docstrings: a new public call needs one, and a line in [docs/reference](docs/reference/viewer.md).
+`viz` displays Pynapple data and timestamped video on one timeline in a `fastplotlib.Figure` with `fastplotlib[imgui]`. Keep this file short. Document controls in the [guide](docs/viewer.md), one page per topic that begins with a picture and the shortest code, which [a test](tests/test_guide.py) runs, and [data flow](docs/internals.md#how-views-share-time) in the internals. The API reference is built from docstrings: a new public call needs one, and a line in [docs/reference](docs/reference/viewer.md).
 
 ## Run and test
 
@@ -9,10 +9,10 @@ From the repository root, use Python 3.12+ and uv.
 ```sh
 uv sync --locked
 uv run --locked pytest -q -rs
-uv run --locked examples/quickstart.py
+uv run --locked examples/basics/quickstart.py
 ```
 
-Use synthetic data for regression tests. An [example](examples/README.md) makes its own data or gets a small published recording through [recordings.py](examples/recordings.py). Its docstring credits the data and the tutorial it follows, and [the docs](docs/examples.md) show a picture and something to try. Tests never download. They skip each missing recording. Those of the [gallery](tests/data/README.md) have loaders in [tests/data/gallery.py](tests/data/gallery.py).
+Use synthetic data for regression tests. An [example](examples/README.md) in `basics` shows one topic with data of its own, in `steps` that its window plays and the docs show as an animation. Together they use every public call and option. One in `recordings` answers a question with a small published recording from [download.py](examples/recordings/download.py). Its docstring credits the data and the tutorial it follows, and [the docs](docs/examples.md) show a picture, taken by [pictures.py](tests/pictures.py), and something to try. Tests never download. They skip each missing recording. Those of the [gallery](tests/data/README.md) have loaders in [tests/data/gallery.py](tests/data/gallery.py).
 
 For GUI tests, use the [offscreen fixture](tests/conftest.py) and [`draw(viewer)`](tests/_offscreen.py) to wait for the requested window. In standalone checks, set `RENDERCANVAS_FORCE_OFFSCREEN=1` before importing fastplotlib. See [testing](docs/internals.md#testing) for image captures, CPU-only runs and desktop checks.
 

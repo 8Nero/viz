@@ -1,0 +1,79 @@
+{
+  "Mouse32-140822.nwb": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/e8b/df6/e8bdf61a-1f91-4f99-a135-9928c3a84e6a",
+    "bytes": 26001037,
+    "sha256": "f6084efee5045f44544dc2c2801798d2d62d3cdd704647af55ef662bca688d92"
+  },
+  "10884-03080402.nwb": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/568/70d/56870d3a-f2a7-4632-8598-010481c07c24",
+    "bytes": 15911588,
+    "sha256": "89e1a1030565030d69bc061058403da8161ccaf103f20bdfeca56c37f4881501"
+  },
+  "Achilles-10252013": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/170/bca/170bca2e-c8ef-4a96-bb54-38a6e5dc6d8f",
+    "sha256": "cee5464c24f9b0896c73b223631a1590a3a6c80e646a8130cbf125c7fe0fea39"
+  },
+  "m3v1mp4.mp4": {
+    "url": "https://media.githubusercontent.com/media/pynapple-org/pynaviz/9dd5ef49584a101fa854833c856a8fcc1a9006f9/docs/examples/m3v1mp4.mp4",
+    "bytes": 2216380,
+    "sha256": "e2394b4221821cdb7206910a6efcec9db338cb497d1f880bd5a0ef2fd087ce59"
+  },
+  "m3v1mp4DLC_Resnet50_openfieldOct30shuffle1_snapshot_best-70.h5": {
+    "url": "https://media.githubusercontent.com/media/pynapple-org/pynaviz/9dd5ef49584a101fa854833c856a8fcc1a9006f9/docs/examples/m3v1mp4DLC_Resnet50_openfieldOct30shuffle1_snapshot_best-70.h5",
+    "bytes": 151341,
+    "sha256": "ac8afde8540446aadd22ad4dc2a51f4d51cf3e462c200a6de352619e6c1a82b1"
+  },
+  "MFD_09-20231019": {
+    "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/",
+    "sha256": "c91631e843cbd9f0367c748ff60406bee6275252f0e862f767d78450ec1cc2b7",
+    "files": {
+      "trials": "alf/%232025-03-03%23/_ibl_trials.table.91928c8f-8278-47d9-bc69-a4805d3924ec.pqt",
+      "wheel": "alf/_ibl_wheel.position.6809a018-963f-4364-b287-9dc2c8146a76.npy",
+      "wheel_times": "alf/_ibl_wheel.timestamps.db016910-8870-4bc9-ae47-7282da59aa24.npy",
+      "licks": "alf/%232025-06-20%23/licks.times.af1577d7-a455-49d1-9a00-5be6ac400c12.npy",
+      "spike_times": "alf/probe00/pykilosort/%232026-12-14%23/spikes.times.905a7f17-bf48-4b50-a4b7-b0dbce680fd9.npy",
+      "spike_units": "alf/probe00/pykilosort/%232024-05-06%23/spikes.clusters.1f3e55ad-8126-4771-a031-fb1cb4d0947b.npy",
+      "units": "alf/probe00/pykilosort/%232024-05-06%23/clusters.metrics.0d3a7129-3742-4d5d-9711-5dd5276c6f38.pqt",
+      "unit_contacts": "alf/probe00/pykilosort/%232024-05-06%23/clusters.channels.1cfa180b-112e-434b-a369-52f207450f12.npy",
+      "contact_regions": "alf/probe00/pykilosort/%232024-05-06%23/channels.brainLocationIds_ccf_2017.0424e1f0-5b06-4be6-b27c-f81be603a9f4.npy",
+      "contact_positions": "alf/probe00/pykilosort/%232024-05-06%23/channels.localCoordinates.d91a359a-624d-4861-9e47-3a3bc36e09d6.npy",
+      "movie": "raw_video_data/_iblrig_leftCamera.raw.d65e45d9-3535-4dfb-b331-ca7fa459ea14.mp4",
+      "frame_times": "alf/_ibl_leftCamera.times.6b67e957-b654-494a-ab21-15f5f2c83ede.npy",
+      "paws": "alf/%232025-05-31%23/_ibl_leftCamera.lightningPose.93d05732-3d27-4388-863e-3fd1abd6edd7.pqt"
+    }
+  },
+  "MFD_09-20231019-probe00": {
+    "url": "https://ibl-brain-wide-map-public.s3.amazonaws.com/data/churchlandlab_ucla/Subjects/MFD_09/2023-10-19/001/",
+    "sha256": "23b23c48ff6eb7e842b11a14b3f6c82118ac0bde45726d6badde27100fcc5bcf",
+    "files": {
+      "spike_times": "alf/probe00/pykilosort/%232026-12-14%23/spikes.times.905a7f17-bf48-4b50-a4b7-b0dbce680fd9.npy",
+      "spike_units": "alf/probe00/pykilosort/%232024-05-06%23/spikes.clusters.1f3e55ad-8126-4771-a031-fb1cb4d0947b.npy",
+      "units": "alf/probe00/pykilosort/%232024-05-06%23/clusters.metrics.0d3a7129-3742-4d5d-9711-5dd5276c6f38.pqt",
+      "unit_contacts": "alf/probe00/pykilosort/%232024-05-06%23/clusters.channels.1cfa180b-112e-434b-a369-52f207450f12.npy",
+      "contact_regions": "alf/probe00/pykilosort/%232024-05-06%23/channels.brainLocationIds_ccf_2017.0424e1f0-5b06-4be6-b27c-f81be603a9f4.npy",
+      "contact_positions": "alf/probe00/pykilosort/%232024-05-06%23/channels.localCoordinates.d91a359a-624d-4861-9e47-3a3bc36e09d6.npy",
+      "lfp": "raw_ephys_data/probe00/_spikeglx_ephysData_g0_t0.imec0.lf.5fd49960-20e1-44e8-b228-9ad60300d6f5.cbin",
+      "lfp_chunks": "raw_ephys_data/probe00/_spikeglx_ephysData_g0_t0.imec0.lf.cea4c960-3818-4c57-ad02-4bd4dfbc95d2.ch",
+      "clock": "raw_ephys_data/probe00/%232026-12-14%23/_spikeglx_ephysData_g0_t0.imec0.timestamps.43c7cf73-b037-4d1b-a700-98a6220d93f3.npy"
+    }
+  },
+  "Fly25-20210216": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/a6f/09b/a6f09b8e-9cd0-40ad-9d59-e29bfda7be31",
+    "sha256": "163fd61659102170bdc82314426bd5cfc00aa402363f1cad7cee61893a0c2626"
+  },
+  "Rat1-20260216": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/",
+    "sha256": "e014533b28f0b6a9b874e71c429f69b81eb5c64ce93f679bc37cbe99b2a6abdf",
+    "files": {
+      "session": "590/2da/5902daf2-e187-44a0-b1a8-1e8838777494",
+      "camera 1": "b14/9f5/b149f5eb-b1ef-4eb3-a04f-4a06fc94d065",
+      "camera 3": "750/a29/750a2925-8dac-4e79-a283-a351321839ad",
+      "camera 5": "163/72e/16372ee1-abcf-4539-902c-1f76696818c0"
+    }
+  },
+  "Jenkins-small.nwb": {
+    "url": "https://dandiarchive.s3.amazonaws.com/blobs/7f4/e60/7f4e60f3-2184-4e68-ace1-504a2e564939",
+    "bytes": 29207528,
+    "sha256": "dcaf3a524e2b2f65f163ee3b07789b8474bdfc6ca66098bc542ab93dff489884"
+  }
+}

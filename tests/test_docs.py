@@ -1,7 +1,9 @@
 """The docs list each public name and every example, and the workflow every test file."""
 
+import ast
 import inspect
 import re
+from dataclasses import fields, is_dataclass
 from pathlib import Path
 
 import pytest
@@ -34,12 +36,33 @@ def test_links_to_the_repository_lead_to_files(page):
     assert not [path for path in links if not (ROOT / path).exists()]
 
 
-@pytest.mark.parametrize("page", ["docs/examples.md", "examples/README.md"])
-def test_every_example_is_listed(page):
-    listed = set(re.findall(r"\[(\w+\.py)\]\(", (ROOT / page).read_text()))
-    assert listed | {"recordings.py"} == {
-        path.name for path in (ROOT / "examples").glob("*.py")
+@pytest.mark.parametrize("page, folder", [("basics", "basics"), ("use-cases", "recordings")])
+def test_every_example_is_in_the_docs(page, folder):
+    text = (ROOT / "docs" / f"{page}.md").read_text()
+    listed = re.findall(rf"\[(\w+\.py)\]\(\S+/examples/{folder}/\1\)", text)
+    scripts = {path.name for path in (ROOT / "examples" / folder).glob("*.py")}
+    included = re.findall(rf'^--8<-- "examples/{folder}/(\w+\.py)"$', text, flags=re.MULTILINE)
+    scripts -= {"download.py", "tour.py"}  # what the others import
+    assert sorted({*listed} - {"tour.py"}) == sorted(included) == sorted(scripts)
+
+
+def test_the_basic_examples_use_every_public_call_and_option():
+    used = set()
+    for path in (ROOT / "examples/basics").glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            used |= {getattr(node, name, None) for name in ("attr", "arg")}
+            used |= {node.value} if isinstance(getattr(node, "value", None), str) else set()
+    calls = {name for name in dir(viz.Viewer) if not name.startswith("_")}
+    inputs = {name for name, value in vars(viz).items() if is_dataclass(value)}
+    options = {
+        field.name for name in inputs for field in fields(getattr(viz, name)) if field.init
     }
+    # What only reads the state, ends the viewer, or says the same in another way.
+    left = {"edits", "error", "focused", "frame_indices", "maximized", "selected_contacts"}
+    left |= {"unsaved", "close", "quit", "reload"}
+    positional = {"data", "x", "y", "z", "path"}
+    positional |= {"name", "contact_ids", "positions", "shank_ids", "shanks"}
+    assert calls | inputs | options <= used | left | positional
 
 
 def test_every_test_file_runs_once_on_github():

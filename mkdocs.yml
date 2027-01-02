@@ -9,16 +9,28 @@ repo_name: 8Nero/viz
 nav:
   - Home: index.md
   - Get started: start.md
-  - Examples: examples.md
+  - Examples:
+      - Overview: examples.md
+      - Basics: basics.md
+      - Use cases: use-cases.md
   - Guide:
       - Overview: viewer.md
       - Open a session: session.md
+      - NeuroBlueprint projects: project.md
       - Controls: controls.md
+      - The inspector: inspector.md
       - Layout and layers: layout.md
-      - Views and colors: views.md
+      - Traces and rasters: traces.md
+      - Images and areas: images.md
+      - Paths: paths.md
+      - Intervals: intervals.md
+      - Edit intervals: editing.md
+      - Video and pose: video.md
       - Shared probes: probes.md
-      - Intervals and video: intervals.md
+      - Colors and sizes: colors.md
       - Python and embedding: embed.md
+      - Data on a server: server.md
+      - When nothing draws: help.md
   - API reference:
       - Open a session: reference/index.md
       - Inputs: reference/inputs.md
@@ -46,6 +58,10 @@ theme:
 
 markdown_extensions:
   - tables
+  - md_in_html
+  - pymdownx.snippets: # the scripts of the examples
+      base_path: [.]
+      check_paths: true
   - toc:
       permalink: true
   - pymdownx.highlight

@@ -9,7 +9,7 @@ uv add git+https://github.com/8Nero/viz        # in a uv project
 pip install git+https://github.com/8Nero/viz   # in any other environment
 ```
 
-On Linux without a GPU, install a software renderer too, such as `mesa-vulkan-drivers` on Debian and Ubuntu.
+On Linux without a GPU, install a software renderer too, such as `mesa-vulkan-drivers` on Debian and Ubuntu. If a window stays empty, see [when nothing draws](help.md).
 
 ## Try an example
 
@@ -18,14 +18,14 @@ Clone the repository and open a synthetic session.
 ```sh
 git clone https://github.com/8Nero/viz
 cd viz
-uv run examples/quickstart.py
+uv run examples/basics/quickstart.py
 ```
 
 - **Space** plays. Drag to move the window, scroll to zoom and click to move the cursor.
 - Click the name of a plot to change how it looks, or drag the name to move the plot.
 - **D** shows the whole session. **/** finds anything and **?** lists all keys.
 
-There are more [examples](examples.md), with published recordings of head-direction cells, grid cells, ripples, theta and a tracked mouse.
+There are more [basics](basics.md) like this one, and [use cases](use-cases.md) with published recordings of head-direction cells, grid cells, ripples, theta, a tracked mouse, a decision task, a Neuropixels probe, calcium imaging, a running rat and a reaching monkey.
 
 ## Open your own data
 
@@ -47,6 +47,6 @@ if __name__ == "__main__":
     viz.run()
 ```
 
-In a notebook, end the cell with `viewer` and leave out `viz.run()`. An NWB file opens with `viz.show(nap.load_file(path))`, and a NeuroBlueprint project with the [`viz` command](session.md#load-a-neuroblueprint-session).
+In a notebook, end the cell with `viewer` and leave out `viz.run()`. An NWB file opens with `viz.show(nap.load_file(path))`, and a NeuroBlueprint project with the [`viz` command](project.md). If the data is on a server, use viz there [in your browser](server.md).
 
 Next, see what else you can [show](session.md) and the [controls](controls.md).

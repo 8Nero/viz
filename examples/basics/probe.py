@@ -1,7 +1,8 @@
-"""Pick a region of a four-shank probe and compare a traveling burst across views."""
+"""Choose the contacts of a probe, and the LFP and the units follow."""
 
 import numpy as np
 import pynapple as nap
+from tour import play
 
 import viz
 
@@ -52,14 +53,26 @@ def session():
 
 
 def demo():
-    inputs = session()
-    viewer = viz.show(inputs, center=2.1, span=2.4)
-    probe = inputs["LFP"].probe
-    places = zip(probe.contact_ids, probe.positions)
-    viewer.select_contacts(probe, [i for i, (_, y) in places if 120 <= y < 600], step=8)  # µm
+    viewer = viz.show(session(), center=2.1, span=2.4)
+    viewer.select_contacts("Probe A", step=8)  # every 8th depth
     return viewer
+
+
+def steps(viewer):
+    viewer.filter_rows("Probe A", "y_um", low=120, high=600)
+    yield
+    viewer.select_contacts("Probe A", range(96), step=4)  # the first shank
+    yield
+    viewer.set_probe("Probe A", shows="units")
+    yield
+    viewer.set_color("Probe A", by="y_um")
+    yield
+    viewer.set_orientation("Probe A", "sideways")
+    viewer.set_layout(["Probe A", "LFP", "units"])
+    yield
 
 
 if __name__ == "__main__":
     viewer = demo()
+    play(steps(viewer))
     viz.run()

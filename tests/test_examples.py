@@ -1,18 +1,24 @@
 """The example scripts. One with a recording runs once the recording is in examples/data."""
 
 import hashlib
+import re
 from importlib import import_module
 from pathlib import Path
 
+import av
 import numpy as np
 import pynapple as nap
 import pytest
 
-from examples.recordings import fetch
+from examples.recordings.download import fetch
 from tests._offscreen import closing_viewer, draw, inspect, inspect_all, menu
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-SCRIPTS = sorted({path.stem for path in EXAMPLES.glob("*.py")} - {"recordings"})
+FOLDERS = EXAMPLES / "basics", EXAMPLES / "recordings"
+SCRIPTS = {path.stem: path for folder in FOLDERS for path in sorted(folder.glob("*.py"))}
+SCRIPTS.pop("download")
+SCRIPTS.pop("tour")  # plays the steps of the others
+STEPS = [name for name, path in SCRIPTS.items() if "def steps(" in path.read_text()]
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -20,18 +26,21 @@ pytestmark = pytest.mark.usefixtures("offscreen")
 @pytest.fixture
 def example(request, monkeypatch):
     """The module of an example. A test never downloads what the example needs."""
-    monkeypatch.syspath_prepend(EXAMPLES)
-    recordings = import_module("recordings")
+    for folder in FOLDERS:
+        monkeypatch.syspath_prepend(folder)
+    download = import_module("download")
 
     def refuse(*_):
-        pytest.skip(f"Run examples/{request.param}.py once to download its recording")
+        script = SCRIPTS[request.param].relative_to(EXAMPLES.parent)
+        pytest.skip(f"Run {script} once to download its recording")
 
-    monkeypatch.setattr(recordings, "_excerpt", refuse)
-    monkeypatch.setattr(recordings, "fetch", lambda path, source: path.exists() or refuse())
+    monkeypatch.setattr(download, "_excerpt", refuse)
+    monkeypatch.setattr(download, "fetch", lambda path, source: path.exists() or refuse())
     return import_module(request.param)
 
 
-@pytest.mark.parametrize("example", SCRIPTS, indirect=True)
+# "embed" has no controls, so no inspector either.
+@pytest.mark.parametrize("example", sorted(SCRIPTS.keys() - {"embed"}), indirect=True)
 def test_every_view_of_an_example_has_an_inspector(example, widgets):
     with closing_viewer(example.demo()) as viewer:
         draw(viewer)
@@ -40,6 +49,21 @@ def test_every_view_of_an_example_has_an_inspector(example, widgets):
         shown |= {name for panel in viewer.panels if panel.visible for name in panel.layers}
         assert shown == viewer.views.keys()
         inspect_all(viewer, widgets)
+
+
+@pytest.mark.parametrize("example", STEPS, indirect=True)
+def test_the_steps_of_an_example_run_to_the_end(example):
+    import fastplotlib as fpl
+
+    take = import_module("tour").take
+    with closing_viewer(example.demo()) as viewer:
+        draw(viewer)
+        steps = example.steps(viewer)
+        while code := take(steps):
+            fpl.loop._process_tasks()
+            if not viewer.playing:
+                draw(viewer)
+            assert viewer.error is None, code
 
 
 @pytest.mark.parametrize("example", ["head_direction"], indirect=True)
@@ -60,6 +84,53 @@ def test_the_heading_is_decoded_from_spikes_that_the_curves_never_saw(example):
     assert np.degrees(np.ptp(heading.restrict(shown).d)) < 15
     asleep = posterior.restrict(shown)
     assert np.ptp(asleep.columns.to_numpy()[asleep.d.argmax(axis=1)]) > np.pi
+
+
+@pytest.mark.parametrize("example", ["calcium"], indirect=True)
+def test_the_heading_of_a_fly_is_decoded_during_its_movie_and_not_learned_there(example):
+    inputs = example.session()
+    likeness, heading = inputs["likeness"].data, inputs["heading"].data
+    frames = example.fly_25()["frames"]
+    assert frames.t[0] <= likeness.t[0] and likeness.t[-1] <= frames.t[-1]
+    with av.open(inputs["microscope"].path) as movie:
+        assert movie.streams.video[0].frames == len(frames)
+    decoded = likeness.columns.to_numpy()[likeness.d.argmax(axis=1)]
+    facing = likeness.value_from(heading).d
+
+    def error(shift):
+        away = (decoded - np.roll(facing, shift) + np.pi) % (2 * np.pi) - np.pi
+        return np.degrees(np.median(abs(away)))
+
+    assert error(0) < 15 and error(len(facing) // 2) > 70
+
+
+@pytest.mark.parametrize("example", ["running"], indirect=True)
+def test_runs_hold_no_jumps_of_the_tracking_and_units_follow_them(example):
+    inputs, trunk = example.session(), example.rat_1()["trunk"]
+    runs, speed = inputs["runs"].data, inputs["speed"].data
+    steps = nap.Tsd(t=trunk.t[1:], d=np.hypot(*np.diff(trunk.d[:, :2], axis=0).T))
+    assert steps.max() > 30 and steps.restrict(runs).max() < 3  # cm in 20 ms
+    still = speed.threshold(3, "below").time_support
+
+    def following(units):
+        odd, even = (example.gain(units, runs[i::2], still) for i in (0, 1))
+        return (np.minimum(odd, even) > 2).mean()
+
+    units, length = inputs["units"].data, speed.t[-1] - speed.t[0]
+    shifted = {i: nap.Ts(np.sort((units[i].t + 600) % length)) for i in units}
+    assert following(units) > 0.9 and following(nap.TsGroup(shifted)) < 0.2
+
+
+@pytest.mark.parametrize("example", ["reaching"], indirect=True)
+def test_the_cortex_tells_a_reach_before_it_begins(example, capsys):
+    inputs = example.session()
+    assert int(re.search(r"Median error (\d+)°", capsys.readouterr().out)[1]) < 25
+    cortex, reaches = inputs["cortex"].data, inputs["reaches"].data
+    assert len(cortex.restrict(reaches)) <= len(reaches)  # no more than the first moment
+    # The hand has not left yet.
+    hand = nap.load_file(example.recording("Jenkins-small.nwb"))["hand_pos"]
+    moved = [np.ptp(hand.restrict(plan).d, axis=0).max() for plan in cortex.time_support]
+    assert np.median(moved) < 10  # mm, of more than 100
 
 
 @pytest.mark.parametrize("example", ["ring"], indirect=True)
@@ -143,6 +214,23 @@ def test_a_running_rat_has_a_theta_rhythm_that_interneurons_follow(example):
     units = inputs["units"].data
     assert set(units["cell_type"]) == {"interneuron"}
     assert np.median(units["phase_locking"]) > 0.25
+
+
+@pytest.mark.parametrize("example", ["decision_task"], indirect=True)
+def test_spikes_tell_of_turns_and_licks_in_minutes_that_were_not_learned_from(example):
+    inputs = example.session()
+    for name in "turning", "licking":
+        truth, decoded = inputs[name].data, inputs[f"{name} decoded"].data
+        later = truth.t > example.LEARN.end[0]
+        assert np.corrcoef(truth.d[later], decoded.d[later])[0, 1] > 0.75
+
+
+@pytest.mark.parametrize("example", ["neuropixels"], indirect=True)
+def test_theta_is_strong_only_where_the_atlas_has_the_hippocampus(example):
+    lfp = example.session()["LFP"].data
+    assert len(lfp.columns) == 383  # without the reference of the chip
+    strong = lfp["strength"] > lfp["strength"].max() / 2
+    assert set(lfp["region"][strong]) == {"CA1", "DG"}
 
 
 @pytest.mark.parametrize("example", ["pose_video"], indirect=True)

@@ -19,33 +19,9 @@ def widgets(monkeypatch):
 
     The role is what follows ### in the label, such as "row3" for a row of a table.
     """
-    from imgui_bundle import imgui
+    from tests._offscreen import record_widgets
 
-    widgets = {}
-
-    def measure(method):
-        def wrapped(label, *args):
-            result = method(label, *args)
-            # ImGui stops showing a widget label at ##. Keep the ID for bare icons.
-            visible = label.partition("##")[0].replace("\u200b", "")
-            _, _, role = label.partition("###")
-            place = imgui.get_item_rect_min(), imgui.get_item_rect_max()
-            widgets[visible or label] = place
-            if role:
-                widgets[role] = place
-            return result
-
-        return wrapped
-
-    for name in (
-        "button",
-        "invisible_button",
-        "menu_item",
-        "input_double",
-        "input_text_with_hint",
-    ):
-        monkeypatch.setattr(imgui, name, measure(getattr(imgui, name)))
-    return widgets
+    return record_widgets(monkeypatch)
 
 
 @pytest.fixture
