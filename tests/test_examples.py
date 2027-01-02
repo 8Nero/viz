@@ -15,6 +15,8 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 FOLDERS = EXAMPLES / "basics", EXAMPLES / "recordings"
 SCRIPTS = {path.stem: path for folder in FOLDERS for path in sorted(folder.glob("*.py"))}
 SCRIPTS.pop("download")
+SCRIPTS.pop("tour")  # plays the steps of the others
+STEPS = [name for name, path in SCRIPTS.items() if "def steps(" in path.read_text()]
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -35,7 +37,8 @@ def example(request, monkeypatch):
     return import_module(request.param)
 
 
-@pytest.mark.parametrize("example", SCRIPTS, indirect=True)
+# "embed" has no controls, so no inspector either.
+@pytest.mark.parametrize("example", sorted(SCRIPTS.keys() - {"embed"}), indirect=True)
 def test_every_view_of_an_example_has_an_inspector(example, widgets):
     with closing_viewer(example.demo()) as viewer:
         draw(viewer)
@@ -44,6 +47,21 @@ def test_every_view_of_an_example_has_an_inspector(example, widgets):
         shown |= {name for panel in viewer.panels if panel.visible for name in panel.layers}
         assert shown == viewer.views.keys()
         inspect_all(viewer, widgets)
+
+
+@pytest.mark.parametrize("example", STEPS, indirect=True)
+def test_the_steps_of_an_example_run_to_the_end(example):
+    import fastplotlib as fpl
+
+    take = import_module("tour").take
+    with closing_viewer(example.demo()) as viewer:
+        draw(viewer)
+        steps = example.steps(viewer)
+        while code := take(steps):
+            fpl.loop._process_tasks()
+            if not viewer.playing:
+                draw(viewer)
+            assert viewer.error is None, code
 
 
 @pytest.mark.parametrize("example", ["head_direction"], indirect=True)

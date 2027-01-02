@@ -123,14 +123,14 @@ On Linux without a GPU, `mesa-vulkan-drivers` brings an adapter that runs on the
 
 [tests.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/tests.yml) runs the suite with this adapter on each pull request and each push to `main`: first the tests for the CPU only, then the others in four parts. It lists every test file, so add a new one there.
 
-[pictures.py](https://github.com/8Nero/viz/blob/main/tests/pictures.py) takes the pictures of the docs from the examples. Take those that a change of the interface or of an example concerns again, and look at them before you commit.
+[pictures.py](https://github.com/8Nero/viz/blob/main/tests/pictures.py) takes the pictures and animations of the docs from the examples. Take those that a change of the interface or of an example concerns again, and look at them before you commit.
 
 ```sh
 uv run --locked python -m tests.pictures                 # all of them
 uv run --locked python -m tests.pictures guides session  # just these
 ```
 
-It lacks three: `gallery-ibl-layout` needs 25 GB of recordings, and `layers` and `probabilities` have no example yet.
+The small examples in `basics` have a generator of `steps`, one `yield` after each. Their window plays them, and `pictures.py` turns them into an animation with the code below the plots, so the docs show what the script runs. The size of each is in `ANIMATIONS`. Only `gallery-ibl-layout` has to be taken by hand, because it needs 25 GB of recordings.
 
 `uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
 
@@ -144,6 +144,6 @@ For a desktop check, run `uv run --locked examples/basics/quickstart.py`:
 6. Swipe sideways. The window moves with your fingers. Zoom, and the time under the pointer stays fixed.
 7. Hide a view with **×** and bring it back from its row in the session.
 8. Copy a selected unit with **Cmd C** and paste it into an editor.
-9. In `examples/basics/flight.py` turn the path, zoom at a sample, turn again and click the name of an axis twice.
+9. In `examples/basics/paths.py`, after its last step, turn the path, zoom at a sample, turn again and click the name of an axis twice.
 
 With IBL data, [open the session](https://github.com/8Nero/viz/blob/main/tests/data/README.md), scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.

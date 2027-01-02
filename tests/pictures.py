@@ -1,18 +1,22 @@
-"""Take the pictures of the docs again, from the examples.
+"""Take the pictures and the animations of the docs again, from the examples.
 
 `uv run --locked python -m tests.pictures` takes all of them, and the names of some take just
-those, such as `viewer-dark guides`. Examples with a recording download it first. Look at what
+those, such as `viewer-dark guides`. An animation has the name of its example and plays its
+`steps` with their code below. Examples with a recording download it first. Look at what
 changed before you commit it, because each GPU draws its edges a little differently.
 """
 
 import os
 import sys
+from fractions import Fraction
 from importlib import import_module
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ["RENDERCANVAS_FORCE_OFFSCREEN"] = "1"  # before fastplotlib loads
 
 import av
+import freetype
 import numpy as np
 import pytest
 
@@ -35,6 +39,24 @@ from tests._offscreen import (
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "docs" / "images"
+FONT = ROOT / "src" / "viz" / "fonts" / "Archivo-Regular.ttf"
+ANIMATIONS = {  # the height of the plots
+    "traces": 420,
+    "units": 440,
+    "looks": 460,
+    "paths": 420,
+    "layout": 480,
+    "playback": 340,
+    "intervals": 380,
+    "thresholds": 340,
+    "editing": 380,
+    "probe": 480,
+    "video": 400,
+    "embed": 300,
+}
+WIDTH = 900
+HOLD = 2.5  # seconds for each step
+RATE = 10  # frames per second while the clock runs
 PICTURES = {}  # the name of each file: the example, the size and what to do before
 
 
@@ -54,7 +76,6 @@ def as_it_opens(viewer, widgets):
 
 for name, example, size in (
     ("viewer-dark", "quickstart", (1200, 800)),
-    ("example-frames", "frames", (1120, 800)),
     ("example-head-direction", "head_direction", (1120, 700)),
     ("example-ring", "ring", (1120, 700)),
     ("example-theta", "theta", (1120, 700)),
@@ -117,7 +138,21 @@ def layer_drop(viewer, widgets):
     hold(viewer, viewer.views["speed"], place(viewer, "units", 20, 0.5))
 
 
-@picture("linked-probe", "linked_probe", (1280, 800))
+@picture("probabilities", "quickstart", (1120, 560))
+def probabilities(viewer, widgets):
+    viewer.set_layout(["decoded", "states"])
+
+
+@picture("layers", "layout", (1120, 560))
+def layers(viewer, widgets):
+    steps = import_module("layout").steps(viewer)
+    next(steps), next(steps)
+    viewer.add_layer("units", source="runs")
+    viewer.maximize()
+    viewer.hide("position")
+
+
+@picture("linked-probe", "probe", (1280, 800))
 def linked_probe(viewer, widgets):
     spike(viewer, 52, 2.39)
     view = viewer.views["Probe A"]
@@ -125,18 +160,19 @@ def linked_probe(viewer, widgets):
     point(viewer, view.places.x[contact], view.places.y[contact])
 
 
-@picture("probe-on-its-side", "linked_probe", (1120, 640))
+@picture("probe-on-its-side", "probe", (1120, 640))
 def on_its_side(viewer, widgets):
     viewer.set_layout(["Probe A", "LFP", "units"])
 
 
-@picture("path-3d", "flight", (1120, 640))
+@picture("path-3d", "quickstart", (1120, 640))
 def path_3d(viewer, widgets):
-    spike(viewer, 9, 58)
-    viewer.seek(60)
+    viewer.set_layout([("position", ["speed", "units"])])
+    spike(viewer, 9, 18)
+    viewer.seek(20)
     draw(viewer)
-    panel = viewer.views["flight"]
-    sample = panel.track.source.get_slice(56.26, 56.26).start
+    panel = viewer.views["position"]
+    sample = panel.track.source.get_slice(17.5, 17.5).start
     point(viewer, *panel.state.on_screen(panel.track.source.d[[sample]])[0])
 
 
@@ -194,10 +230,10 @@ def save(path, pixels):
 def take(name):
     example, size, scene = PICTURES[name]
     with (
-        pytest.MonkeyPatch.context() as patch,
+        pytest.MonkeyPatch.context() as monkeypatch,
         closing_viewer(import_module(example).demo()) as viewer,
     ):
-        widgets = record_widgets(patch)
+        widgets = record_widgets(monkeypatch)
         viewer.figure.canvas.set_logical_size(*size)
         draw(viewer)
         scene(viewer, widgets)
@@ -205,14 +241,79 @@ def take(name):
         save(IMAGES / f"{name}.png", np.asarray(viewer.figure.canvas.draw()))
 
 
+def write(pixels, text, x, y, size=14, color=225):
+    """Write a line of text over the pixels, with its baseline at y."""
+    face = freetype.Face(str(FONT))
+    face.set_pixel_sizes(0, size)
+    for character in text:
+        face.load_char(character)
+        glyph = face.glyph
+        rows, columns = glyph.bitmap.rows, glyph.bitmap.width
+        if rows:
+            ink = np.array(glyph.bitmap.buffer, float).reshape(rows, glyph.bitmap.pitch)
+            top, left = y - glyph.bitmap_top, x + glyph.bitmap_left
+            part = pixels[top : top + rows, left : left + columns]
+            share = ink[: len(part), : part.shape[1], None] / 255
+            part[:] = np.rint(part + share * (color - part))
+        x += glyph.advance.x >> 6
+
+
+def record(viewer, steps):
+    """Yield the seconds that each frame stays, its picture and the code of its step."""
+    import fastplotlib as fpl
+
+    wall = [1000.0]
+    with patch("viz.clock.perf_counter", lambda: wall[0]):
+        draw(viewer)
+        yield 1.5, np.array(viewer.figure.canvas.draw()), ""
+        while (code := import_module("tour").take(steps)) is not None:
+            fpl.loop._process_tasks()  # what follows a change, such as `on_change`
+            frames = int(HOLD * RATE) if viewer.playing else 1
+            for _ in range(frames):
+                wall[0] += 1 / RATE if viewer.playing else 0
+                draw(viewer)
+                yield HOLD / frames, np.array(viewer.figure.canvas.draw()), code
+
+
+def animate(name):
+    """Save the steps of an example as an animated WebP, which GitHub shows too."""
+    module = import_module(name)
+    with closing_viewer(module.demo()) as viewer:
+        viewer.figure.canvas.set_logical_size(WIDTH, ANIMATIONS[name])
+        draw(viewer)
+        frames = list(record(viewer, module.steps(viewer)))
+    lines = max(len(code.splitlines()) for _, _, code in frames)
+    height = ANIMATIONS[name] + 14 + 20 * lines
+    height += height % 2
+    with av.open(IMAGES / f"{name}.webp", "w", options={"loop": "0"}) as movie:
+        stream = movie.add_stream("libwebp_anim", rate=RATE)
+        codec = stream.codec_context
+        codec.width, codec.height, codec.pix_fmt = WIDTH, height, "bgra"
+        codec.options = {"lossless": "1", "compression_level": "6", "quality": "90"}
+        stream.time_base = codec.time_base = Fraction(1, 1000)
+        at = 0
+        for seconds, pixels, code in [*frames, frames[-1]]:  # the last one ends the one before
+            page = np.full((height, WIDTH, 4), (32, 32, 32, 255), np.uint8)
+            page[: len(pixels)] = pixels[..., :4]
+            for i, line in enumerate(code.splitlines()):
+                write(page[..., :3], line, 12, ANIMATIONS[name] + 22 + 20 * i)
+            page[..., 3] = 255
+            frame = av.VideoFrame.from_ndarray(page, format="rgba").reformat(format="bgra")
+            frame.pts, frame.time_base = at, stream.time_base
+            movie.mux(stream.encode(frame))
+            at += round(1000 * seconds)
+        movie.mux(stream.encode(None))
+
+
 def main(names):
-    unknown = set(names) - PICTURES.keys()
+    known = [*PICTURES, *ANIMATIONS]
+    unknown = set(names) - set(known)
     if unknown:
-        sys.exit(f"No picture {', '.join(unknown)}. There are {', '.join(PICTURES)}")
+        sys.exit(f"No picture {', '.join(unknown)}. There are {', '.join(known)}")
     sys.path[:0] = [str(ROOT / "examples" / folder) for folder in ("basics", "recordings")]
-    for name in names or PICTURES:
+    for name in names or known:
         print(name, flush=True)
-        take(name)
+        animate(name) if name in ANIMATIONS else take(name)
 
 
 if __name__ == "__main__":

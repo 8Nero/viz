@@ -126,7 +126,7 @@ The spike times of a group in a file are read once in the background, after the 
 
 The inspector at the right edge tells what a view is, how it looks and what its rows hold. The plots make room for it. Drag its left border for more room or double-click the border for the usual width. While it is open, a click on another plot or name takes it there. Close it with **×** or **I**.
 
-![The inspector of twelve units next to the plots, with a list of color maps that previews in the raster](images/inspector.png)
+![The inspector of 16 units next to the plots, with a list of color maps that previews in the raster](images/inspector.png)
 
 The ruler icon at the top keeps the [guides](layout.md#guides) of the view on screen. Below it every inspector has the same order, with a line between two parts:
 

@@ -10,58 +10,152 @@ uv run examples/basics/quickstart.py
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="images/viewer-light.png">
-  <img src="images/viewer-dark.png" alt="A figure-eight path above a speed trace with colored bands, six stacked signals, spikes of twelve units and single events, all at one cursor">
+  <img src="images/viewer-dark.png" alt="A flight in a box colored by its speed, the decoded place and areas of three states, beside a speed trace, six channels of LFP, a spectrogram, the spikes of 16 units, events and intervals, all at one cursor">
 </picture>
 
-[quickstart.py](https://github.com/8Nero/viz/blob/main/examples/basics/quickstart.py) follows a figure-eight path. The speed, six signals, twelve units, events and intervals all depend on it.
+[quickstart.py](https://github.com/8Nero/viz/blob/main/examples/basics/quickstart.py) follows a flight in figure eights. Traces, spikes, events, intervals, a spectrogram, a decoded place and three states all depend on it.
 
 **Try**
 
-- Press **L**, then **Space** to loop one side of the path. The units fire in turn as the dot moves, and the signals grow with speed.
-- Click a unit to see its spikes on the path, and the name **units** to change the colors.
+- Click one of the **sides**, press **L**, then **Space** to loop it. The units fire in turn as the dot moves, and the LFP grows with speed.
+- Click a unit to see its spikes on the path, and drag the path to turn it.
+- Click the name **states** and go through **Traces**, **Image**, **Areas** and **Path**.
 
 **In the guide:** [Open a session](session.md) tells what else you can show, and [Controls](controls.md) has all keys and gestures.
 
-## Every kind of TsdFrame
+## One idea each
 
-![Eight views of an animal that walks around a loop: LFP traces and the same channels as an image, a spectrogram on a scale, tracking with gaps, areas of three states, the decoded place on a scale, 16 sections in rows, and the path](images/example-frames.png)
+The scripts below are short. Each opens its window and then takes one step after the other, with the code of each step in the terminal. After the last step the window is yours. Their animations show the same steps.
 
-[frames.py](https://github.com/8Nero/viz/blob/main/examples/basics/frames.py) draws eight frames of one session. An animal walks around a loop, and the columns of each frame decide [how it opens](views.md#the-looks-of-a-tsdframe).
+### Traces
 
-**Try**
+![Eight channels of LFP that get sorted by depth, colored and scaled](images/traces.webp)
 
-- Click the name **decoded** and go through **Traces**, **Image**, **Areas** and **Path**. The inspectors of **states** and **sections** offer the same four, because their columns add up to one as well.
-- Click the name **tracking** and choose **Scale → Shared**. The likelihood becomes a flat line beside centimeters.
-- Point at a view to see its names and values, and press **Shift G** to keep those of all views.
+[traces.py](https://github.com/8Nero/viz/blob/main/examples/basics/traces.py): scale, sort and color the channels of a signal.
 
-**In the guide:** [Views and colors](views.md) explains each look.
+**Try:** Click the name **lfp** for the same settings in the inspector, and press **Shift G** to keep the values in sight.
 
-## A shared probe
+**In the guide:** [Traces and ranges](views.md)
 
-![A probe with four shanks beside the LFP traces and the raster, each shank in its own shade of blue. The contact of the selected unit is white.](images/linked-probe.png)
+### Units
 
-[linked_probe.py](https://github.com/8Nero/viz/blob/main/examples/basics/linked_probe.py) links the LFP of 384 channels and the units to the contacts of one [probe](probes.md).
+![A raster that gets colored by region, sorted by depth, placed on a scale of depths and filtered by rate](images/units.webp)
 
-**Try**
+[units.py](https://github.com/8Nero/viz/blob/main/examples/basics/units.py): color, sort and filter units by what you know about them.
 
-- Point at the left contact on shank 0 at 240 µm to light its trace and unit.
-- Drag a box on the probe to keep other contacts, and double-click to bring all back.
-- Click **LFP** beside the name of the probe and take **units** to see which contacts have one.
-- Click the name **Probe A** and choose **Every → 4** to double the traces while keeping all 64 units.
+**Try:** Click a unit, then press the arrows beside the play button to go from spike to spike.
 
-**In the guide:** [Shared probes](probes.md) explains how rows find their contacts.
+**In the guide:** [Colors](views.md#colors)
 
-## A flight in 3D
+### Looks of a frame
 
-![A flight in a box, colored by its speed, with a gray shadow on the floor and the spikes of the selected unit on the path, beside the speed and the raster of 16 units](images/path-3d.png)
+![One frame as areas, an image, traces and a path, and a noisy signal as an image of its mean and of its RMS](images/looks.webp)
 
-[flight.py](https://github.com/8Nero/viz/blob/main/examples/basics/flight.py) flies a figure eight through a room. Each of its 16 units fires around one place, and the [path](views.md#a-path-in-3d) has three columns.
+[looks.py](https://github.com/8Nero/viz/blob/main/examples/basics/looks.py): draw the same columns as areas, an image, traces or a path. viz starts with the look that [suits the columns](views.md#the-looks-of-a-tsdframe).
 
-**Try**
+**Try:** Point at the areas to see how likely each state is.
 
-- Drag the path to turn it, and scroll for a closer look at what is under the pointer.
-- Click **z** beside the box to look from above, and again to turn back.
-- Click a unit to see where in the room it fires, and turn again to tell how high.
-- Click the name **flight** and choose **Z → None** for the flat path.
+**In the guide:** [Views and colors](views.md)
 
-**In the guide:** [A path in 3D](views.md#a-path-in-3d) has all that a box can do.
+### Paths
+
+![A figure eight from above that gets a trail, colors and a third dimension, then turns and plays](images/paths.webp)
+
+[paths.py](https://github.com/8Nero/viz/blob/main/examples/basics/paths.py): draw columns against each other, flat or in a box, and follow the current point.
+
+**Try:** Drag the box to turn it, scroll to zoom, and click **z** beside it to look from above.
+
+**In the guide:** [A path in 3D](views.md#a-path-in-3d)
+
+### Layout and layers
+
+![Views that get stacked, overlaid, put side by side, filled with guides, maximized and shown on a light background](images/layout.webp)
+
+[layout.py](https://github.com/8Nero/viz/blob/main/examples/basics/layout.py): arrange views, lay one on top of another and keep their values in sight.
+
+**Try:** Drag the name of a view to the edge of another one, and the border between them to resize both.
+
+**In the guide:** [Layout](layout.md)
+
+### Playback
+
+![The cursor and the window jump to a burst, fit it, loop over it and measure it](images/playback.webp)
+
+[playback.py](https://github.com/8Nero/viz/blob/main/examples/basics/playback.py): move through a session and play a part of it.
+
+**Try:** Click a burst, then press **L** and **Space** to loop it.
+
+**In the guide:** [Controls](controls.md)
+
+### Intervals
+
+![Trials that get labels, a row for each choice, colors for the outcome, and filters](images/intervals.webp)
+
+[intervals.py](https://github.com/8Nero/viz/blob/main/examples/basics/intervals.py): label trials, color them by something else and show only some.
+
+**Try:** Click the name **trials** and choose other fields for the labels and the colors.
+
+**In the guide:** [Intervals](intervals.md)
+
+### Thresholds
+
+![A threshold that moves over a speed trace while the bouts below it change with it](images/thresholds.webp)
+
+[thresholds.py](https://github.com/8Nero/viz/blob/main/examples/basics/thresholds.py): find the times above or below a line. A detector of your own follows it and shows what it makes of them.
+
+**Try:** Drag the dashed line. The bouts follow.
+
+**In the guide:** [Thresholds](views.md#thresholds)
+
+### Editing
+
+![Sleep states that get moved, painted, added, cleared and restored](images/editing.webp)
+
+[editing.py](https://github.com/8Nero/viz/blob/main/examples/basics/editing.py): correct intervals by hand or from code, and save them for Pynapple.
+
+**Try:** Click **states**, press **E**, then drag the border of a state.
+
+**In the guide:** [Edit intervals](intervals.md#edit-intervals)
+
+### Probes
+
+![A probe with four shanks whose chosen contacts decide which LFP traces and units show](images/probe.webp)
+
+[probe.py](https://github.com/8Nero/viz/blob/main/examples/basics/probe.py): choose the contacts of a shared probe, and 384 channels and their units follow.
+
+**Try:** Drag a box on the probe to keep other contacts, and double-click to bring all back.
+
+**In the guide:** [Shared probes](probes.md)
+
+### Video and pose
+
+![A movie of a blob with a line from nose to tail that plays beside its coordinates](images/video.webp)
+
+[video.py](https://github.com/8Nero/viz/blob/main/examples/basics/video.py): show a movie with the points that were tracked on it, at the time of the cursor.
+
+**Try:** Click the name **camera** for the brightness and the colors of the points.
+
+**In the guide:** [Video pose overlays](intervals.md#video-pose-overlays)
+
+### In your own app
+
+![Plots without controls that play, pause, move and zoom by code](images/embed.webp)
+
+[embed.py](https://github.com/8Nero/viz/blob/main/examples/basics/embed.py): use the plots alone. Your app moves them and hears what happens in them.
+
+**Try:** Click a beat and read what your app would get in the terminal.
+
+**In the guide:** [Embed](embed.md)
+
+### A project on disk
+
+[project.py](https://github.com/8Nero/viz/blob/main/examples/basics/project.py) saves a small NeuroBlueprint project and opens one of its sessions by number.
+
+```python
+data = viz.load_session("my_project", 23, 2)
+viz.show(data)
+```
+
+**Try:** run the command that it prints, which does the same without Python.
+
+**In the guide:** [Load a NeuroBlueprint session](session.md#load-a-neuroblueprint-session)

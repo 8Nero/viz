@@ -6,11 +6,19 @@ Each example is a script to run from the root of a [local copy](start.md#try-an-
 
 These make their own data and show [one part of viz](basics.md) each.
 
-| [![A path, a trace, signals, spikes, events and intervals at one cursor](images/viewer-dark.png)](basics.md#every-data-type) | [![Eight frames as traces, images, areas and a path](images/example-frames.png)](basics.md#every-kind-of-tsdframe) | [![A probe with four shanks beside its LFP and units](images/linked-probe.png)](basics.md#a-shared-probe) |
+| [![Nine views of a flight at one cursor](images/viewer-dark.png)](basics.md#every-data-type) | [![Eight channels of LFP that get sorted by depth, colored and scaled](images/traces.webp)](basics.md#traces) | [![A raster that gets colored by region, sorted by depth, placed on a scale of depths and filtered by rate](images/units.webp)](basics.md#units) |
 |---|---|---|
-| **[Every data type](basics.md#every-data-type)**<br>Start here. All that Pynapple holds on one timeline. | **[Every kind of TsdFrame](basics.md#every-kind-of-tsdframe)**<br>Traces, images, areas and paths, and when each one opens. | **[A shared probe](basics.md#a-shared-probe)**<br>LFP and units that follow the contacts you choose. |
-| [![A path in a box beside its speed and a raster](images/path-3d.png)](basics.md#a-flight-in-3d) |  |  |
-| **[A flight in 3D](basics.md#a-flight-in-3d)**<br>A path that turns, with the spikes of a unit on it. |  |  |
+| **[Every data type](basics.md#every-data-type)**<br>Start here. All that Pynapple holds on one timeline. | **[Traces](basics.md#traces)**<br>Scale, sort and color channels. | **[Units](basics.md#units)**<br>Color, sort and filter units. |
+| [![One frame as areas, an image, traces and a path, and a noisy signal as an image of its mean and of its RMS](images/looks.webp)](basics.md#looks-of-a-frame) | [![A figure eight from above that gets a trail, colors and a third dimension, then turns and plays](images/paths.webp)](basics.md#paths) | [![Views that get stacked, overlaid, put side by side, filled with guides, maximized and shown on a light background](images/layout.webp)](basics.md#layout-and-layers) |
+| **[Looks of a frame](basics.md#looks-of-a-frame)**<br>Areas, image, traces or path. | **[Paths](basics.md#paths)**<br>From above and in 3D. | **[Layout and layers](basics.md#layout-and-layers)**<br>Arrange views and overlay them. |
+| [![The cursor and the window jump to a burst, fit it, loop over it and measure it](images/playback.webp)](basics.md#playback) | [![Trials that get labels, a row for each choice, colors for the outcome, and filters](images/intervals.webp)](basics.md#intervals) | [![A threshold that moves over a speed trace while the bouts below it change with it](images/thresholds.webp)](basics.md#thresholds) |
+| **[Playback](basics.md#playback)**<br>Jump, fit, loop and measure. | **[Intervals](basics.md#intervals)**<br>Label and filter trials. | **[Thresholds](basics.md#thresholds)**<br>Find times above a line. |
+| [![Sleep states that get moved, painted, added, cleared and restored](images/editing.webp)](basics.md#editing) | [![A probe with four shanks whose chosen contacts decide which LFP traces and units show](images/probe.webp)](basics.md#probes) | [![A movie of a blob with a line from nose to tail that plays beside its coordinates](images/video.webp)](basics.md#video-and-pose) |
+| **[Editing](basics.md#editing)**<br>Correct intervals and save them. | **[Probes](basics.md#probes)**<br>LFP and units that follow contacts. | **[Video and pose](basics.md#video-and-pose)**<br>A movie and its tracked points. |
+| [![Plots without controls that play, pause, move and zoom by code](images/embed.webp)](basics.md#in-your-own-app) |  |  |
+| **[In your own app](basics.md#in-your-own-app)**<br>The plots alone. |  |  |
+
+[A project on disk](basics.md#a-project-on-disk) opens a session by its number.
 
 ## Use cases
 

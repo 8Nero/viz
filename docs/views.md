@@ -66,7 +66,7 @@ The first line of the inspector has every way to draw a `TsdFrame`, always in th
 | Up to 12 names that [add up to one](#probabilities) | **Areas** | **Traces**, **Image**, **Path** |
 | Others that add up to one: more names, or even steps of a number | **Image** | **Traces**, **Areas**, **Path** |
 
-**Areas** needs floats that add up to one, because only those fill the plot, and **Path** needs two columns with different names. Every look keeps its own settings. [frames.py](basics.md#every-kind-of-tsdframe) shows them all.
+**Areas** needs floats that add up to one, because only those fill the plot, and **Path** needs two columns with different names. Every look keeps its own settings. [looks.py](basics.md#looks-of-a-frame) goes through them.
 
 ## Images
 
@@ -90,7 +90,7 @@ viewer.set_columns("Traces", frame.columns[:5])
 
 A `TsdFrame` whose columns add up to one at every time, such as the output of a decoder, opens in the form that suits it. viz looks at a few parts of it and allows for rounding. It takes only floats for probabilities, so for whole numbers, such as a one for the present state, build the frame from `values.astype(float)`.
 
-![The probability of a heading as an image with the true heading over it, above the stacked probabilities of three states](images/probabilities.png)
+![The decoded place as an image on a scale, above the stacked probabilities of three states](images/probabilities.png)
 
 - **Few states** (up to 12 columns) are stacked areas. The name line names the states in their colors, with the probability of each at the time under the pointer.
 - **Steps along a scale**, such as the position bins of `nap.decode_bayes`, are an image with the highest value on top and ticks in the unit of the columns. The name line tells the value under the pointer. While you point at another time plot, it tells the most likely one at that time.
@@ -130,7 +130,7 @@ viewer.set_color("Path", by="speed")
 
 ### A path in 3D
 
-With a column under **Z** the path lies in a box that turns. **None** makes it flat again. The [flight](basics.md#a-flight-in-3d) is an example to try.
+With a column under **Z** the path lies in a box that turns. **None** makes it flat again. [paths.py](basics.md#paths) is an example to try.
 
 ```python
 viewer.set_state_space("Path", "x", "y", "z", trail=3, angle=(-60, 25))

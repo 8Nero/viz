@@ -58,14 +58,13 @@ Each input starts with its own view. A layer places it in another view as well. 
 ```python
 viewer.add_layer("raw", source="filtered")
 viewer.hide("filtered")
-viewer.add_layer("raw", source="trials")
-viewer.add_layer("licks", source="trials")
-viewer.group_intervals("trials", "choice")
+viewer.add_layer("raw", source="runs")
+viewer.add_layer("units", source="runs")
 ```
 
-![Raw and filtered traces above lick ticks, with aligned teal and orange trial bands and one cursor](images/layers.png)
+![Raw and filtered traces above spikes, with aligned teal and orange bands for the runs to either side and one cursor](images/layers.png)
 
-The two lines keep their own sample times and share one value scale. The gap comes from their time support. In the inspector of **raw**, the eye beside **trials** hides the bands there and keeps them on **licks**. Click the name **trials** to go on to its own inspector, where the eye beside a label [filters those trials](intervals.md#interval-labels-and-lengths) everywhere.
+The two lines keep their own sample times and share one value scale. In the inspector of **raw**, the eye beside **runs** hides the bands there and keeps them on **units**. Click the name **runs** to go on to its own inspector, where the eye beside a label [filters those runs](intervals.md#interval-labels-and-lengths) everywhere.
 
 | Plot | What can lie on top |
 |---|---|

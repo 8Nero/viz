@@ -1,7 +1,9 @@
 """The docs list each public name and every example, and the workflow every test file."""
 
+import ast
 import inspect
 import re
+from dataclasses import fields, is_dataclass
 from pathlib import Path
 
 import pytest
@@ -39,7 +41,26 @@ def test_every_example_is_in_the_docs(page, folder):
     text = (ROOT / "docs" / f"{page}.md").read_text()
     listed = re.findall(rf"\[(\w+\.py)\]\(\S+/examples/{folder}/\1\)", text)
     scripts = {path.name for path in (ROOT / "examples" / folder).glob("*.py")}
-    assert sorted(listed) == sorted(scripts - {"download.py"})
+    assert sorted(listed) == sorted(scripts - {"download.py", "tour.py"})
+
+
+def test_the_basic_examples_use_every_public_call_and_option():
+    used = set()
+    for path in (ROOT / "examples/basics").glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text())):
+            used |= {getattr(node, name, None) for name in ("attr", "arg")}
+            used |= {node.value} if isinstance(getattr(node, "value", None), str) else set()
+    calls = {name for name in dir(viz.Viewer) if not name.startswith("_")}
+    inputs = {name for name, value in vars(viz).items() if is_dataclass(value)}
+    options = {
+        field.name for name in inputs for field in fields(getattr(viz, name)) if field.init
+    }
+    # What only reads the state, ends the viewer, or says the same in another way.
+    left = {"edits", "error", "focused", "frame_indices", "maximized", "selected_contacts"}
+    left |= {"unsaved", "close", "quit", "reload"}
+    positional = {"data", "x", "y", "z", "path"}
+    positional |= {"name", "contact_ids", "positions", "shank_ids", "shanks"}
+    assert calls | inputs | options <= used | left | positional
 
 
 def test_every_test_file_runs_once_on_github():
