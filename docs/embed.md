@@ -54,6 +54,7 @@ if __name__ == "__main__":
 - **Another session.** Call `page.show` again. Tabs that are open show the new figure in place of the last one, without a reload. Save edits before, because this closes the last viewer.
 - **Close the tab** and the process goes on, so the figure is back at once and where it was. Pass `idle=300` to end it after five minutes without a tab.
 - **Several tabs** see the same picture, and the first one can move it. For two figures at once start two processes, each with a page.
+- **On a screen of high resolution** the pictures have half the size while something moves, which is faster. They are sharp again 0.2 s after it stops.
 - **On another computer.** The page answers only a browser on its own computer, because it asks for no password. Use a tunnel, such as `ssh -L 8200:localhost:8200 lab`.
 - **In your own app** `await page.serve()` runs it in an asyncio loop that is there already. The time to the first picture is mostly Python loading its packages. To save it, make a `viz.Page` in a process of its own before you know the session.
 

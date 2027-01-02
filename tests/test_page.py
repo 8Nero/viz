@@ -49,8 +49,8 @@ class Browser:
         listening.request("GET", "/changes")
         self.changes = listening.getresponse()
 
-    def resize(self, width, height):
-        size = {"type": "resize", "pwidth": width, "pheight": height, "ratio": 1}
+    def resize(self, width, height, ratio=1):
+        size = {"type": "resize", "pwidth": width, "pheight": height, "ratio": ratio}
         self.socket.send(json.dumps(size))
 
     def picture(self, until):
@@ -130,6 +130,15 @@ def test_an_open_page_takes_another_session_at_its_own_size(browser):
     assert browser.hears("time")["time"] == 25
     browser.resize(300, 100)
     browser.picture(lambda image: image.shape[:2] == (100, 300))
+
+
+def test_pictures_of_a_fine_screen_are_smaller_until_things_rest(browser):
+    browser.resize(640, 400, ratio=2)
+    browser.picture(lambda image: image.shape[:2] == (400, 640))
+    browser.ask(body={"playing": True})
+    browser.picture(lambda image: image.shape[:2] == (200, 320))
+    browser.ask(body={"playing": False})
+    browser.picture(lambda image: image.shape[:2] == (400, 640))
 
 
 def test_a_session_that_cannot_open_leaves_the_last_one(browser):

@@ -10,6 +10,7 @@ import re
 import warnings
 import webbrowser
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
 from pathlib import Path
 from socket import SO_REUSEADDR, SOL_SOCKET, socket
@@ -17,6 +18,7 @@ from string import Template
 from time import monotonic
 
 import numpy as np
+from numba import njit
 
 from .style.theme import palette
 from .viewer import show
@@ -25,6 +27,7 @@ logger = logging.getLogger(__name__)
 LOCAL = "http://127.0.0.1:*", "http://localhost:*"
 NAMES = "127.0.0.1", "localhost"  # of this computer, with which a browser can ask
 SETTINGS = "time", "span", "playing", "speed", "theme"  # what a message can change by itself
+SETTLED = 0.2  # seconds without a new picture until the last one is sent in full
 LONGEST = 1 << 20  # bytes of a message
 
 
@@ -62,6 +65,7 @@ class Page:
         self._pictures = asgi
         self._socket, self._parents, self._on_message = _listen(port), parents, on_message
         self._changes = set()  # a queue for each browser that listens
+        self._worker = ThreadPoolExecutor(1, "viz-jpeg")
         self._server = None
         self._viewer = None
         self._html = Template(Path(__file__).with_suffix(".html").read_text(encoding="utf-8"))
@@ -89,6 +93,7 @@ class Page:
             self._pictures._event_callback = answers  # a new canvas takes it at once
             raise
         self._viewer = viewer
+        _Aside(viewer.figure.canvas, self._worker)
         if last is not None:
             self._hand_over(last.figure.canvas)
             last.close()
@@ -138,6 +143,7 @@ class Page:
         import uvicorn
 
         options = {"log_level": "warning", "timeout_graceful_shutdown": 3}
+        options["ws_per_message_deflate"] = False  # a JPEG gets no smaller, only later
         self._server = server = uvicorn.Server(uvicorn.Config(self, **options))
         watch = asyncio.create_task(self._watch(server, idle))
         try:
@@ -250,6 +256,100 @@ class Page:
         finally:
             self._changes.discard(changes)
             gone.cancel()
+
+
+class _Aside:
+    """Make the JPEGs of a canvas in another thread, while the next picture is drawn.
+
+    On a screen of high resolution this and the browser take longer than the drawing. While
+    pictures follow each other they are sent at half the size there, and the last one again
+    in full.
+
+    One picture can wait for its turn. Those here count as on their way to the browser, because
+    rendercanvas drops one that is ready while the browser still has too many.
+    """
+
+    def __init__(self, canvas, worker):
+        self._canvas, self._worker = canvas, worker
+        self._busy, self._waiting = False, None
+        self._blurred = None  # the pixels of the last picture, if it went out at half the size
+        self._taken = 0.0  # when that was
+        self._send, self._draw = canvas._rc_present_bitmap, canvas._maybe_draw
+        canvas._encoding_params["codec"] = "array"  # a copy of the pixels as they are
+        canvas._rc_present_bitmap, canvas._maybe_draw = self._take, self._maybe_draw
+
+    def _maybe_draw(self):
+        canvas = self._canvas
+        sent = canvas._frame_info_per_client.get(canvas._active_client)
+        there = sent["sent"] - sent["confirmed"] if sent else 0
+        if self._waiting is None and there + self._busy < canvas._max_buffered_frames:
+            self._draw()
+        else:
+            canvas._pending_maybe_draw = False
+
+    def _take(self, *, data, **_):
+        from rendercanvas.http import loop
+
+        last, self._taken = self._taken, monotonic()
+        small = self._taken - last < SETTLED and self._canvas.get_pixel_ratio() >= 1.5
+        self._blurred = data if small else None
+        if small:
+            loop.call_later(SETTLED, self._sharpen)
+        self._waiting = data, small
+        self._start()
+
+    def _sharpen(self):
+        if self._blurred is not None and monotonic() - self._taken >= SETTLED * 0.9:
+            self._waiting, self._blurred = (self._blurred, False), None
+            self._start()
+
+    def _start(self):
+        if not self._busy and self._waiting is not None:
+            self._busy, waiting, self._waiting = True, self._waiting, None
+            self._worker.submit(self._encode, *waiting)
+        self._canvas._schedule_maybe_draw()
+
+    def _encode(self, data, small):
+        from rendercanvas.core.encoders import encode_jpeg
+        from rendercanvas.http import loop
+
+        try:
+            done = encode_jpeg(_halved(data) if small else data)
+        except Exception:
+            logger.exception("Could not make a JPEG of the figure")
+            done = None
+        loop.call_soon_threadsafe(self._finish, done)
+
+    def _finish(self, data):
+        self._busy = False
+        if self._canvas.get_closed():
+            return
+        if data is not None:
+            self._send(data=data, format="rgba-u8", encoding="jpeg")
+        self._start()
+
+
+def _halved(pixels):
+    """The mean of every two by two pixels, which are RGBA in bytes."""
+    high, wide = pixels.shape[0] // 2, pixels.shape[1] // 2
+    out = np.empty((high, wide), np.uint32)
+    _average(np.ascontiguousarray(pixels).view(np.uint32)[..., 0], out)
+    return out.view(np.uint8).reshape(high, wide, 4)
+
+
+@njit(cache=True, nogil=True)
+def _average(pixels, out):
+    """Add two of the four bytes of a pixel at once, each with room for the sum of four."""
+    mask, half = np.uint32(0x00FF00FF), np.uint32(0x00020002)
+    two, eight = np.uint32(2), np.uint32(8)
+    for y in range(out.shape[0]):
+        top, low = pixels[2 * y], pixels[2 * y + 1]
+        for x in range(out.shape[1]):
+            a, b, c, d = top[2 * x], top[2 * x + 1], low[2 * x], low[2 * x + 1]
+            even = (a & mask) + (b & mask) + (c & mask) + (d & mask) + half
+            odd = ((a >> eight) & mask) + ((b >> eight) & mask)
+            odd += ((c >> eight) & mask) + ((d >> eight) & mask) + half
+            out[y, x] = ((even >> two) & mask) | (((odd >> two) & mask) << eight)
 
 
 def _listen(port):
