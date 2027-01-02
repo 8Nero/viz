@@ -79,6 +79,7 @@ for name, example, size in (
     ("example-head-direction", "head_direction", (1120, 700)),
     ("example-ring", "ring", (1120, 700)),
     ("example-theta", "theta", (1120, 700)),
+    ("example-decision-task", "decision_task", (1120, 700)),
     ("example-pose-video", "pose_video", (1120, 700)),
 ):
     picture(name, example, size)(as_it_opens)

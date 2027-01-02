@@ -6,7 +6,7 @@ Each of these scripts asks a question of a published recording. Run one from the
 uv run examples/recordings/head_direction.py
 ```
 
-The recording arrives on the first run, is checked and stays in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The recording arrives on the first run, is checked and stays in `examples/data`. Those from the [DANDI Archive](https://dandiarchive.org) and the [International Brain Laboratory](https://www.internationalbrainlab.com) are under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Head direction
 
@@ -174,3 +174,30 @@ The recording arrives on the first run, is checked and stays in `examples/data`.
 - Click the movie. **←** and **→** step through its frames.
 
 **Data.** The open-field movie of [Mathis et al. 2018](https://doi.org/10.1038/s41593-018-0209-y) with its tracking, 2.4 MB. The movie is from the [DeepLabCut repository](https://github.com/DeepLabCut/DeepLabCut) (LGPL 3.0) and the tracking from that of [pynaviz](https://github.com/pynapple-org/pynaviz) (GPL 3.0). After the [pynaviz example](https://pynapple-org.github.io/pynaviz/examples.html).
+
+## A decision task
+
+*Can spikes tell what a mouse is doing?*
+
+![The left side of a mouse with both paws on a wheel. Beside it the speed of the wheel and the licking, each with the same read from spikes on top, and 24 units. After two correct trials the mouse licks, and after an error between them it does not.](images/example-decision-task.png)
+
+[decision_task.py](https://github.com/8Nero/viz/blob/main/examples/recordings/decision_task.py) follows a mouse that turns a wheel to move a stimulus to the middle of a screen, and gets a drop of water when it is right. A weighted sum of the spikes of all units learns both the turning and the licking in five and a half minutes. In the two minutes after those it still follows the licking with r = 0.88 and the speed of the wheel with r = 0.82. Which way the wheel turns shows less, with r = 0.48.
+
+The units are the 12 that follow each of the two most. Of those for licking, 10 are in one nucleus of the thalamus, PO.
+
+<details markdown>
+<summary>decision_task.py</summary>
+
+```python
+--8<-- "examples/recordings/decision_task.py"
+```
+
+</details>
+
+**Try**
+
+- Click the trial **error**, press **L**, then **Space**. The mouse turns the wheel but hardly licks. **[** slows it down.
+- Click the name **units**, then the head **region** to sort the units by where they are.
+- The movie lasts from 355 to 376 s. Press **D** to see the whole excerpt.
+
+**Data.** Session 001 of MFD_09 on 2023-10-19 from the [brain-wide map](https://doi.org/10.1038/s41586-025-09235-0), 130 MB of 110 GB, of which 52 MB stay on disk. After the tutorial [Trial-aligned decoding](https://pynapple.org/examples/tutorial_ibl_choice_decoding.html), which decodes the choice.

@@ -167,6 +167,15 @@ def test_a_running_rat_has_a_theta_rhythm_that_interneurons_follow(example):
     assert np.median(units["phase_locking"]) > 0.25
 
 
+@pytest.mark.parametrize("example", ["decision_task"], indirect=True)
+def test_spikes_tell_of_turns_and_licks_in_minutes_that_were_not_learned_from(example):
+    inputs = example.session()
+    for name in "turning", "licking":
+        truth, decoded = inputs[name].data, inputs[f"{name} decoded"].data
+        later = truth.t > example.LEARN.end[0]
+        assert np.corrcoef(truth.d[later], decoded.d[later])[0, 1] > 0.75
+
+
 @pytest.mark.parametrize("example", ["pose_video"], indirect=True)
 def test_the_pose_keeps_its_graphics_and_leaves_out_unlikely_parts(example, widgets):
     with closing_viewer(example.demo()) as viewer:
