@@ -11,7 +11,7 @@ import h5py
 import numpy as np
 import pynapple as nap
 
-DATA = Path(__file__).resolve().parent / "data"
+DATA = Path(__file__).resolve().parents[1] / "data"
 SOURCES = json.loads(Path(__file__).with_name("sources.json").read_text())
 ACHILLES = "Achilles-10252013"
 

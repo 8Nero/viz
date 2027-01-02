@@ -8,7 +8,7 @@ LGPL 3.0. Its tracking is from the repository of pynaviz, which is under GPL 3.0
 import h5py
 import numpy as np
 import pynapple as nap
-from recordings import recording
+from download import recording
 
 import viz
 

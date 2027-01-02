@@ -23,7 +23,7 @@ Use unique integer or string contact IDs across the whole probe. Match the ID ty
 
 ![A probe with four shanks beside the LFP traces and the raster, each shank in its own shade of blue. The contact of the selected unit is white.](images/linked-probe.png)
 
-Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `inspect` and layouts take that name. It must differ from the names of the inputs. In the [four-shank example](https://github.com/8Nero/viz/blob/main/examples/linked_probe.py), 384 channels are stored in shuffled order. Both views use shank colors and depth order to show the same traveling burst.
+Each probe is a view with the name you gave it, so `hide`, `show`, `maximize`, `inspect` and layouts take that name. It must differ from the names of the inputs. In the [four-shank example](https://github.com/8Nero/viz/blob/main/examples/basics/linked_probe.py), 384 channels are stored in shuffled order. Both views use shank colors and depth order to show the same traveling burst.
 
 - **Drag a box** to keep its contacts in every view that follows. **Esc** cancels the box. An empty one or a double-click brings all contacts back.
 - **Click the number at the tip of a shank** to keep only that shank. Shift-click adds or drops it. A second click brings all back.

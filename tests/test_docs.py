@@ -36,9 +36,13 @@ def test_links_to_the_repository_lead_to_files(page):
 
 @pytest.mark.parametrize("page", ["docs/examples.md", "examples/README.md"])
 def test_every_example_is_listed(page):
-    listed = set(re.findall(r"\[(\w+\.py)\]\(", (ROOT / page).read_text()))
-    assert listed | {"recordings.py"} == {
-        path.name for path in (ROOT / "examples").glob("*.py")
+    links = re.findall(r"\[\w+\.py\]\((\S+)\)", (ROOT / page).read_text())
+    listed = {
+        link.removeprefix("https://github.com/8Nero/viz/blob/main/examples/") for link in links
+    }
+    assert listed | {"recordings/download.py"} == {
+        path.relative_to(ROOT / "examples").as_posix()
+        for path in (ROOT / "examples").rglob("*.py")
     }
 
 

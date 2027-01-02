@@ -18,7 +18,7 @@ Clone the repository and open a synthetic session.
 ```sh
 git clone https://github.com/8Nero/viz
 cd viz
-uv run examples/quickstart.py
+uv run examples/basics/quickstart.py
 ```
 
 - **Space** plays. Drag to move the window, scroll to zoom and click to move the cursor.

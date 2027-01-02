@@ -125,7 +125,7 @@ On Linux without a GPU, `mesa-vulkan-drivers` brings an adapter that runs on the
 
 `uv run --locked --only-group docs zensical serve` shows these pages while you edit them and `src`. [docs.yml](https://github.com/8Nero/viz/blob/main/.github/workflows/docs.yml) publishes them after each push to `main`.
 
-For a desktop check, run `uv run --locked examples/quickstart.py`:
+For a desktop check, run `uv run --locked examples/basics/quickstart.py`:
 
 1. Click the name **units**. Open the color maps at the right of **Color** and rest the pointer on a few.
 2. Drag a number and the border of the inspector.
@@ -135,6 +135,6 @@ For a desktop check, run `uv run --locked examples/quickstart.py`:
 6. Swipe sideways. The window moves with your fingers. Zoom, and the time under the pointer stays fixed.
 7. Hide a view with **×** and bring it back from its row in the session.
 8. Copy a selected unit with **Cmd C** and paste it into an editor.
-9. In `examples/flight.py` turn the path, zoom at a sample, turn again and click the name of an axis twice.
+9. In `examples/basics/flight.py` turn the path, zoom at a sample, turn again and click the name of an axis twice.
 
 With IBL data, [open the session](https://github.com/8Nero/viz/blob/main/tests/data/README.md), scrub across trials and check the three frames. The offscreen suite cannot check native window focus, trackpad feel or display scaling.

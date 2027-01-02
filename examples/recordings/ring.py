@@ -7,7 +7,7 @@ https://doi.org/10.48324/dandi.000056/0.261106.1949 (26 MB, CC BY 4.0).
 
 import numpy as np
 import pynapple as nap
-from recordings import recording
+from download import recording
 
 import viz
 

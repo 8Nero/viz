@@ -8,11 +8,13 @@ import numpy as np
 import pynapple as nap
 import pytest
 
-from examples.recordings import fetch
+from examples.recordings.download import fetch
 from tests._offscreen import closing_viewer, draw, inspect, inspect_all, menu
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
-SCRIPTS = sorted({path.stem for path in EXAMPLES.glob("*.py")} - {"recordings"})
+FOLDERS = EXAMPLES / "basics", EXAMPLES / "recordings"
+SCRIPTS = {path.stem: path for folder in FOLDERS for path in sorted(folder.glob("*.py"))}
+SCRIPTS.pop("download")
 
 pytestmark = pytest.mark.usefixtures("offscreen")
 
@@ -20,14 +22,16 @@ pytestmark = pytest.mark.usefixtures("offscreen")
 @pytest.fixture
 def example(request, monkeypatch):
     """The module of an example. A test never downloads what the example needs."""
-    monkeypatch.syspath_prepend(EXAMPLES)
-    recordings = import_module("recordings")
+    for folder in FOLDERS:
+        monkeypatch.syspath_prepend(folder)
+    download = import_module("download")
 
     def refuse(*_):
-        pytest.skip(f"Run examples/{request.param}.py once to download its recording")
+        script = SCRIPTS[request.param].relative_to(EXAMPLES.parent)
+        pytest.skip(f"Run {script} once to download its recording")
 
-    monkeypatch.setattr(recordings, "_excerpt", refuse)
-    monkeypatch.setattr(recordings, "fetch", lambda path, source: path.exists() or refuse())
+    monkeypatch.setattr(download, "_excerpt", refuse)
+    monkeypatch.setattr(download, "fetch", lambda path, source: path.exists() or refuse())
     return import_module(request.param)
 
 

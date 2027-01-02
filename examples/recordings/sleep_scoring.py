@@ -7,7 +7,7 @@ https://doi.org/10.48324/dandi.000044/0.261106.0236 (75 MB of 9.75 GB, CC BY 4.0
 
 import numpy as np
 import pynapple as nap
-from recordings import achilles
+from download import achilles
 
 import viz
 
