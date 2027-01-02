@@ -38,6 +38,7 @@ def main():
     readers = {
         "traces": FrameReader(frame),
         f"traces of {len(some)}": FrameReader(frame, some),
+        "traces of 3": FrameReader(frame, (0, 100, 200)),
         "mean": FrameReader(frame, None, "mean"),
     }
     print(f"{'':16}{'span':>8}{'whole':>10}{'5% pan':>10}")

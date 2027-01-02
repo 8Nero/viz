@@ -744,7 +744,7 @@ def test_compiled_bins_hold_the_same_sums(monkeypatch, dtype, columns, statistic
 
 
 @pytest.mark.parametrize("dtype", ["<i2", ">i2", "u1", "i8", "f4", "f8"])
-@pytest.mark.parametrize("columns", [None, (0, 2)])
+@pytest.mark.parametrize("columns", [None, (0, 2), (1,)])
 def test_compiled_traces_keep_the_same_samples(monkeypatch, dtype, columns):
     t = 1e6 + np.arange(60_000) / 30_000
     values = np.random.default_rng(2).normal(100, 30, (len(t), 4)).astype(dtype)

@@ -12,6 +12,7 @@ from numba import njit
 # Bound temporary buffers for reductions on long or disk-backed recordings.
 BLOCK_VALUES = 1 << 20
 COMPILED_VALUES = 1 << 16  # fewer are reduced before a loop for them could be compiled
+LANES = 64  # values that a compiled loop compares side by side, if there are fewer channels
 COMPILED_TYPES = "i1", "i2", "i4", "i8", "u1", "u2", "u4", "u8", "f4", "f8"
 CHUNK_VALUES = 1 << 26  # the same for a file whose chunks are larger than such a block
 
@@ -101,35 +102,48 @@ def _find_extremes(values, starts, stops, rows):
 
     Each channel can peak before or after its trough, and the earlier row comes first.
     It looks at all channels of a sample before the next one, as they lie in memory. Without
-    branches in the inner loop several channels are compared at once.
+    branches in the inner loop several values are compared at once. Few channels are too narrow
+    for that, so some samples in a row count as one with more channels until the cell is over.
     """
-    channels = values.shape[1]
-    low, high = np.empty(channels, values.dtype), np.empty(channels, values.dtype)
-    lowest, highest = np.empty(channels, np.int32), np.empty(channels, np.int32)
+    channels, flat = values.shape[1], values.ravel()
+    most = max(1, LANES // channels)
+    low, high = np.empty(most * channels, values.dtype), np.empty(most * channels, values.dtype)
+    lowest, highest = np.empty(len(low), np.int32), np.empty(len(low), np.int32)
     for cell in range(len(starts)):
-        start = starts[cell]
-        for j in range(channels):
-            value = values[start, j]
+        start, count = starts[cell], stops[cell] - starts[cell]
+        lanes = min(most, count)
+        width = lanes * channels
+        for j in range(width):
+            value = flat[start * channels + j]
             # Not one expression for both, which would turn large integers into floats.
             if np.isfinite(value):
                 low[j] = high[j] = value
             else:
                 low[j], high[j] = np.inf, -np.inf
             lowest[j] = highest[j] = 0
-        for row in range(start + 1, stops[cell]):
-            step = np.int32(row - start)
-            sample = values[row]
-            for j in range(channels):
+        for step in range(1, (count + lanes - 1) // lanes):
+            first = start * channels + step * width
+            sample, turn = (
+                flat[first : min(first + width, stops[cell] * channels)],
+                np.int32(step),
+            )
+            for j in range(len(sample)):
                 value = sample[j]
                 finite = np.isfinite(value)
                 lower, higher = finite and value < low[j], finite and value > high[j]
                 low[j] = value if lower else low[j]
-                lowest[j] = step if lower else lowest[j]
+                lowest[j] = turn if lower else lowest[j]
                 high[j] = value if higher else high[j]
-                highest[j] = step if higher else highest[j]
+                highest[j] = turn if higher else highest[j]
         for j in range(channels):
-            rows[cell, 0, j] = start + min(lowest[j], highest[j])
-            rows[cell, 1, j] = start + max(lowest[j], highest[j])
+            a, b = j, j  # where the lowest and the highest value of this channel are
+            for k in range(j + channels, width, channels):
+                if low[k] < low[a] or (low[k] == low[a] and lowest[k] < lowest[a]):
+                    a = k
+                if high[k] > high[b] or (high[k] == high[b] and highest[k] < highest[b]):
+                    b = k
+            a, b = lowest[a] * lanes + a // channels, highest[b] * lanes + b // channels
+            rows[cell, 0, j], rows[cell, 1, j] = start + min(a, b), start + max(a, b)
 
 
 def _compiles(values):
