@@ -82,7 +82,6 @@ viz 23 2 --window 280 300    # open on 280–300 s
 viz 23 2 --list              # print the inputs with their types and times
 viz 23 2 --only "*units"     # show just these, by name or pattern
 viz 23 2 --without speed     # show all but these
-viz 23 2 --web               # open in a browser, for when there is no window
 viz 23 2 --project ~/data/my_project
 ```
 

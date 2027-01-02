@@ -22,7 +22,6 @@ This page is for changing viz. The [guide](viewer.md) tells how to use it.
 | Sizes, shapes and the list under **Style** | [interface/sizes.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/sizes.py) |
 | The range and the thresholds of traces in the inspector | [interface/ranges.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/ranges.py) and [interface/thresholds.py](https://github.com/8Nero/viz/blob/main/src/viz/interface/thresholds.py) |
 | Colors, scales, guides or widgets shared by several views | [style](https://github.com/8Nero/viz/tree/main/src/viz/style) |
-| What a browser gets and may ask for, and how a page takes another session | [page.py](https://github.com/8Nero/viz/blob/main/src/viz/page.py), with [page.html](https://github.com/8Nero/viz/blob/main/src/viz/page.html) |
 | How a selection or the current settings become Python calls | [code.py](https://github.com/8Nero/viz/blob/main/src/viz/code.py) |
 
 Run `head -n 1 src/viz/*.py src/viz/*/*.py` for a one-line description of each module. [test_structure.py](https://github.com/8Nero/viz/blob/main/tests/test_structure.py) lists and checks the allowed imports for every package and top-level module. Run `uv run --locked pytest -q tests/test_structure.py` after moving code.
