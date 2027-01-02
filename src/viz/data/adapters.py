@@ -49,7 +49,7 @@ class ReadKey:
     @property
     def continues(self):
         """Whether a read takes over what the last result has in common with its window."""
-        return self.kind == "heatmap"
+        return self.kind in ("trace", "heatmap")
 
     def holds(self, old, new):
         """Whether what was read for one window is still right for another."""
@@ -64,9 +64,9 @@ class ReadKey:
 class FrameReader:
     """Snapshot the selected columns and reduction independently of display order."""
 
-    frame: nap.TsdFrame
-    indices: tuple | None
-    statistic: str | None
+    frame: nap.Tsd | nap.TsdFrame
+    indices: tuple | None = None
+    statistic: str | None = None
     turn: float | None = None  # of angles, whose mean and line go around
 
     @property
@@ -80,7 +80,7 @@ class FrameReader:
 
     def read(self, window, previous=None):
         if self.statistic is None:
-            return read_trace(self.frame, window, self.indices, self.turn)
+            return read_trace(self.frame, window, self.indices, self.turn, previous)
         return read_heatmap(
             self.frame, window, self.indices, self.statistic, self.turn, previous
         )
@@ -686,7 +686,7 @@ class Track:
             if np.dtype(obj.dtype).kind not in "biuf":  # Neo gives it as text
                 raise TypeError(f"{name} holds {obj.dtype} samples instead of numbers")
             self.labels = obj.columns if self.is_frame else [self.name]
-            self.read = partial(read_trace, obj)
+            self.read = FrameReader(obj).read
         elif self.is_group or isinstance(obj, nap.Ts):
             self.kind = "events"
             self.labels = obj.index if self.is_group else [self.name]

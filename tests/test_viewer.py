@@ -869,11 +869,11 @@ def failing():
     broken, reads, read = Event(), [], viewer.tracks[1].read
     gone = OSError("disk gone")  # one object, as for a movie that is not opened again
 
-    def fail(window):
+    def fail(window, previous=None):
         reads.append(window.center)
         if broken.is_set():
             raise gone
-        return read(window)
+        return read(window, previous)
 
     viewer.tracks[1].read = fail
     yield viewer, broken, reads
@@ -1023,7 +1023,7 @@ def test_a_failed_source_rests_in_playback(failing, caplog, monkeypatch, took, r
     monkeypatch.setattr("viz.data.loader.perf_counter", lambda: now)
     monkeypatch.setattr("viz.clock.perf_counter", lambda: now)
 
-    def fail(window):
+    def fail(window, previous=None):
         nonlocal now
         now += took
         ends.append(now)
