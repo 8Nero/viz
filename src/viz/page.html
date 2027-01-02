@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>viz</title>
+<link rel="stylesheet" href="renderview.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: $surface }
+  /* The script and each new figure set a size of their own. */
+  #canvas { width: 100vw !important; height: 100vh !important; max-width: none !important;
+            max-height: none !important; border: 0 !important }
+  #gone { position: fixed; inset: auto 0 0; padding: 8px; text-align: center;
+          font: 13px sans-serif; color: $text; background: $surface }
+</style>
+</head>
+<body>
+<div id="canvas" class="renderview-wrapper"></div>
+<div id="status" hidden></div>
+<div id="gone" hidden>viz has stopped</div>
+<script type="module" src="renderview.js"></script>
+<script type="module" src="renderview-client.js"></script>
+<script type="module">
+// Pass messages on between the page around this one and the figure. Only pages that may show
+// this one get here, so what is told needs no check of who hears it.
+const parents = $parents
+const around = parent === window ? null : parent
+const may = origin => parents.some(one => one.endsWith(':*')
+  ? origin === one.slice(0, -2) || origin.startsWith(one.slice(0, -1))
+  : origin === one)
+const tell = message => around?.postMessage(message, '*')
+
+let last = Promise.resolve() // one after the other, or an older time could arrive last
+addEventListener('message', event => {
+  if (!around || event.source !== around || !may(event.origin)) return
+  const body = JSON.stringify(event.data)
+  last = last.then(async () => {
+    const answer = await fetch('message', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body
+    })
+    if (!answer.ok) tell({ error: await answer.text() })
+  }).catch(error => tell({ error: String(error) }))
+})
+
+let lost = false
+const changes = new EventSource('changes')
+changes.onmessage = event => tell(JSON.parse(event.data))
+changes.onopen = () => { if (lost) location.reload() }
+changes.onerror = () => {
+  if (!lost) tell({ ready: false })
+  lost = true
+  document.getElementById('gone').hidden = false
+}
+</script>
+</body>
+</html>

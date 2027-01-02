@@ -21,9 +21,10 @@ BELOW = {
     "views": {"layout", "style", "data"},
     "interface": {"layout", "style", "data", "code", "views"},
     "viewer": {"clock", "intervals", "layout", "style", "data", "code", "views", "interface"},
+    "page": {"style", "viewer"},
     "project": {"data"},
-    "cli": {"data", "project", "viewer"},
-    "__init__": {"data", "viewer"},
+    "cli": {"data", "page", "project", "viewer"},
+    "__init__": {"data", "page", "viewer"},
 }
 FILES = sorted(path.relative_to(ROOT) for path in ROOT.rglob("*.py"))
 

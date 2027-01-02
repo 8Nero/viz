@@ -10,6 +10,7 @@ from pathlib import Path
 from .data.blueprint import TREES, level, load_session, trees
 from .data.inputs import Image, Raster
 from .data.video import Video
+from .page import Page
 from .project import tree
 from .viewer import run, show
 
@@ -43,6 +44,9 @@ def arguments():
         "--list",
         action="store_true",
         help="print the inputs of the session with their type and times, and open no window",
+    )
+    parser.add_argument(
+        "--web", action="store_true", help="open the session in a browser instead of a window"
     )
     return parser
 
@@ -127,7 +131,12 @@ def main(argv=None):
         if args.list:
             print("\n".join(describe(chosen)))
             return
-        show(chosen, **window)
-    except (OSError, ValueError) as exc:
+        page = Page() if args.web else None
+        (page.show if page else show)(chosen, **window)
+    except (ImportError, OSError, ValueError) as exc:
         sys.exit(f"viz: {exc}")
-    run()
+    if page is None:
+        run()
+    else:
+        print(f"{page.address}  Press Ctrl C to end", flush=True)
+        page.run(browser=True)
