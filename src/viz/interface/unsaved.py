@@ -65,7 +65,7 @@ class Unsaved:
             fit(f"Save the changes to {', '.join(names)}?", WIDTH - 32),
             colors.bright,
         )
-        files = [self.viewer._file(self.viewer.views[name]) for name in names]
+        files = [self.viewer._changes.file(self.viewer.views[name]) for name in names]
         told = f"To {', '.join(path.name for path in files)} in {files[0].parent}"
         w.text(x + 16, y + 46, fit(told, WIDTH - 32) if names else "", colors.hint)
         chosen, left = None, x + 16

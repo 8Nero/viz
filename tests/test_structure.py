@@ -13,13 +13,14 @@ ROOT = Path(viz.__file__).parent
 # The viewer brings the plots and the controls together. The plots know nothing of the controls.
 BELOW = {
     "clock": set(),
+    "intervals": {"data"},
     "layout": set(),
     "style": set(),
     "data": {"style"},
     "code": {"layout", "style", "data", "views"},
     "views": {"layout", "style", "data"},
     "interface": {"layout", "style", "data", "code", "views"},
-    "viewer": {"clock", "layout", "style", "data", "code", "views", "interface"},
+    "viewer": {"clock", "intervals", "layout", "style", "data", "code", "views", "interface"},
     "project": {"data"},
     "cli": {"data", "project", "viewer"},
     "__init__": {"data", "viewer"},

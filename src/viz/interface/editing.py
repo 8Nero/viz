@@ -115,7 +115,7 @@ class Editing:
         if not imgui.is_mouse_down(0):
             self._grip = None
             if grip.view.track.source is not grip.before:
-                viewer._remember(grip.view, grip.before)
+                viewer._changes.remember(grip.view, grip.before)
 
     def _move(self, grip, t):
         """Start from the intervals at the press, so that a neighbor comes back too."""
@@ -330,8 +330,8 @@ class Editing:
             ("Add", "add", icons.ICON_FA_PLUS, measured),
             ("Clear", "clear", icons.ICON_FA_ERASER, measured or picked),
             ("Delete", "remove", icons.ICON_FA_TRASH, picked),
-            ("Undo", "undo", icons.ICON_FA_ROTATE_LEFT, bool(viewer._done)),
-            ("Redo", "redo", icons.ICON_FA_ROTATE_RIGHT, bool(viewer._undone)),
+            ("Undo", "undo", icons.ICON_FA_ROTATE_LEFT, bool(viewer._changes.done)),
+            ("Redo", "redo", icons.ICON_FA_ROTATE_RIGHT, bool(viewer._changes.undone)),
             ("Save", "save", icons.ICON_FA_FLOPPY_DISK, view.name in viewer.unsaved),
             ("Done", "edit", icons.ICON_FA_CHECK, True),
         ]
