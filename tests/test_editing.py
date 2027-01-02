@@ -156,7 +156,7 @@ def test_one_undo_takes_back_a_whole_drag_and_escape_drops_it(viewer):
     pull_to(viewer, *place(viewer, "stages", 6))
     release(viewer, *place(viewer, "stages", 6))
     assert viewer.data("stages") is before and viewer.center == 5
-    assert not viewer._done and viewer.editing == "stages"
+    assert not viewer._changes.done and viewer.editing == "stages"
 
 
 def test_a_measured_time_becomes_an_interval_with_the_last_label(viewer, widgets):
@@ -390,7 +390,7 @@ def test_python_can_replace_what_the_pointer_holds(viewer):
     viewer.replace("stages", nap.IntervalSet([2], [3], metadata={"stage": ["REM"]}))
     pull_to(viewer, *place(viewer, "stages", 6))
     release(viewer, *place(viewer, "stages", 6))
-    assert ends(viewer) == [[2, 3]] and not viewer._done
+    assert ends(viewer) == [[2, 3]] and not viewer._changes.done
 
 
 def test_the_view_tells_that_it_is_under_edit_and_escape_ends_it(viewer):

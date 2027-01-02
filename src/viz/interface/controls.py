@@ -179,14 +179,14 @@ KEYS = [
         "undo",
         "Take back the last edit",
         ["Control+z"],
-        lambda viewer: bool(viewer._done),
+        lambda viewer: bool(viewer._changes.done),
     ),
     Shortcut(
         f"Shift {COMMAND} Z",
         "redo",
         "Make that edit again",
         ["Shift+Control+z"],
-        lambda viewer: bool(viewer._undone),
+        lambda viewer: bool(viewer._changes.undone),
     ),
     Shortcut(
         f"{COMMAND} S",

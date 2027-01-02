@@ -2,15 +2,11 @@
 
 import logging
 import math
-import os
-from collections import deque
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import replace
 from inspect import iscoroutinefunction
-from pathlib import Path
 from time import perf_counter
-from uuid import uuid4
 from weakref import finalize
 
 import numpy as np
@@ -19,12 +15,12 @@ from pandas.api.types import is_scalar
 
 from . import code
 from .clock import Clock
-from .data import edits
 from .data.adapters import StateReader, Track, closest, neighbor
 from .data.filters import wanted
 from .data.loader import WindowLoader, describe_error
 from .data.reductions import Window
 from .data.session import Session
+from .intervals import IntervalEdits
 from .layout import Tree, leaves, parse
 from .style.coloring import (
     AUTOMATIC,
@@ -59,34 +55,12 @@ TOLD = (  # what `on_change` follows
     *("editing", "edits", "thresholds", "threshold_methods"),
 )
 TELLS = 0.1  # seconds between two times that it gets during playback
-UNDOS = 100  # changes by hand that can be taken back
 ROUNDING = 1e-6  # seconds that new intervals may lie beyond the ends of the session
 SOURCES = {
     "trace": "a Tsd or TsdFrame",
     "events": "a Ts or TsGroup",
     "intervals": "an IntervalSet",
 }
-
-
-def _npz(path):
-    """The path with .npz at its end. Any other dot, as in rat.01.05, belongs to the name."""
-    path = Path(path).absolute()
-    return path if path.suffix == ".npz" else path.with_name(f"{path.name}.npz")
-
-
-def _write(source, path):
-    """Save intervals to a file beside the old one, which goes only once the new one is whole."""
-    target = path.resolve()  # a link stays one
-    if target.exists() and not os.access(target, os.W_OK):
-        raise PermissionError(f"{path} is write-protected")
-    if not target.parent.is_dir():
-        raise FileNotFoundError(f"There is no folder {target.parent}")
-    part = target.with_name(f".{uuid4().hex}.npz")
-    try:
-        source.save(str(part))
-        part.replace(target)
-    finally:
-        part.unlink(missing_ok=True)
 
 
 class Viewer:
@@ -171,10 +145,9 @@ class Viewer:
         self._range = None
         self._focused = None  # the view that was clicked last
         self._editing = None  # the view whose intervals the pointer can change
-        self._edits = 0
-        self._undone, self._done = [], deque(maxlen=UNDOS)  # views and their former intervals
-        self._saved = {}  # views with edits and their intervals as they were last in a file
-        self._files = {}  # where the intervals of a view were saved last
+        self._changes = IntervalEdits(
+            self._clock, self._exchange, self._select_changed, self._notice
+        )
         self._exchanged = set()  # names of inputs that are not those of the session any more
         self.layout = Tree(viewport.shapes(self.views))
         self.layout.ruled = bool(controls)
@@ -1664,14 +1637,7 @@ class Viewer:
         """
         view = self._panel(name, "intervals")
         self._exchange(view, source)
-        self._done = deque((q for q in self._done if q[0] is not view), maxlen=UNDOS)
-        self._undone = [q for q in self._undone if q[0] is not view]
-        self._saved.pop(view, None)
-        self._count_edit()
-
-    def _count_edit(self):
-        self._edits += 1
-        self._notice()
+        self._changes.start_over(view)
 
     def _exchange(self, view, source, keep=False, define=None):
         """Put other intervals into a view. To `keep` all labels is for edits by hand.
@@ -1736,7 +1702,7 @@ class Viewer:
     @property
     def edits(self):
         """How often intervals have changed since the figure opened, by hand or from Python."""
-        return self._edits
+        return self._changes.count
 
     def data(self, name):
         """The input called `name` as it is now, with all changes to its intervals."""
@@ -1751,10 +1717,7 @@ class Viewer:
         The `label` belongs to the field that labels these intervals. Without such a field it
         makes a new one called "label". Other fields have no value.
         """
-        view = self._panel(name, "intervals")
-        start, stop = self._clock.checked((start, stop), "new interval")
-        field = self._label_field(view)
-        self._edit(view, *edits.added(view.track, start, stop, field, label))
+        self._changes.add(self._panel(name, "intervals"), start, stop, label)
 
     def paint_interval(self, name, start, stop, label=None):
         """Give the time from start to stop one label, whatever was there, and select it.
@@ -1762,16 +1725,11 @@ class Viewer:
         Intervals that go beyond are cut. One that touches and has the same label joins in. The
         `label` belongs to the same field as in `add_interval`.
         """
-        view = self._panel(name, "intervals")
-        start, stop = self._clock.checked((start, stop), "painted time")
-        field = self._label_field(view)
-        self._edit(view, *edits.painted(view.track, start, stop, field, label))
+        self._changes.paint(self._panel(name, "intervals"), start, stop, label)
 
     def clear_intervals(self, name, start, stop):
         """Leave no interval from start to stop. Those that go beyond are cut."""
-        view = self._panel(name, "intervals")
-        start, stop = self._clock.checked((start, stop), "cleared time")
-        self._edit(view, *edits.painted(view.track, start, stop, clear=True))
+        self._changes.clear(self._panel(name, "intervals"), start, stop)
 
     def take_intervals(self, name, source, column=None):
         """Put a copy of the intervals called `source` in place of those called `name`.
@@ -1785,40 +1743,33 @@ class Viewer:
             found = self.threshold_intervals(source, column)
             if view.track.groups and len(found):
                 raise ValueError(f"What {other.name} finds has no labels, but {view.name} has")
-            self._edit(view, found)
+            self._changes.put(view, found)
             return
         other = self._panel(source, "intervals")
         groups = view.track.groups
         if groups and other.count and groups.name not in other.track.fields:
             raise ValueError(f"{other.name} has no field {groups.name!r} to label {view.name}")
-        self._edit(view, other.track.source)
+        self._changes.put(view, other.track.source)
 
     def remove_interval(self, name, position):
         """Take out the interval at a position, counted from zero."""
-        view, i = self._interval(name, position)
-        self._edit(view, edits.removed(view.track, i))
+        self._changes.remove(self._panel(name, "intervals"), position)
 
     def move_interval(self, name, position, start=None, stop=None):
         """Give the interval at a position another start, another end or both."""
-        view, i = self._interval(name, position)
-        ends = view.track.support[i]
-        start, stop = (
-            float(old if new is None else new) for old, new in zip(ends, (start, stop))
-        )
-        self._edit(view, edits.moved(view.track, i, start, stop), i)
+        self._changes.move(self._panel(name, "intervals"), position, start, stop)
 
     def label_interval(self, name, position, label):
         """Label the interval at a position, also with a new label. None takes its label away."""
-        view, i = self._interval(name, position)
-        self._edit(view, edits.labeled(view.track, i, self._label_field(view), label), i)
+        self._changes.label(self._panel(name, "intervals"), position, label)
 
     def undo(self):
         """Take back the last change to an interval, up to 100 in a row."""
-        self._go_back(self._done, self._undone)
+        self._changes.undo()
 
     def redo(self):
         """Make the change again that `undo` has taken back."""
-        self._go_back(self._undone, self._done)
+        self._changes.redo()
 
     def save(self, name, path=None):
         """Save the intervals `name` as they are now for `pynapple.load_file`. Return the path.
@@ -1828,20 +1779,7 @@ class Viewer:
         chooses the file that the key of the window keeps up to date. A name without .npz gets
         it at its end. If saving fails, the file from before stays as it was.
         """
-        view = self._panel(name, "intervals")
-        source = view.track.source
-        path = self._file(view) if path is None else _npz(path)
-        _write(source, path)
-        self._saved[view], self._files[view] = source, path
-        return path
-
-    def _file(self, view):
-        """Where `save` writes without a path."""
-        if view in self._files:
-            return self._files[view]
-        stem = "".join(c if c.isalnum() or c in "-_ " else "_" for c in view.name)
-        tries = (Path(f"{stem}{f'-{i}' if i else ''}.npz") for i in range(10_000))
-        return next(path for path in tries if not path.exists()).absolute()
+        return self._changes.save(self._panel(name, "intervals"), path)
 
     @property
     def unsaved(self):
@@ -1849,7 +1787,7 @@ class Viewer:
 
         A window with any asks what to do with them before it closes. `close` never asks.
         """
-        return [view.name for view, q in self._saved.items() if view.track.source is not q]
+        return self._changes.unsaved
 
     def _on_want_close(self):
         """Ask about edits before the window closes. Return whether it can close at once."""
@@ -1858,41 +1796,12 @@ class Viewer:
         self.controls.unsaved.ask()
         return False
 
-    def _interval(self, name, position):
-        view = self._panel(name, "intervals")
-        if not 0 <= position < view.count:
-            raise ValueError(f"{view.name} has {view.count} intervals and none at {position}")
-        return view, int(position)
-
-    def _label_field(self, view):
-        """The field that a new label belongs to."""
-        return view.track.groups.name if view.track.groups else "label"
-
-    def _edit(self, view, source, index=None):
-        """Show changed intervals, select one of them and remember those from before."""
-        before = view.track.source
-        if source is before:
-            return
-        self._exchange(view, source, keep=True)
-        self._remember(view, before)
+    def _select_changed(self, view, index):
+        """Select a changed interval, or none. One with a hidden label would vanish."""
         groups = view.track.groups
         if index is not None and groups and not groups.shown[groups.codes[index]]:
-            self._show_label(view.track, groups.codes[index], True)  # else it would vanish
+            self._show_label(view.track, groups.codes[index], True)
         self._select(view, index)
-
-    def _remember(self, view, before):
-        self._saved.setdefault(view, before)
-        self._done.append((view, before))
-        self._undone.clear()
-        self._count_edit()
-
-    def _go_back(self, past, future):
-        if past:
-            view, source = past.pop()
-            now = view.track.source
-            self._exchange(view, source, keep=True)
-            future.append((view, now))
-            self._count_edit()
 
     def _moved_rule(self, rule, old, new, colors):
         """The color choice for the intervals of one track, with the label codes of another."""

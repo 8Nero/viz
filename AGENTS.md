@@ -25,7 +25,7 @@ What deserves a test:
 
 ## Where changes belong
 
-Each module's opening docstring states its responsibility. The [source guide](docs/internals.md#where-a-change-belongs) shows how `viewer.py` joins `views` and `interface`. Both build on `style` and `data`. `interface` may use `views`, but `views` never imports `interface` or `viewer`, and annotations name classes above only under `TYPE_CHECKING`. Names without an underscore on `Viewer` are public.
+Each module's opening docstring states its responsibility. The [source guide](docs/internals.md#where-a-change-belongs) shows how `viewer.py` joins `views` and `interface`. It leaves time to `clock.py` and the changes to intervals to `intervals.py`. Both build on `style` and `data`. `interface` may use `views`, but `views` never imports `interface` or `viewer`, and annotations name classes above only under `TYPE_CHECKING`. Names without an underscore on `Viewer` are public.
 
 Import `imgui_bundle` before fastplotlib so macOS loads one GLFW library. Guard desktop entry points with `if __name__ == "__main__"` because video readers spawn processes.
 
